@@ -8,6 +8,9 @@
  * The model-backed checks verify artifacts, run a decision, cancel before and
  * during a run, and require the session to give byte-identical answers after
  * a cancellation and after clearing its prefix cache. */
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L /* nanosleep, pthreads under -std=c11 */
+#endif
 #include "jb_infer.h"
 
 #include <stdio.h>
