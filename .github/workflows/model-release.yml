@@ -1,9 +1,9 @@
 name: Model-backed release gate
 
+# Manual alternative only. Signed v* tags are gated by the pull-based release
+# gate on the qualification host (deploy/release-gate/README.md,
+# tools/release_gate.py), so tag pushes no longer queue runs here.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       model:

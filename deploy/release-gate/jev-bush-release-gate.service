@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
+# Original Jev Bush unit. One tick of the pull-based release gate
+# (tools/release_gate.py, deploy/release-gate/README.md). User service on the
+# qualification host; started by jev-bush-release-gate.timer, never by GitHub.
+[Unit]
+Description=Jev Bush pull-based release gate (one tick)
+Documentation=https://github.com/artalis-io/jev-bush/blob/main/deploy/release-gate/README.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/jev-bush-release-gate/release_gate.py --once --config %E/jev-bush-release-gate/config.json
+# 75: deferred (another tick holds the lock, or the host is busy).
+SuccessExitStatus=75
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
+# A full gate takes about 20 minutes on core; per-step timeouts are in the config.
+TimeoutStartSec=6h
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+StandardOutput=journal
+StandardError=journal

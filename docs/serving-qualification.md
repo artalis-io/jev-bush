@@ -8,8 +8,9 @@ of the [verification design](design/verification.md). The
 [release readiness matrix](release-readiness.md) records which claims have a
 receipt.
 
-None of these targets is in `make check` or CI, and none touches an existing
-endpoint. Each tool starts its own servers in a process group it owns
+None of the model-backed targets is in `make check` or CI; only the dry runs
+against the CPU fake are (`qualify-http-dry-run`, `soak-serving-dry-run`,
+`scaling-sweep-dry-run`). None touches an existing endpoint. Each tool starts its own servers in a process group it owns
 (`tools/process_tree.py`), talks only to the ports those servers report, uses a
 new random key for each run and stops everything it started when it finishes,
 fails or is interrupted. Runs are seeded and can be replayed with the same
@@ -21,6 +22,10 @@ fails or is interrupted. Runs are seeded and can be replayed with the same
 | `make qualify-http-dry-run` | `tools/qualify_http.py --dry-run` | Nothing; uses `.build/serving/serving-http-host` |
 | `make qualify-service MODEL=… THREADS=N QUALIFY_SERVICE_CONFIRM=yes-i-own-this-host` | `tools/qualify_service.py` | Linux, a user systemd manager, checkpoint |
 | `make benchmark-serving MODEL=… THREADS=N [PROCESSES=P] [CLIENTS=1,2,4]` | `tools/benchmark_serving.py` | Checkpoint; `jb-serve` |
+| `make soak-serving MODEL=… THREADS=N [HOURS=8]` | `tools/soak_serving.py` | Checkpoint; `jb`, `jb-serve`; an otherwise idle host |
+| `make soak-serving-dry-run` | `tools/soak_serving.py --dry-run` | Nothing; the fake |
+| `make scaling-sweep MODEL=… [BUDGET=64]` | `tools/benchmark_serving.py --sweep` | Checkpoint; `jb`, `jb-serve`; an otherwise idle host with BUDGET physical cores |
+| `make scaling-sweep-dry-run` | `tools/benchmark_serving.py --sweep --dry-run` | Nothing; the fake |
 
 `QUALIFY_ARGS='…'` passes further options to the tool, for example
 `QUALIFY_ARGS='--seed 7 --clients 8'`. Run a tool with `--help` for every option.
@@ -94,8 +99,9 @@ writes `.build/qualification/http-qualification-dry-run.{json,md}`.
   canonical, but the receipt covers only the recorded build and placement.
 - `/v1/decisions` with non-ASCII text or boolean choice values: the
   translation is mirrored for string values only.
-- Throughput (see the benchmark), long-running stability, memory growth or the
-  prefix cache (`JB_SERVE_PREFIX_CACHE`, which needs service mode).
+- Throughput (see the benchmark and the scaling sweep), long-running stability
+  or memory growth (see the soak), or the prefix cache
+  (`JB_SERVE_PREFIX_CACHE`, which needs service mode).
 - Anything about a network beyond loopback.
 
 ## Service qualification (manual)
@@ -176,6 +182,132 @@ processes measure queueing. Each process loads the model, so check the memory
 before raising `PROCESSES`. `--dry-run` measures the fake and only exercises
 the tool. A benchmark receipt is optional for v0.4.0.
 
+## Soak
+
+```sh
+make soak-serving MODEL=/models/DiffusionGemma-26B-A4B-IT-NVFP4 THREADS=32   # 8 hours
+```
+
+The 0.5.0 soak ([design §1](design/cpu-serving-qualification.md#1-eight-hour-soak)).
+The tool first checks for competing load: a 1-minute load average above
+`--max-load` (2), another process using more than one core, or a GPU compute
+process in `nvidia-smi`. It refuses to start unless `--allow-shared` is given,
+and records what it saw either way. Then it:
+
+1. Runs `jb MODEL decide` on its 24 reference requests: the example request
+   (small), 15 requests of 8–16 mixed questions (medium) and 8 requests of
+   about 1,800 prompt tokens with `samples: 4` (large).
+2. Starts one `jb-serve --serve` (service mode, so the limits are explicit):
+   `JB_SERVE_RETAINED=16`, `QUEUED=8`, `PER_PRINCIPAL=16`, `DEADLINE_MS` and
+   `QUEUE_MS` 600000, `SHUTDOWN_MS=30000` (`--retained`, `--queued`,
+   `--deadline-ms`, `--shutdown-ms`), key in a 0600 file, same OpenMP
+   placement as the CLI.
+3. Drives it for `HOURS` with `--clients` (4) closed-loop clients sending the
+   seeded mix (small/medium/large 0.5/0.35/0.15, `--mix`), with disturbances:
+   2% disconnects straight after sending, 2% cancellations (a large request
+   reset after 10–70% of the recent large-request latency, so it is queued or
+   running), 0.5% over-context requests, and a burst of retained + queued large
+   requests every 10 minutes. Rates and intervals have options (`--help`).
+   A disturbance kind not seen by a quarter of the run is injected once (again
+   if a forced cancellation came too late); the receipt lists these.
+4. Every minute scrapes `/metrics` and `/health/ready` and samples the
+   server's RSS, PSS, descriptors and threads. The JSON receipt is rewritten
+   atomically after each sample.
+5. Stops the clients, waits for the server to go idle, reconciles the
+   accounting, then starts the clients again and sends SIGTERM under load.
+
+**Passes when all of these hold** (the receipt has one gate for each):
+
+| Gate | Condition |
+| --- | --- |
+| `answers_and_statuses` | Every 200 equals its `jb decide` reference byte for byte (OpenJev rendering, as in HTTP qualification), every 529 has `Retry-After: 1`, every over-context request gets 400 with the library's message, and nothing else (no other status, no connection error) happens. A mismatch is recorded with the request name, the tool's sequence number and the server's `X-Request-Id` |
+| `accounting` | Admitted = retired = the sum of outcomes; nothing queued, active or retained; rejected outcomes and 400s equal the client's 400s; the client's 200s ≤ `ok` outcomes, and the surplus plus `cancelled` ≤ the client's resets; 529s between the client's 529s and that plus the resets; decision requests between sent − resets and sent; no deadline, backpressure, shutdown, provider or notification outcome; no 401/403/415/422/503/504. The bounds are needed because a reset can land before admission, while the job runs or after it finished |
+| `ready_throughout` | Every `/health/ready` probe answered 200 and `jb_serving_ready` was 1 |
+| `bursts` | Every burst got at least one 529 |
+| `disturbances_exercised` | Each configured disturbance happened at least once |
+| `shutdown` | At least one request was in flight at SIGTERM; each got a complete 200 (equal to its reference) or 503; the server exited 0 within `SHUTDOWN_MS` + `--shutdown-slack` (5 s for process teardown); no other process is left in the tool's process group |
+| `resource_trend` | Least-squares slopes after the first hour (20% of the run if shorter than 2 h): RSS under 1 MiB/h and descriptors under 1 per hour |
+| `artifacts_unchanged` | Present only if `jb`, `jb-serve` or the model changed during the run (then it fails) |
+
+The receipt also reports throughput and p50/p95/p99 of the clients' answers
+per 10-minute window and overall (by request size, and the burst answers
+separately), the outcome counts, the bursts, and the resource series (summary
+plus every raw sample). A run shorter than 8 hours says so
+(`meets_spec_duration`). RSS and threads come from `/proc` on Linux, PSS from
+`/proc/PID/smaps_rollup`, descriptors from `/proc/PID/fd`; elsewhere RSS and
+threads come from `ps`, descriptors from `lsof`, and PSS is unavailable.
+
+An interrupted soak still leaves its last checkpoint; the tool finalizes it as
+`interrupted` (failed). It never overwrites a final receipt, and it moves a
+stale checkpoint aside (`NAME.stale-MTIME.json`) rather than deleting it.
+
+**Known jb-serve behaviour.** While the running decision is being cancelled,
+`jb_serving_ready()` is false, so a decision arriving in that window gets 503
+`worker not ready` and `/health/ready` answers 503. A soak with cancellations
+hits this, and it fails the soak by default. `--tolerate-cancel-unready`
+records these 503s and unready probes instead of failing on them; it is for
+the dry run only, never a qualifying run.
+
+### Soak dry run
+
+`make soak-serving-dry-run` (part of `make check`) runs nine seconds of load
+(`--hours 0.0025`) against the fake: references are the fake's own first
+answers (no CLI equality), large requests use its 400 ms `__slow__` state,
+the limits are retained 8 and queued 4, and every interval scales with the
+run (samples every max(0.5 s, run/30), windows of run/10, bursts every
+run/3, trends after 20%). The resource slopes are reported but do not gate a
+dry run. It takes about 15 seconds and writes
+`.build/qualification/serving-soak-dry-run.{json,md}`.
+
+## Scaling sweep
+
+```sh
+make scaling-sweep MODEL=/models/DiffusionGemma-26B-A4B-IT-NVFP4   # BUDGET=64
+```
+
+The 0.5.0 process-scaling benchmark
+([design §2](design/cpu-serving-qualification.md#2-process-scaling-benchmark)).
+After the same competing-load check as the soak, the tool splits a budget of
+`BUDGET` physical cores (`--budget-cores`, default 64) as P processes × T
+threads for each shape in `--shapes` (default 1x64, 2x32, 4x16, 8x8):
+
+- **Placement.** Physical cores come from `/sys/devices/system/cpu/*/topology`
+  (or `lscpu`), one logical CPU per core, ordered by CPU number, so SMT
+  siblings stay idle. Process *i* gets cores *i*·T to (*i*+1)·T − 1, as an
+  explicit `OMP_PLACES` list with `OMP_PROC_BIND=close`, and on Linux its
+  process affinity is set to the same CPUs. The receipt records the mapping
+  and each process's CPUs. The load generator is not pinned.
+- **Load.** For each clients-per-process level in `--clients` (1, 2, 4),
+  closed-loop clients send the soak mix without disturbances for
+  `--warmup-seconds` (60) and then `--seconds` (600). Throughput counts the
+  answers that completed inside the measured interval.
+- **Measured per point:** throughput, p50/p95/p99, RSS and PSS per process (PSS
+  on Linux), startup time of each process, and the page-cache share of the
+  checkpoint shards (`mincore` on a read-only shared map; recorded as
+  unavailable if that fails).
+- **Correctness.** Every answer must be 200 and repeat identically within a
+  shape. Agreement across shapes is recorded, not required, because the
+  thread counts differ.
+- **Microbatching.** With the servers stopped, `jb MODEL eval` runs one
+  same-schema JSONL batch (`--microbatch-rows`, 64, the questions of one
+  medium request with varying states) with `JB_MICROBATCH=1` and `4`, at the
+  recommended shape's thread count on its first process's cores. Rows per
+  second are computed from each run's time minus the time to load the model
+  and evaluate an empty file. A ratio of at least 1.3 means a
+  `JB_SERVE_MICROBATCH` milestone is worth its cost; otherwise the item is
+  closed. `--skip-microbatch` leaves it out.
+- **Recommendation.** For each shape its best point; among shapes within 5% of
+  the best throughput, the fewest processes. Its concurrency *c* is the fewest
+  clients per process reaching 95% of that shape's best. Limits per process:
+  `JB_SERVE_QUEUED` = 2*c*, `JB_SERVE_RETAINED` = `PER_PRINCIPAL` =
+  `QUEUED` + 2. The receipt states the rule with the result.
+
+The sweep passes when every point ran without a failed request, a changed
+answer or a non-zero exit. `make scaling-sweep-dry-run` (part of
+`make check`) sweeps the fake with a 4-core budget (1x4, 2x2, 4x1) for 0.5 s
+per point and skips microbatching; it takes about 15 seconds and writes
+`.build/qualification/serving-scaling-dry-run.{json,md}`.
+
 ## Receipts
 
 Every tool writes `NAME.json` (complete, machine-readable) and `NAME.md`
@@ -183,14 +315,15 @@ Every tool writes `NAME.json` (complete, machine-readable) and `NAME.md`
 Nothing is written into `docs/` automatically, and an existing receipt is never
 overwritten.
 
-| Recorded | HTTP | Service | Benchmark |
-| --- | --- | --- | --- |
-| Checkpoint and tokenizer digests, golden-fixture match | Yes | Yes | Yes |
-| Git revision and dirty state, `VERSION`, compiler, binary SHA-256 | Yes (`jb-serve --version`, `jb` usage and `--selftest`) | Yes | Yes |
-| CPU model, logical CPUs, OS | Yes | Yes | Yes |
-| Thread placement | Yes | Yes | Per process |
-| Each check, its result, timings, executed versus skipped | Yes | Per step | Per level |
-| Request digests and seed | Yes | Probe digest | Yes |
+| Recorded | HTTP | Service | Benchmark | Soak | Sweep |
+| --- | --- | --- | --- | --- | --- |
+| Checkpoint and tokenizer digests, golden-fixture match | Yes | Yes | Yes | Yes | Yes |
+| Git revision and dirty state, `VERSION`, compiler, binary SHA-256 | Yes (`jb-serve --version`, `jb` usage and `--selftest`) | Yes | Yes | Yes | Yes |
+| CPU model, logical CPUs, OS | Yes | Yes | Yes | Yes | Yes, with the core topology |
+| Thread placement | Yes | Yes | Per process | Yes | Per process |
+| Each check, its result, timings, executed versus skipped | Yes | Per step | Per level | Per gate, window and sample | Per point |
+| Request digests and seed | Yes | Probe digest | Yes | Yes | Yes |
+| Competing load seen before the run | No | No | No | Yes | Yes |
 
 The JSON never contains the key. Request bodies are synthetic. Server stderr
 logs, which never carry payloads, stay in a scratch directory that is removed
@@ -203,7 +336,10 @@ at the end.
 2. Copy both files to `docs/validation/`, named by what was run and the date:
    `http-qualification-YYYY-MM-DD.{json,md}`,
    `service-qualification-YYYY-MM-DD.{json,md}`,
-   `serving-benchmark-YYYY-MM-DD.{json,md}`. Add a suffix such as `-epyc` when
+   `serving-benchmark-YYYY-MM-DD.{json,md}`,
+   `serving-soak-YYYY-MM-DD.{json,md}`, `serving-scaling-YYYY-MM-DD.{json,md}`
+   (the tools' default names, as the
+   [0.5.0 design](design/cpu-serving-qualification.md) expects). Add a suffix such as `-epyc` when
    there are several on the same day.
 3. Edit the Markdown only to add context: the host, why it was run, and a link
    to the JSON. Never edit results. A failed run is committed too, and a later
