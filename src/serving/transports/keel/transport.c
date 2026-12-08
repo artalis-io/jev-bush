@@ -238,13 +238,9 @@ static void jb_keel_deadline(KlAsyncOp *operation, void *context) {
     kl_async_cancel(&r->transport->server, operation);
 }
 
-static void jb_keel_progress(jb_transport *t) {
-    if (!t->announced && kl_http_server_bound_port(&t->server) > 0) {
-        t->announced = true;
-        if (t->config.callbacks.listening)
-            t->config.callbacks.listening(t->config.callbacks.context,
-                                          (uint16_t)kl_http_server_bound_port(&t->server));
-    }
+/* Complete every response the coordinator has finished whose output has left
+ * the adapter. */
+static void jb_keel_complete(jb_transport *t) {
     for (uint32_t i = 0; i < t->config.connections; i++) {
         jb_keel_response *r = &t->responses[i];
         if (!r->used || !r->finishing || kl_http_response_stream_pending(r->response))
@@ -262,7 +258,20 @@ static void jb_keel_progress(jb_transport *t) {
         /* All owned output left the adapter, not an assertion of peer receipt. */
         kl_async_complete(&t->server, &r->operation);
     }
+}
+
+static void jb_keel_progress(jb_transport *t) {
+    if (!t->announced && kl_http_server_bound_port(&t->server) > 0) {
+        t->announced = true;
+        if (t->config.callbacks.listening)
+            t->config.callbacks.listening(t->config.callbacks.context,
+                                          (uint16_t)kl_http_server_bound_port(&t->server));
+    }
+    jb_keel_complete(t);
     t->config.callbacks.tick(t->config.callbacks.context);
+    /* The pump may finish responses; complete them now rather than one tick later
+     * (an idle keep-alive client otherwise waited for the next timer tick). */
+    jb_keel_complete(t);
 }
 
 static void jb_keel_tick(void *context) {

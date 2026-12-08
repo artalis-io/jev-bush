@@ -128,6 +128,11 @@ structure exists in Inkleberry):
   close was deferred was aborted and re-cancelled on every stall tick, and its
   logged cause was rewritten. Jev Bush adds a `failed` flag (formal/http-flow
   `FailOnce`). Inkleberry's `ifn_http_fail` has the same shape.
+- `src/serving/transports/keel/transport.c`: `progress` completed finished
+  responses before calling the tick callback, so a response the pump finished
+  completed only at the next tick; an idle keep-alive client waited about 5 ms
+  per request (0.17 ms after the fix). Jev Bush runs the completion pass again
+  after the callback.
 - `apps/serve/serve.c`: the error exits after the HTTP server exists returned
   without `serve_log_stop`, so queued observations could be lost. Same in
   Inkleberry's `serve.c`.

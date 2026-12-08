@@ -345,7 +345,13 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(status, 200, data)
         timing = headers['server-timing']
         self.assertRegex(timing, r'^model;dur=\d+\.\d, server;dur=\d+\.\d, total;dur=\d+\.\d$')
-        metrics = host.metrics(auth)
+        # Jobs are accounted at retirement, which follows the response.
+        deadline = time.monotonic() + 3
+        while True:
+            metrics = host.metrics(auth)
+            if metrics['jb_serving_jobs_retired_total'] == 1 or time.monotonic() > deadline:
+                break
+            time.sleep(.01)
         self.assertEqual(metrics['jb_serving_ready'], 1)
         self.assertEqual(metrics['jb_serving_jobs_total{outcome="ok"}'], 1)
         self.assertEqual(metrics['jb_serving_input_tokens_total'], 42)
