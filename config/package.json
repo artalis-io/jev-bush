@@ -106,6 +106,7 @@
     "formal/admission/MC_Witness_Reject.cfg",
     "formal/admission/MC_Witness_Run.cfg",
     "formal/admission/MC_Witness_Stale.cfg",
+    "formal/admission/MC_Witness_StoppingAdmit.cfg",
     "formal/admission/checks.json",
     "formal/admission/one.cfg",
     "formal/admission/quotas.cfg",

@@ -54,6 +54,7 @@ typedef struct {
     atomic_bool notify_fail, poisoned;
     unsigned events, close_fail, bad_event, bad_result, poison, clear_fail;
     jb_status create_fail, run_fail, result_fail, cancel_fail;
+    jb_status unwind_fail; /* a cancelled run fails instead, poisoning the session */
     uint64_t features, create_advance, reused_tokens;
     uint32_t prefix_cache;
     size_t pad_result;   /* extra result bytes, to exceed event buffers */
@@ -312,16 +313,30 @@ static inline jb_status jb_serving_test_run(jb_infer_request *r, jb_infer_emit_f
     assert(atomic_fetch_add(&t->active, 1) == 0);
     atomic_fetch_add(&t->runs, 1);
     jb_serving_test_pause(t, JB_TEST_RUN);
-    /* A slow decision honours cancellation as the library does, between layers. */
-    if (jb_serving_test_state(r, "__slow__"))
-        for (unsigned i = 0; i < 40 && !atomic_load(&r->cancelled); i++) {
+    /* A slow decision honours cancellation as the library does, between layers.
+     * The unwinding states wait for a cancellation, then take 300 ms to return
+     * (the rest of a layer); __unwind_fail__ then fails, leaving the session
+     * unusable. */
+    bool unwind = jb_serving_test_state(r, "__slow_unwind__"),
+         unwind_fail = jb_serving_test_state(r, "__unwind_fail__");
+    if (unwind || unwind_fail || jb_serving_test_state(r, "__slow__"))
+        for (unsigned i = 0;
+             i < (unwind || unwind_fail ? 500u : 40u) && !atomic_load(&r->cancelled); i++) {
             struct timespec pause = {0, 10000000};
             nanosleep(&pause, NULL);
         }
+    if ((unwind || unwind_fail) && atomic_load(&r->cancelled)) {
+        struct timespec pause = {0, 300000000};
+        nanosleep(&pause, NULL);
+    }
     jb_status status = t->run_fail ? t->run_fail : JB_OK;
     const char *message = "primary failure";
     char *json = NULL;
-    if (atomic_load(&r->cancelled))
+    if (atomic_load(&r->cancelled) && (t->unwind_fail || unwind_fail)) {
+        atomic_store(&t->poisoned, true);
+        status = t->unwind_fail ? t->unwind_fail : JB_ERROR_INTERNAL;
+        message = "cancelled decision failed while unwinding";
+    } else if (atomic_load(&r->cancelled))
         status = JB_ERROR_CANCELLED;
     else if (!status && jb_serving_test_state(r, "__reject__")) {
         status = JB_ERROR_REQUEST;

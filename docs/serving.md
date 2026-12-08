@@ -41,7 +41,7 @@ does not include the server.
 | `POST /v1/decisions` | Yes | OpenAI Decisions request and response, translated as `openjev/decisions.py` does |
 | `GET /v1/models` | Yes | `openjev-latest` and the served model |
 | `GET /health` | No | `{"status":"ok"}`, or 503 `{"status":"engine_dead"}` once the worker can no longer serve |
-| `GET /health/live`, `GET /health/ready` | No | Process liveness and readiness (from Inkleberry) |
+| `GET /health/live`, `GET /health/ready` | No | Process liveness and readiness (from Inkleberry): ready while the worker is bound, healthy and not draining |
 | `GET /metrics` | Yes | Prometheus text: admission, outcomes, queue/run histograms, tokens, prefix reuse, HTTP errors |
 
 There is no `/v1/chat/completions`: Jev Bush reads decisions and does not
@@ -147,8 +147,9 @@ queue (`JB_SERVE_QUEUED`, `JB_SERVE_RETAINED`, `JB_SERVE_PER_PRINCIPAL`) and
 served FIFO. A queued request expires after `JB_SERVE_QUEUE_MS`; a running one
 is cancelled at its deadline (`JB_SERVE_DEADLINE_MS`) within one transformer
 layer and answered with 504. A client that disconnects cancels its decision
-the same way. The transport's own cutoff sits 2 s behind the deadline as a
-safety net.
+the same way. While a cancelled decision unwinds, the server stays ready: new
+requests are admitted and queue behind it. The transport's own cutoff sits 2 s
+behind the deadline as a safety net.
 
 A request error the library raises before inference began is the client's
 (400) and the worker keeps serving. Any other failure leaves the session

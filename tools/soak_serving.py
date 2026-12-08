@@ -70,13 +70,10 @@ competing load (1-minute load average above --max-load, any other process using
 more than one core, any GPU compute process from nvidia-smi) and refuses unless
 --allow-shared; what it saw is recorded either way.
 
-Known jb-serve behaviour: jb_serving_ready() (src/serving/core.c) is false while
-the running job is being cancelled, so a decision that arrives in that window
-gets 503 "inference backend unavailable: worker not ready" and /health/ready
-answers 503. A soak with disconnects and cancellations hits this; it is a
-failure by default. --tolerate-cancel-unready records such 503s and unready
-probes instead of failing on them (the accounting then allows them), so the
-rest of the tool can be exercised; it is for dry runs, never a qualifying run.
+A decision that arrives while a cancelled one unwinds is admitted and queued
+(docs/serving-lifecycle.md, Readiness). A 503 "worker not ready" or an unready
+probe in that window is a failure; the receipt counts them under
+cancel_unready (jb-serve 0.4.0 and earlier refused such decisions).
 
 --dry-run drives the CPU provider double (.build/serving/serving-http-host,
 retained 8, queued 4, fixed 3 s shutdown grace) for minutes or seconds (e.g.
@@ -479,13 +476,12 @@ class Soak:
         if status == 503 and self.phase == 'shutdown':
             return False  # cancelled by the drain: a complete answer, as the spec allows
         if status == 503 and UNREADY_TEXT in data:
-            # jb_serving_ready() is false while the active job is being cancelled, so a
-            # request arriving then is refused (see the module docstring).
+            # A healthy server admits work while a cancellation unwinds (see the
+            # module docstring); this was the 0.4.0 refusal.
             with self.lock:
                 self.unready_503 += 1
-            if not self.args.tolerate_cancel_unready:
-                self.fail('503 worker not ready (arrived while a cancellation retired)',
-                          request=name, sequence=sequence, request_id=rid, context=context)
+            self.fail('503 worker not ready (arrived while a cancellation retired)',
+                      request=name, sequence=sequence, request_id=rid, context=context)
             return False
         if status == 529:
             if headers.get('retry-after') != '1':
@@ -663,7 +659,7 @@ def sample(soak, client, server, samples, ready_failures):
     return entry, resources.get('source')
 
 
-def reconcile(base, final, client_status, resets, sent, tolerate_unready=False):
+def reconcile(base, final, client_status, resets, sent):
     """Server deltas since BASE against the client's main-phase counts."""
     d = lambda key: final.get(key, 0) - base.get(key, 0)  # noqa: E731
     out = lambda name: d(f'jb_serving_jobs_total{{outcome="{name}"}}')  # noqa: E731
@@ -697,13 +693,8 @@ def reconcile(base, final, client_status, resets, sent, tolerate_unready=False):
     bad_outcomes = {n: out(n) for n in FORBIDDEN_OUTCOMES if out(n)}
     check('no deadline/backpressure/shutdown/provider/notification outcome', not bad_outcomes,
           **bad_outcomes)
-    forbidden = [s for s in FORBIDDEN_ERRORS if not (tolerate_unready and s == 503)]
-    bad_errors = {str(s): err(s) for s in forbidden if err(s) or got(s)}
-    check('no ' + '/'.join(map(str, forbidden)), not bad_errors, **bad_errors)
-    if tolerate_unready:
-        check('tolerated: client 503s <= HTTP 503 errors <= client 503s + resets',
-              got(503) <= err(503) <= got(503) + resets, server=err(503), client=got(503),
-              resets=resets)
+    bad_errors = {str(s): err(s) for s in FORBIDDEN_ERRORS if err(s) or got(s)}
+    check('no ' + '/'.join(map(str, FORBIDDEN_ERRORS)), not bad_errors, **bad_errors)
     return checks
 
 
@@ -834,7 +825,7 @@ def run_soak(args, work, checkpoint):
         final = client.idle(args.request_timeout)
         report['metrics_after'] = final
         report['reconciliation'] = reconcile(base, final, soak.status['main'], soak.resets,
-                                             soak.sent, args.tolerate_cancel_unready)
+                                             soak.sent)
         main_status = dict(soak.status['main'])
 
         # SIGTERM under load: start the clients again, then close the gate and signal.
@@ -900,14 +891,12 @@ def run_soak(args, work, checkpoint):
                                  ('cancel', args.cancel_rate), ('reject', args.reject_rate))
                if rate > 0 and not exercised[k]]
     unready_probes = [f for f in ready_failures if f.get('probe') == 503 or f.get('metric') == 0]
-    report['cancel_unready'] = dict(tolerated=args.tolerate_cancel_unready,
-                                    refused_503=soak.unready_503,
+    report['cancel_unready'] = dict(refused_503=soak.unready_503,
                                     unready_samples=len(unready_probes))
     gates = dict(
         answers_and_statuses=soak.failure_count == 0,
         accounting=all(c['passed'] for c in report['reconciliation']),
-        ready_throughout=not ready_failures or (args.tolerate_cancel_unready and
-                                                len(unready_probes) == len(ready_failures)),
+        ready_throughout=not ready_failures,
         bursts=bool(soak.bursts) and all(b['overloaded'] for b in soak.bursts),
         disturbances_exercised=not missing,
         shutdown=report['shutdown']['passed'],
@@ -971,9 +960,7 @@ def markdown(report):
               f'- Readiness failures: {len(report["ready_failures"])}',
               f'- 503 "worker not ready" while a cancellation retired: '
               f'{report["cancel_unready"]["refused_503"]} answers, '
-              f'{report["cancel_unready"]["unready_samples"]} unready samples'
-              + (' (tolerated by --tolerate-cancel-unready)'
-                 if report['cancel_unready']['tolerated'] else ''),
+              f'{report["cancel_unready"]["unready_samples"]} unready samples',
               f'- Forced disturbances (not seen by a quarter of the run): '
               f'{report["disturbances_forced"] or "none"}', '',
               '| Reconciliation | Result | Values |', '| --- | --- | --- |']
@@ -1077,10 +1064,6 @@ def parse(argv=None):
     p.add_argument('--allow-shared', action='store_true', help='run despite competing load')
     p.add_argument('--tokenizer-sha256')
     p.add_argument('--weights-sha256', help='comma-separated, shard order')
-    p.add_argument('--tolerate-cancel-unready', action='store_true',
-                   help='do not fail on 503 "worker not ready" or an unready probe while a '
-                   'cancellation retires (a known jb-serve behaviour; the counts are recorded; '
-                   'never for a qualifying run)')
     p.add_argument('--dry-run', action='store_true', help='CPU provider double; no model')
     p.add_argument('--child', action='store_true', help=argparse.SUPPRESS)
     args = p.parse_args(argv)

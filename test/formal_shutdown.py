@@ -78,7 +78,7 @@ class Shutdown(unittest.TestCase):
             ('correct', source, http, None),
             ('bound', source.replace('if (atomic_load(&s->bound) || atomic_load(&s->worker_busy) || s->retained ||',
                 'if (atomic_load(&s->worker_busy) || s->retained ||'), http, 'CoreLifetimeGuard'),
-            ('drain', source.replace(' || atomic_load(&s->draining)', ' || false'), http, 'AdmissionFreeze'),
+            ('drain', source.replace(' && !atomic_load(&s->draining);', ' && !false;'), http, 'AdmissionFreeze'),
             ('running', source, http.replace('if (s->running)\n        return JB_SERVING_BUSY;',
                 'if (false) return JB_SERVING_BUSY;'), 'HttpLifetimeGuard')]
         with tempfile.TemporaryDirectory(prefix='jb-shutdown-mutation-') as folder:

@@ -241,12 +241,12 @@ An interrupted soak still leaves its last checkpoint; the tool finalizes it as
 `interrupted` (failed). It never overwrites a final receipt, and it moves a
 stale checkpoint aside (`NAME.stale-MTIME.json`) rather than deleting it.
 
-**Known jb-serve behaviour.** While the running decision is being cancelled,
-`jb_serving_ready()` is false, so a decision arriving in that window gets 503
-`worker not ready` and `/health/ready` answers 503. A soak with cancellations
-hits this, and it fails the soak by default. `--tolerate-cancel-unready`
-records these 503s and unready probes instead of failing on them; it is for
-the dry run only, never a qualifying run.
+**Cancellations and readiness.** A decision that arrives while a cancelled one
+is still unwinding is admitted and queued behind it, and `/health/ready` stays
+200 ([lifecycle](serving-lifecycle.md), Readiness). A 503 `worker not ready` or
+an unready probe in that window fails the soak; the receipt counts them under
+`cancel_unready`. Until 0.5.0 the core refused such decisions; the soak found
+it.
 
 ### Soak dry run
 

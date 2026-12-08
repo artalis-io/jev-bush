@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
  * Copied from inkleberry 1354ea0 test/formal_admission.c; shared-component candidate.
+ * Adapted: a stopping active job leaves the core ready (BUSY, not NOT_READY).
  * Actual core guard exports plus public-API scheduling regressions.
  * Private stack states are only guard inputs; they do not simulate native work. */
 #include "serving_provider.h"
@@ -157,9 +158,13 @@ static void jb_admission_cancel_handoff(void) {
     jb_serving_test_wait(&t, JB_TEST_CREATE);
     jb_serving_id b = jb_serving_test_submit(&t, "bob"), next;
     assert(jb_serving_cancel(t.server, a, JB_SERVING_REASON_CANCEL, NULL, NULL) == JB_SERVING_OK);
-    assert(jb_serving_dispatch(t.server, &next) == JB_SERVING_NOT_READY);
+    /* A stopping active job keeps the core ready; the slot is merely busy. */
+    assert(jb_serving_ready(t.server));
+    assert(jb_serving_dispatch(t.server, &next) == JB_SERVING_BUSY);
     assert(jb_serving_cancel(t.server, b, JB_SERVING_REASON_CANCEL, NULL, NULL) == JB_SERVING_OK);
     jb_admission_metrics(&t, 0, 2);
+    jb_serving_id c = jb_serving_test_submit(&t, "carol"); /* admitted while a unwinds */
+    jb_admission_metrics(&t, 1, 3);
     jb_serving_test_release(&t, JB_TEST_CREATE);
     assert(!pthread_join(thread, NULL));
     assert(atomic_load(&t.creates) == 1 && !atomic_load(&t.runs));
@@ -167,7 +172,6 @@ static void jb_admission_cancel_handoff(void) {
     assert(jb_serving_retire(t.server, a) == JB_SERVING_OK);
     assert(jb_serving_retire(t.server, b) == JB_SERVING_OK);
     t.pause = 0;
-    jb_serving_id c = jb_serving_test_submit(&t, "alice");
     jb_serving_test_dispatch(&t, c);
     jb_serving_test_step(&t);
     assert(atomic_load(&t.runs) == 1);

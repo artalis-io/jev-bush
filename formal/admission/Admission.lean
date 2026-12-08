@@ -4,8 +4,9 @@ set_option maxHeartbeats 2000000
 namespace JevBushAdmission
 def bit (n b : Nat) : Bool := n / b % 2 == 1
 def stopped (n : Nat) : Bool := !bit n 2 || bit n 4 || bit n 32
+-- Readiness ignores bit 64 (the active job is stopping): that job is BUSY.
 def dispatchRule (n : Nat) : Nat :=
-  if !bit n 1 || !bit n 2 || bit n 4 || (bit n 8 && bit n 64) then 2
+  if !bit n 1 || !bit n 2 || bit n 4 then 2
   else if bit n 8 || bit n 16 then 3 else if bit n 32 then 4 else 1
 theorem fullDomains : dispatchDomain = List.range 128 ∧ cancelDomain = List.range 8 := by decide
 theorem completeAll : (∀ s : Fin 128, (dispatch.filter (fun r => r.1 == s.val)).length = 1) ∧

@@ -59,7 +59,7 @@
       "upstream": "src/serving/core.c",
       "commit": "19a84b54b70436461cc92ad74ee1d017bdecab17",
       "upstream_sha256": "6e66000cddac87e468074e2956cb442ae6dd3107ca4bb269fee6757e1f905392",
-      "divergence": "Last revision before cohorts. One result event; request errors classified by session state; results kept across stop races; oversize results are backpressure; principal-scoped prefix clearing"
+      "divergence": "Last revision before cohorts. One result event; request errors classified by session state; results kept across stop races; oversize results are backpressure; principal-scoped prefix clearing; readiness ignores a stopping active job (bound, healthy, not draining)"
     },
     {
       "path": "src/serving/AGENTS.md",
@@ -269,17 +269,19 @@
     },
     {
       "path": "test/formal_admission.c",
-      "class": "verbatim",
+      "class": "adapted",
       "upstream": "test/formal_admission.c",
       "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
-      "upstream_sha256": "284ff4aaa52e7341de2690ae7b3b734cbc3d76b1fd9a249e4cad10540eb04c67"
+      "upstream_sha256": "284ff4aaa52e7341de2690ae7b3b734cbc3d76b1fd9a249e4cad10540eb04c67",
+      "divergence": "The cancellation hand-off expects BUSY, not NOT_READY, while the active job stops, and admits a job meanwhile"
     },
     {
       "path": "test/formal_admission.py",
       "class": "adapted",
       "upstream": "test/formal_admission.py",
       "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
-      "upstream_sha256": "0b0632a309866f6ffd5384a272028941aa2f07f583db2fb3b4f89eb3703faa72"
+      "upstream_sha256": "0b0632a309866f6ffd5384a272028941aa2f07f583db2fb3b4f89eb3703faa72",
+      "divergence": "Readiness oracle without the stopping-active clause; the old rule is the executed stopping-unready mutant; the shutdown mutant targets the new readiness expression"
     },
     {
       "path": "test/formal_logger.c",
@@ -339,10 +341,11 @@
     },
     {
       "path": "tools/formal/admission.py",
-      "class": "verbatim",
+      "class": "adapted",
       "upstream": "tools/formal/admission.py",
       "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
-      "upstream_sha256": "65a8932c703e1b1b2370b29ca2617e0b525f2f7c9d7fa336d9dd5162390f003f"
+      "upstream_sha256": "65a8932c703e1b1b2370b29ca2617e0b525f2f7c9d7fa336d9dd5162390f003f",
+      "divergence": "Ordered trace trigger for MC_Witness_StoppingAdmit"
     },
     {
       "path": "tools/formal/logger.py",
@@ -490,7 +493,8 @@
       "class": "adapted",
       "upstream": "test/formal_shutdown.py",
       "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
-      "upstream_sha256": "5d36fc4d5e028072962e4b80de47c4811de6ba1586c7afac0fae0d738d7c1130"
+      "upstream_sha256": "5d36fc4d5e028072962e4b80de47c4811de6ba1586c7afac0fae0d738d7c1130",
+      "divergence": "The drain mutant targets the new readiness expression"
     },
     {
       "path": "test/formal_startup.c",

@@ -24,7 +24,9 @@ def decisions(data):
     if [r[0] for r in data['dispatch']] != list(range(128)) or [r[0] for r in data['cancel']] != list(range(8)):
         raise ValueError('AdmissionCoverage')
     for mask,code,queue,terminal in data['dispatch']:
-        wanted = 2 if not mask & 1 or not mask & 2 or mask & 4 or mask & 8 and mask & 64 else 3 if mask & (8|16) else 4 if mask & 32 else 1
+        # Readiness is bound, healthy and not draining; a stopping active job
+        # (bit 64) is BUSY like any other, never NOT_READY.
+        wanted = 2 if not mask & 1 or not mask & 2 or mask & 4 else 3 if mask & (8|16) else 4 if mask & 32 else 1
         if code != wanted:
             raise ValueError('DispatchPolicy')
     for mask,code,queue,terminal in data['dispatch']:
@@ -82,8 +84,16 @@ class Admission(unittest.TestCase):
             ('expiry',source.replace('now >= (j->phase == JB_SERVING_QUEUED ?',
                                       'now > (j->phase == JB_SERVING_QUEUED ?'),'DispatchPolicy'),
             ('queue',source.replace('    s->queued--;','    /* lost queue charge release */',1),'QueueBalance'),
-            ('shutdown',source.replace(' || atomic_load(&s->draining)', ' || false'),'DispatchPolicy'),
-            ('stale',source.replace('j->used && j->generation == id.generation','j->used'),'CancelPolicy')]
+            ('shutdown',source.replace(' && !atomic_load(&s->draining);', ' && !false;'),'DispatchPolicy'),
+            ('stale',source.replace('j->used && j->generation == id.generation','j->used'),'CancelPolicy'),
+            # The 0.4.0 rule: a stopping active job made the core unready, so
+            # work arriving while a cancellation unwound was refused.
+            ('stopping-unready',source.replace(
+                '    return s && atomic_load(&s->bound) && atomic_load(&s->healthy) && !atomic_load(&s->draining);',
+                '    if (!s || !atomic_load(&s->bound) || !atomic_load(&s->healthy) || atomic_load(&s->draining))\n'
+                '        return 0;\n'
+                '    unsigned active = atomic_load(&s->active);\n'
+                '    return !active || !atomic_load(&s->jobs[active - 1].reason);'),'DispatchPolicy')]
         with tempfile.TemporaryDirectory(prefix='jb-admission-mutants-') as folder:
             folder = Path(folder)
             for name,text,failure in mutations:

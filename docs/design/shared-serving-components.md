@@ -117,6 +117,7 @@ Behaviour changes, beyond renaming and deleting Inkleberry-only paths:
 | `core.c` run | `JB_ERROR_REQUEST` is a rejection only if `session_info` still reports the session ready | Jev Bush validates during the run; a request error after inference began leaves the session unusable |
 | `core.c` prefix | The worker clears the session's prefix entry whenever the principal changes, instead of passing a cache scope | `jb_infer_api_v1` has one prefix entry per session and no scopes |
 | `core.c` bind | Requires `JSON_REQUEST` and `CANCEL`, and a session whose prefix policy matches the core's | Jev Bush capabilities |
+| `core.c` readiness | `jb_serving_ready` is bound, healthy and not draining; a stopping active job no longer makes it false, so work arriving while a cancellation unwinds is admitted and queued | Found by `tools/soak_serving.py`: decisions arriving in that window got 503 `worker not ready`. Safety rests on `healthy` and the dispatch `BUSY` guard. Prepared for Inkleberry's `ifn_serving_ready` (its cohort policy already bypassed the clause) |
 | `server.c` | OpenJev routes, auth semantics (403 missing, 401 wrong; Authorization ignored without a key), 529 for a full queue, `X-TypeSafe-Request-ID` and `Server-Timing`; no 415 | OpenJev compatibility |
 | `serve.c` | Transport cutoff 2 s behind the serving deadline | A running decision is cancelled at its deadline and still answered with 504; with equal deadlines the transport closes first |
 | `serve_options.c` | Per-shard weight digests; no GPU UUID requirement | CPU-first, multi-shard checkpoint |

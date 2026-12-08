@@ -66,12 +66,10 @@ soak-serving: qualify-model-arguments jb jb-serve
 	  $(if $(HOURS),--hours $(HOURS)) \
 	  --report $(QUALIFY_DIR)/serving-soak-$(QUALIFY_DATE).json $(QUALIFY_ARGS)
 
-# Nine seconds of load on the fake. --tolerate-cancel-unready: jb-serve refuses
-# a request with 503 while a cancellation retires (docs/serving-qualification.md);
-# the counts stay in the receipt. Overwrites its own receipt.
+# Nine seconds of load on the fake. Overwrites its own receipt.
 soak-serving-dry-run: $(SERVING_DIR)/serving-http-host
 	rm -f $(QUALIFY_DIR)/serving-soak-dry-run.json $(QUALIFY_DIR)/serving-soak-dry-run.md
-	$(PYTHON) tools/soak_serving.py --dry-run --hours 0.0025 --tolerate-cancel-unready \
+	$(PYTHON) tools/soak_serving.py --dry-run --hours 0.0025 \
 	  --report $(QUALIFY_DIR)/serving-soak-dry-run.json
 
 scaling-sweep: jb jb-serve
