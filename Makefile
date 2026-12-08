@@ -239,3 +239,4 @@ clean:
 # Optional serving stack (POSIX).
 include mk/serving.mk
 include mk/formal.mk
+include mk/qualification.mk

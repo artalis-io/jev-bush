@@ -5,6 +5,7 @@
 | Build, use the CLI or embed the library | [Project README](../README.md) · [`include/jb.h`](../include/jb.h) · [`examples/library.c`](../examples/library.c) |
 | Drive Jev Bush from a serving layer | [Provider ABI](inference-abi.md) · [design](design/provider-abi.md) |
 | Run the OpenJev-compatible HTTP server | [Serving](serving.md) |
+| Qualify serving on a checkpoint, see what is released | [Serving qualification](serving-qualification.md) · [Release readiness](release-readiness.md) |
 | Understand ownership and layout | [Project structure](project-structure.md) · [Naming](naming.md) · [Agent guide](../AGENTS.md) |
 | See what is planned | [Roadmap](roadmap.md) |
 | Package, install or release | [Packages and releases](releases.md) · [Embedding archive](embedding.md) · [Runtime archive](runtime-package.md) |

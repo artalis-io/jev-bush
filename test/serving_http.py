@@ -312,6 +312,23 @@ class Behaviour(unittest.TestCase):
         status, _, data = host.post('/v1/decisions', many)
         self.assertEqual((status, data['error']['param']), (400, 'questions.4000.name'))
         self.assertLess(time.monotonic() - started, 2)
+        # Unnamed questions between named ones are not repeats (a sentinel once
+        # collided with a question index; found by tools/qualify_http.py).
+        for order in ([('billing', 'predicate'), (None, 'score'), ('route', 'choice')],
+                      [(None, 'predicate'), ('a', 'predicate'), (None, 'predicate'), ('b', 'predicate')]):
+            questions = []
+            for name, kind in order:
+                q = {'type': kind}
+                if kind == 'choice':
+                    q['choices'] = [{'value': 'x'}, {'value': 'y'}]
+                if kind == 'score':
+                    q['levels'] = [{'label': 'lo'}, {'label': 'hi'}]
+                if name:
+                    q['name'] = name
+                questions.append(q)
+            status, _, data = host.post('/v1/decisions', {'model': 'jev-latest', 'input': 'x',
+                                                          'questions': questions})
+            self.assertEqual(status, 200, data)
 
     def test_identity_health_and_metrics(self):
         host = self.host(JB_HTTP_TEST_KEY='secret')

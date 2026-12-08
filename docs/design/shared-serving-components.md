@@ -89,6 +89,7 @@ Inkleberry checkout. Vendored dependencies stay pinned per file in
 | Serving boundary guard | `tools/check_serving_boundaries.py`, `test/serving_boundaries.py` | Verbatim | Rules for which includes are allowed where |
 | Formal models | `formal/{admission,cancellation,retirement,deadlines,handles,http-flow,shutdown,startup,logger,notification,ring}` + `tools/formal` + `test/formal_*.c/py` | Adapted | Re-pin `source-map.json` to the copied files. Skip `prefix`, `tools`, `stream`, `preparation`, `budget`, `extents` unless their code is copied |
 | Process-tree / worker lifetime | `tools/process_tree.py`, `tools/check_worker_lifetime.py` | Pattern | |
+| Release readiness index | `docs/release-readiness.md` | Adapted | One row per Jev Bush claim; same status vocabulary |
 
 ## Build and governance patterns (copied as templates, not shared code)
 

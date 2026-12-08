@@ -554,6 +554,46 @@
       "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
       "upstream_sha256": "9cdf830c75f551c280dfa00f2981487e31c2fb7510e8f689d1775f2a96b6c842",
       "divergence": "Also replaces test/infer_mock.c: a scripted double of the library calls Jev Bush provider.c makes"
+    },
+    {
+      "path": "tools/qualify_http.py",
+      "class": "adapted",
+      "upstream": "tools/qualify_http.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "07d95c308d32f3f788837ebb78fa1beea9467011b2874d11468548d2b3fcd8b2",
+      "divergence": "OpenJev decision routes instead of chat/SSE; answers compared exactly with jb decide on the same request bytes; deadline and drain actions; a dry-run mode against the CPU provider double; no GPU, MTP, tool, cohort or long-run campaign"
+    },
+    {
+      "path": "tools/qualify_service.py",
+      "class": "adapted",
+      "upstream": "tools/qualify_service.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "55fbfc654a9f0257191f5b40f1781ee231662fdef202e09ceff26994e9a3199d",
+      "divergence": "jev-bush@ template and JB_SERVE_* environment; two releases sealed from a staged make install-serving tree; CPU worker with explicit OpenMP placement; explicit --yes-i-own-this-host; no GPU guard, prefix-cache budget or broken-provider drill"
+    },
+    {
+      "path": "tools/benchmark_serving.py",
+      "class": "adapted",
+      "upstream": "tools/benchmark_serving.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "f314e19c58d47a75859f29e35fdc09d124f6e8218732bd70544a18b1a18e1ffc",
+      "divergence": "Rewritten around the same rule (owned servers only): decision latency and throughput per concurrency level and across several processes with disjoint OMP_PLACES; no SSE, time-to-first-token, tool turns, profiles or native companion"
+    },
+    {
+      "path": "mk/qualification.mk",
+      "class": "adapted",
+      "upstream": "mk/qualification.mk",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "e7155187386a5fbe335ddb97e40d57380a1016829e06abf734807bf856432dbb",
+      "divergence": "Pattern only: qualification targets kept out of make check with receipts outside docs/; four targets for the Jev Bush tools instead of the upstream check rules"
+    },
+    {
+      "path": "docs/release-readiness.md",
+      "class": "adapted",
+      "upstream": "docs/release-readiness.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "16c347a9aca6a7000d6cff6e94060b5842f7a608b4995471eab1761e3fb674d1",
+      "divergence": "Structure and status vocabulary kept; one row per Jev Bush claim (library numerics, provider ABI, formal scopes, OpenJev fixtures, HTTP and service qualification, benchmark); no GPU, profile or model-quality rows"
     }
   ],
   "vendored": "config/serving-dependencies.json",

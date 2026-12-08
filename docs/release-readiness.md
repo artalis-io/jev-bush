@@ -1,0 +1,60 @@
+# Release readiness and qualification matrix
+
+<!-- Copied from inkleberry 23eecb5 docs/release-readiness.md; shared-component candidate.
+     Adapted: one row per Jev Bush claim; no GPU, profile, context or model-quality rows. -->
+
+Evidence index reviewed **8 December 2026**, for the v0.4.0 candidate (roadmap
+phase 6). It lists the evidence that exists. It does not qualify every commit,
+host or thread placement. Each receipt names its source revision, checkpoint
+and tokenizer digests, compiler, CPU and placement. A release candidate must
+match those inputs or be qualified again. Phase 7's release record points here.
+
+**Current position:** the library's numerics, the provider ABI and the serving
+lifecycle have CPU, CI and formal evidence. Model-backed serving (HTTP answers
+identical to `jb decide`, the systemd service, throughput) has tooling and a
+dry run but no receipt yet. Those rows stay **Pending model-backed run** until
+the maintainer runs them on the checkpoint and commits the receipts
+([procedure](serving-qualification.md)).
+
+## Claims
+
+| Claim | Evidence | Status | Not claimed |
+| --- | --- | --- | --- |
+| **Library numerics.** Strict scalar results are canonical; NEON, exact AVX-512 and strict CUDA match them bit for bit; the golden fixture's answers are reproduced exactly | `make check` (`jb --selftest`, kernel self-tests); `model-release.yml` on the self-hosted runner: `tools/check_model_golden.py`, `tools/check_strict_invariance.py`, `tools/check_library_concurrency.py` against [`benchmarks/golden-fixture.json`](../benchmarks/golden-fixture.json) | Done (CPU self-tests in CI; model golden by the release gate on the pinned checkpoint) | Quality beyond the golden and established results; fast-math results equal across thread counts; untested hosts |
+| **Provider ABI.** `jb_infer_api_v1`: versioned records, errors, cancellation, artifact verification, session reuse | `make check` (`test-provider`, `abi-contract-check` against `test/fixtures/abi-3.json`, `cxx-check`); model-backed `test-provider` in `model-release.yml`; [contract](inference-abi.md) | Done | ABI stability across major versions; other providers |
+| **Serving lifecycle formal models.** Admission, cancellation, retirement, deadlines, handles, HTTP flow, shutdown, startup, logger, notification, ring, classification | `formal/` with `make formal-*-check` locally and in `formal.yml`; actual-C data checks in `make check`; [verification design](design/verification.md) | Done for the scopes present in `formal/`; prefix-scope pending (design §6 step 4) | Bounded models; no proof of arithmetic, the Keel event loop, the kernel or OpenMP |
+| **OpenJev compatibility fixtures.** 50 exchanges recorded from OpenJev 1.1.0 replayed over real sockets; documented divergences tested on their own | `make serving-check` (`test/serving_http.py`, `test/fixtures/openjev/fixtures.json`), also under ASan/UBSan and TSan; [serving](serving.md#compatibility-evidence) | Done (CPU provider double) | OpenJev's engine behaviour; answers from the model (next row) |
+| **HTTP qualification.** Every `/v1/systemone` and `/v1/decisions` answer from `jb-serve` on the checkpoint equals `jb decide` on the same request bytes; concurrency, rejection, auth, disconnects, deadline and drain behave as documented | `make qualify-http MODEL=… THREADS=…` (`tools/qualify_http.py`). The tool's dry run against the fake (`make qualify-http-dry-run`) passes every lifecycle action | **Pending model-backed run** | Model quality; other thread placements or hosts than the receipt's; non-ASCII `/v1/decisions` translation; long-run stability |
+| **Service qualification.** The `jev-bush@` user service installs, passes `--check-config`, notifies READY/STATUS, restarts after a crash, activates a second release and rolls back through `deploy/activate.sh` | `make qualify-service …` (`tools/qualify_service.py`), run by hand on a Linux host with a user systemd manager | **Pending model-backed run** | Reboot and boot-time start, the hardening drop-in, watchdog expiry, failed-start rollback |
+| **Benchmark.** Decision latency and throughput per process and for several processes with explicit `OMP_*` placement | `make benchmark-serving …` (`tools/benchmark_serving.py`) | Not claimed (tooling ships; a receipt is optional for v0.4.0) | Any throughput or latency figure until a dated receipt exists |
+
+## Status meanings
+
+| Status | Meaning |
+| --- | --- |
+| Done | The checks named in Evidence run and pass for the stated scope |
+| Pending model-backed run | Tooling exists and its dry run passes; no committed receipt from the checkpoint yet |
+| Not claimed | Nothing is asserted until a receipt exists |
+| Failed | A committed receipt shows a failure; it stays listed after a later fix |
+
+## What is not claimed
+
+- Model quality or agreement with OpenJev's PyTorch engine, beyond the golden
+  fixture and the established results in `benchmarks/`.
+- Serving on anything but loopback HTTP/1.1. There is no TLS, HTTP/2,
+  pipelining or tenant isolation; one key is one trust domain.
+- CUDA serving. CUDA is qualified separately, in the library only.
+- Windows or macOS as service targets. macOS runs `jb-serve` for development
+  only.
+- Host provisioning, reboot recovery and OS policy. These belong to the
+  operator.
+
+## Updating this index
+
+Receipts go under `docs/validation/` as described in
+[serving qualification](serving-qualification.md#committing-a-receipt). When
+one lands, link it from its row and change the status. Keep failed receipts and
+their source identities. A later fix adds a new receipt and a link; it does not
+rewrite the old one. A newly merged change does not inherit an older receipt:
+requalify when the serving code, the provider, the build or the placement
+changes.

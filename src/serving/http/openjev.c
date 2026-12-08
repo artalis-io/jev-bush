@@ -10,6 +10,7 @@
  * answers back; its errors use OpenAI's {"error": {...}} shape. */
 #include "openjev.h"
 #include <inttypes.h>
+#include <stdint.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -511,10 +512,12 @@ static int jb_openjev_span_order(const void *left, const void *right) {
     return a->index < b->index ? -1 : a->index > b->index;
 }
 
-/* The smallest index equal to an earlier span, or count when all differ. */
+/* The smallest index equal to an earlier span, or SIZE_MAX when all differ.
+ * Indices are the spans' own positions (question numbers), not array slots,
+ * so no count can serve as the sentinel. */
 static size_t jb_openjev_first_repeat(jb_openjev_span *spans, size_t count) {
     qsort(spans, count, sizeof *spans, jb_openjev_span_order);
-    size_t first = count;
+    size_t first = SIZE_MAX;
     for (size_t i = 1; i < count; i++)
         if (spans[i].bytes == spans[i - 1].bytes &&
             (!spans[i].bytes || !memcmp(spans[i].text, spans[i - 1].text, spans[i].bytes)) &&
@@ -552,7 +555,7 @@ static int jb_openjev_unambiguous(const yyjson_alc *alc, yyjson_val *v, unsigned
         (void)value;
         spans[i] = (jb_openjev_span){yyjson_get_str(key), yyjson_get_len(key), i};
     }
-    int ok = jb_openjev_first_repeat(spans, count) == count;
+    int ok = jb_openjev_first_repeat(spans, count) == SIZE_MAX;
     if (spans != local)
         alc->free(alc->ctx, spans);
     yyjson_obj_foreach(v, i, n, key, value) {

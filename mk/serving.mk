@@ -99,6 +99,7 @@ serving-check: $(SERVING_DIR)/serving-test $(SERVING_DIR)/serving-http-host jb-s
 	$(PYTHON) test/serving_supervisor.py $(SERVING_DIR)/serving-test
 	$(PYTHON) test/serving_http.py $(SERVING_DIR)/serving-http-host
 	./jb-serve --version
+	$(MAKE) qualify-http-dry-run
 
 check: serving-check
 
@@ -124,29 +125,34 @@ thread-sanitize: serving-thread-sanitize
 SERVING_SHARE = $(PREFIX)/share/jev-bush
 .PHONY: install-serving uninstall-serving serving-install-check
 install-serving: jb-serve
-	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(SERVING_SHARE)/serving-licenses \
-	  $(DESTDIR)$(SERVING_SHARE)/deploy
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(SERVING_SHARE)/serving-licenses
 	install -m 0755 jb-serve $(DESTDIR)$(BINDIR)/jb-serve
 	install -m 0644 vendor/keel/LICENSE $(DESTDIR)$(SERVING_SHARE)/serving-licenses/keel.LICENSE
 	install -m 0644 vendor/yyjson/LICENSE $(DESTDIR)$(SERVING_SHARE)/serving-licenses/yyjson.LICENSE
 	install -m 0644 vendor/serving-licenses/llhttp.LICENSE \
 	  $(DESTDIR)$(SERVING_SHARE)/serving-licenses/llhttp.LICENSE
+	@# deploy/activate.sh compares the installed unit with the release's
+	@# share/jev-bush/jev-bush@.service, so the templates sit directly there.
 	install -m 0644 deploy/jev-bush@.service deploy/hardening.conf deploy/service.env.example \
-	  $(DESTDIR)$(SERVING_SHARE)/deploy/
-	install -m 0755 deploy/activate.sh $(DESTDIR)$(SERVING_SHARE)/deploy/activate.sh
+	  $(DESTDIR)$(SERVING_SHARE)/
+	install -m 0755 deploy/activate.sh $(DESTDIR)$(SERVING_SHARE)/activate.sh
 
 uninstall-serving:
 	rm -f $(DESTDIR)$(BINDIR)/jb-serve
-	rm -rf $(DESTDIR)$(SERVING_SHARE)/serving-licenses $(DESTDIR)$(SERVING_SHARE)/deploy
+	rm -rf $(DESTDIR)$(SERVING_SHARE)/serving-licenses
+	rm -f $(DESTDIR)$(SERVING_SHARE)/jev-bush@.service $(DESTDIR)$(SERVING_SHARE)/hardening.conf \
+	  $(DESTDIR)$(SERVING_SHARE)/service.env.example $(DESTDIR)$(SERVING_SHARE)/activate.sh
 
 serving-install-check: jb-serve
 	rm -rf .build/serving-stage
 	$(MAKE) install-serving DESTDIR=$(CURDIR)/.build/serving-stage
 	.build/serving-stage$(BINDIR)/jb-serve --version
 	test -f .build/serving-stage$(SERVING_SHARE)/serving-licenses/keel.LICENSE
-	test -x .build/serving-stage$(SERVING_SHARE)/deploy/activate.sh
+	test -x .build/serving-stage$(SERVING_SHARE)/activate.sh
+	cmp deploy/jev-bush@.service .build/serving-stage$(SERVING_SHARE)/jev-bush@.service
 	$(MAKE) uninstall-serving DESTDIR=$(CURDIR)/.build/serving-stage
 	test ! -e .build/serving-stage$(BINDIR)/jb-serve
+	test ! -e .build/serving-stage$(SERVING_SHARE)/jev-bush@.service
 
 install-check: serving-install-check
 
