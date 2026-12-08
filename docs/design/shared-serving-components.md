@@ -59,7 +59,7 @@ Inkleberry checkout. Vendored dependencies stay pinned per file in
 | Error/auth status mapping | inside `server.c` (`ifn_http_error*`, `ifn_http_status_code`) | Adapted | A per-product error renderer is the natural plug-in point for a shared library | OpenJev codes: 401/403 auth, 413 body, 503 + `retry-after: 2`, 529 + `retry-after: 1` for queue full (Inkleberry uses 429/503) |
 | Observation records | `ifn_http_observation`, `ifn_http_*_name` | Adapted | Field names refer to tokens | `generated_tokens` becomes `decisions` |
 | Server options | `apps/serve/serve_options.{c,h}` | Adapted | Credential/key-file loading, bounded numeric env parsing, connection/queue/deadline/shutdown knobs are generic. Policy/profile/MTP/tools knobs are not | Keep generic knobs under `JB_SERVE_*`. Add `JB_SERVE_MICROBATCH` later |
-| Log sink | `apps/serve/serve_log.{c,h}` | Verbatim | Observation struct name | None |
+| Log sink | `apps/serve/serve_log.{c,h}` | Adapted | Observation struct name | JSONL record fields follow `jb_http_observation` (route, native state, input/prefill tokens, result bytes); the queue protocol is unchanged |
 | Composition root | `apps/serve/serve.c` | Adapted | Worker thread, signal handling, bind/bootstrap order, supervision glue are generic. Provider loading and artifact verification are model-specific | Link `libjb` directly or load the provider table. Verify every safetensors shard + `tokenizer.json` |
 | Tokenizer count route helper | `apps/serve/serve_tokenizer.*` | Not copied | Inkling chat template | Not needed |
 | Model tool adapter | `src/serving/tools/`, `ifn_tools*.h` | Not copied | Inkling tool framing | Not needed |

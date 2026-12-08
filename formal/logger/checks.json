@@ -1,0 +1,134 @@
+[
+  {
+    "name": "returning-two",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "healthy-flush",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "returning-four",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "cancel-stalled",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "retain-unresponsive",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "bug-publish",
+    "expect": "Published",
+    "events": [
+      "Accepted"
+    ]
+  },
+  {
+    "name": "bug-reclaim",
+    "expect": "NoPrematureReuse",
+    "events": [
+      "Observed",
+      "Copied"
+    ]
+  },
+  {
+    "name": "bug-full",
+    "expect": "CapacityBound",
+    "events": [
+      "Accepted",
+      "Accepted"
+    ]
+  },
+  {
+    "name": "bug-wrap",
+    "expect": "CapacityBound",
+    "events": [
+      "Accepted"
+    ]
+  },
+  {
+    "name": "bug-drop",
+    "expect": "NoFalseDrop",
+    "events": [
+      "Rejected"
+    ]
+  },
+  {
+    "name": "bug-wake",
+    "expect": "Progress",
+    "events": []
+  },
+  {
+    "name": "bug-destroy",
+    "expect": "DestroySafe",
+    "events": [
+      "QuiescentStop",
+      "Destroyed"
+    ]
+  },
+  {
+    "name": "witness-wrap",
+    "expect": "SeenWrap",
+    "events": [
+      "Accepted"
+    ]
+  },
+  {
+    "name": "witness-coalesced",
+    "expect": "SeenCoalesced",
+    "events": [
+      "Waiting",
+      "Accepted",
+      "Accepted"
+    ]
+  },
+  {
+    "name": "witness-lost-wake",
+    "expect": "SeenLostWake",
+    "events": [
+      "WaitPredicate",
+      "Accepted",
+      "Waiting"
+    ]
+  },
+  {
+    "name": "witness-flush-discard",
+    "expect": "SeenFlushDiscard",
+    "events": [
+      "WriteDiscard",
+      "QueueFlushed"
+    ]
+  },
+  {
+    "name": "witness-partial-error",
+    "expect": "SeenPartialFailure",
+    "events": [
+      "WritePart",
+      "WriteDiscard"
+    ]
+  },
+  {
+    "name": "witness-cancel",
+    "expect": "SeenCanceled",
+    "events": [
+      "CancelAcknowledged",
+      "Joined"
+    ]
+  },
+  {
+    "name": "witness-retain",
+    "expect": "SeenRetained",
+    "events": [
+      "QuiescentStop",
+      "CancelRequested"
+    ]
+  }
+]

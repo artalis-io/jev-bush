@@ -265,7 +265,182 @@
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "9c16a7bbcac6ed18f3f5e4c255860d1c019ddeadfab5b5c88bc9bb4b24ee547b",
       "divergence": "Serving rules of the Inkleberry Makefile"
+    },
+    {
+      "path": "test/formal_admission.c",
+      "class": "verbatim",
+      "upstream": "test/formal_admission.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "284ff4aaa52e7341de2690ae7b3b734cbc3d76b1fd9a249e4cad10540eb04c67"
+    },
+    {
+      "path": "test/formal_admission.py",
+      "class": "adapted",
+      "upstream": "test/formal_admission.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "0b0632a309866f6ffd5384a272028941aa2f07f583db2fb3b4f89eb3703faa72"
+    },
+    {
+      "path": "test/formal_logger.c",
+      "class": "verbatim",
+      "upstream": "test/formal_logger.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "4806cc89add26fee9449ba3a04bdc79568770fdc17f7cecf9db38e06179e4979"
+    },
+    {
+      "path": "test/formal_logger.py",
+      "class": "verbatim",
+      "upstream": "test/formal_logger.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "b60282daefb8e18711d8d08f3da4c4aba8833b1a3aedd1f453d788e85a33a9eb"
+    },
+    {
+      "path": "test/formal_notification.py",
+      "class": "adapted",
+      "upstream": "test/formal_notification.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "47e9651d6b080093d539624939e454cb8af03da655d7d368f1126aa1e2c88242"
+    },
+    {
+      "path": "test/formal_notify.c",
+      "class": "adapted",
+      "upstream": "test/formal_notify.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "93c2bd1272eae442362d0772626deb1a9de7eb0d5ce3240ac8a34f992494aae3"
+    },
+    {
+      "path": "test/formal_retirement.c",
+      "class": "verbatim",
+      "upstream": "test/formal_retirement.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "f99183552d8dd1a62c723ba05b5d6fc35049e918b12c8a5c3dba98efd40c5827"
+    },
+    {
+      "path": "test/formal_retirement.py",
+      "class": "adapted",
+      "upstream": "test/formal_retirement.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "b38f886e3f8fc1553db80c9aa89ee23ae3ea43ead7f486a934e50ceaaa2fd8c0"
+    },
+    {
+      "path": "test/formal_ring.c",
+      "class": "adapted",
+      "upstream": "test/formal_ring.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "524f5e9ca1dc4d06afe03a85e3096f148c51a4ae32305201168f5957337a4a49"
+    },
+    {
+      "path": "test/formal_ring.py",
+      "class": "adapted",
+      "upstream": "test/formal_ring.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "6b87d209bca8b0e0b8761ed532a3b165f9d899614040e0d2b3fbbb30b859d08b"
+    },
+    {
+      "path": "tools/formal/admission.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/admission.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "65a8932c703e1b1b2370b29ca2617e0b525f2f7c9d7fa336d9dd5162390f003f"
+    },
+    {
+      "path": "tools/formal/logger.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/logger.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "f6e74c3217bede09d2bb864b4b918cf5507bc5789f4f64228d7399a8796db682"
+    },
+    {
+      "path": "tools/formal/notification.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/notification.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "d97dc773fb5b680eae196d9f6625899c2e8dfe85a198601153f0721444bce2cd"
+    },
+    {
+      "path": "tools/formal/retirement.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/retirement.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "2fa31e2f94a674cb87eecb1c9e6dbcc2334f04bc5b27a6f1f1021b8b2189015c"
+    },
+    {
+      "path": "tools/formal/ring.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/ring.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "1335dd9bd8d843006c8c84ea2a29d9f4bad1776703e5168b873bb03312c19d38"
+    },
+    {
+      "path": "docs/deadline-timer-ordering.md",
+      "class": "adapted",
+      "upstream": "docs/deadline-timer-ordering.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "cfeb6ca155319a3f9d1ffc1ad63fc21daf6e936b0ee707d5a3e8144ee8afe9ec"
+    },
+    {
+      "path": "docs/design/request-observability.md",
+      "class": "adapted",
+      "upstream": "docs/design/request-observability.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "c2a0c8f670cce503b2afb47594c2c5509277d0f9ac09301f22379c49a78038f0"
+    },
+    {
+      "path": "docs/serving-lifecycle.md",
+      "class": "adapted",
+      "upstream": "docs/serving-lifecycle.md",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "2b0004878edb27bc505d2b331f1058523d2f1b3bb9e2cb5df140bedc47e7f5ce"
+    },
+    {
+      "path": "docs/serving-transport.md",
+      "class": "adapted",
+      "upstream": "docs/serving-transport.md",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "352570ac93de0e35454ad865622f4cd3e8e025b072f1be58fde5e4d940de7874"
+    },
+    {
+      "path": ".github/workflows/formal.yml",
+      "class": "adapted",
+      "upstream": ".github/workflows/formal-cancellation.yml",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "110b406a97bf0960b6ed95944c26caf1e82d9382fa5806e276970c60fa84ca2c"
+    },
+    {
+      "path": "mk/formal.mk",
+      "class": "pattern",
+      "upstream": "mk/qualification.mk",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "c1dadc5255484547d0d47877a7c15f29ca89385ca40fb39f71784da22f59246e",
+      "divergence": "Formal rules only, one block per scope"
     }
   ],
-  "vendored": "config/serving-dependencies.json"
+  "vendored": "config/serving-dependencies.json",
+  "formal_scopes": [
+    {
+      "scope": "admission",
+      "upstream": "formal/admission",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "logger",
+      "upstream": "formal/logger",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d"
+    },
+    {
+      "scope": "notification",
+      "upstream": "formal/notification",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "retirement",
+      "upstream": "formal/retirement",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "ring",
+      "upstream": "formal/ring",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    }
+  ]
 }

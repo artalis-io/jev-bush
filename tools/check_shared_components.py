@@ -46,6 +46,11 @@ def verify(root, upstream=None):
                 ['git', '-C', str(upstream), 'show', f"{entry['commit']}:{entry['upstream']}"])
             if hashlib.sha256(blob).hexdigest() != entry['upstream_sha256']:
                 raise ValueError('Upstream hash differs: ' + entry['upstream'])
+    scopes = {entry['scope'] for entry in config.get('formal_scopes', [])}
+    present = {p.name for p in (root / 'formal').iterdir() if p.is_dir()} \
+        if (root / 'formal').is_dir() else set()
+    if scopes != present:
+        raise ValueError('Formal scopes and register differ: ' + str(sorted(scopes ^ present)))
     for directory in SCANNED:
         for path in sorted((root / directory).rglob('*')):
             if not path.is_file() or '__pycache__' in path.parts or 'fixtures' in path.parts:
