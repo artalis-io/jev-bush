@@ -73,11 +73,14 @@ typedef struct {
     jb_log_fn log;
 } jb_model_options;
 
+/* clang-format 18.1.3 and 18.1.8+ lay out this initializer differently. */
+/* clang-format off */
 #define JB_MODEL_OPTIONS_INIT                                                                      \
     {                                                                                              \
         sizeof(jb_model_options), JB_API_VERSION, {sizeof(jb_allocator), NULL, NULL, NULL, NULL},  \
             NULL, NULL                                                                             \
     }
+/* clang-format on */
 
 /* These are in-process ABI layouts, not serialized representations. */
 typedef struct {

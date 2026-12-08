@@ -965,8 +965,8 @@ static void dg_test_portable_math(void) {
      * one-ulp promise: glibc's tanhf is 2.07 ulp off there. */
     if (worst_exp > (JB_STRICT_MATH ? 1.0 : 4.0) || worst_tanh > (JB_STRICT_MATH ? 1.5 : 4.0))
         die("portable math self-test failed: accuracy");
-        /* Fast math assumes no infinities and ignores the sign of zero. */
 #if JB_STRICT_MATH
+    /* Fast math assumes no infinities and ignores the sign of zero. */
     if (dg_expf(0) != 1 || dg_expf(-INFINITY) != 0 || dg_expf(INFINITY) != INFINITY ||
         dg_tanhf(INFINITY) != 1 || dg_tanhf(-INFINITY) != -1 || !signbit(dg_tanhf(-0.0f)))
         die("portable math self-test failed: special values");

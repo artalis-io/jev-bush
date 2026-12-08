@@ -89,7 +89,7 @@ For host, API or build changes run:
 
 ```sh
 make check
-make lint          # clang-format 18 (CI pins 18; newer versions disagree)
+make lint          # clang-format; sources are stable under 18.1.3 (CI), 18.1.8 and 22
 make sanitize
 make thread-sanitize
 make debug
