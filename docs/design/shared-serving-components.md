@@ -121,13 +121,18 @@ Behaviour changes, beyond renaming and deleting Inkleberry-only paths:
 | `serve.c` | Transport cutoff 2 s behind the serving deadline | A running decision is cancelled at its deadline and still answered with 504; with equal deadlines the transport closes first |
 | `serve_options.c` | Per-shard weight digests; no GPU UUID requirement | CPU-first, multi-shard checkpoint |
 
-Fixes to raise upstream (found by the copied formal models in Jev Bush; the same
-structure exists in Inkleberry):
+Fixes raised upstream and merged as artalis-io/inkleberry#120 (found by the
+copied formal models and qualification in Jev Bush):
 
 - `server.c`: `jb_http_fail` had no once-only guard, so a failed response whose
   close was deferred was aborted and re-cancelled on every stall tick, and its
   logged cause was rewritten. Jev Bush adds a `failed` flag (formal/http-flow
   `FailOnce`). Inkleberry's `ifn_http_fail` has the same shape.
+- `src/serving/transports/keel/transport.c`: `progress` completed finished
+  responses before calling the tick callback, so a response the pump finished
+  completed only at the next tick; an idle keep-alive client waited about 5 ms
+  per request (0.17 ms after the fix). Jev Bush runs the completion pass again
+  after the callback.
 - `apps/serve/serve.c`: the error exits after the HTTP server exists returned
   without `serve_log_stop`, so queued observations could be lost. Same in
   Inkleberry's `serve.c`.

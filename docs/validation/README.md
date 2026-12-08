@@ -26,8 +26,22 @@ theorems and the rejected missing-row mutant, and the source-map hashes.
 | [shutdown](formal-shutdown-2026-12-08.json) | yes | 12 |
 | [startup](formal-startup-2026-12-08.json) | yes | 17 |
 
-## Model-backed qualification
+## Model-backed qualification, 8 December 2026
 
-Pending: `tools/qualify_http.py`, `tools/qualify_service.py` and
-`tools/benchmark_serving.py` receipts are added here after the maintainer runs
-them on the reference checkpoint (see [serving qualification](../serving-qualification.md)).
+On `core` (Threadripper 9980X, AVX-512, 32 OpenMP threads) with the pinned
+NVFP4 checkpoint:
+
+- [Release gate](model-release-2026-12-08.md): strict golden, strict
+  invariance over 40 OpenJev rows, library fault recovery and concurrency,
+  provider verification, cancellation and session reuse. All passed.
+- [HTTP qualification](http-qualification-2026-12-08.md): every `jb-serve`
+  answer equals `jb decide` byte for byte, plus concurrency, rejection,
+  authentication, disconnects, metrics, drain and deadline. 13 of 13 actions
+  passed.
+
+- [Service qualification](service-qualification-2026-12-08.md): a throwaway
+  `jev-bush@` user unit installed from `make install-serving`, `--check-config`,
+  READY/STATUS, crash restart, activation of a second release and rollback
+  through `deploy/activate.sh`, clean stop and full cleanup. Passed.
+
+The serving benchmark is optional and has no receipt.

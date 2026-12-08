@@ -25,10 +25,11 @@
     },
     {
       "path": "src/serving/transports/keel/transport.c",
-      "class": "verbatim",
+      "class": "adapted",
       "upstream": "src/serving/transports/keel/transport.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
-      "upstream_sha256": "3a38b6b1f3629a3dab48017fb669fbfc1eabb70d59d5ee5ac6d60c364d38d913"
+      "upstream_sha256": "3a38b6b1f3629a3dab48017fb669fbfc1eabb70d59d5ee5ac6d60c364d38d913",
+      "divergence": "Responses finished by the tick callback complete in the same turn (an idle keep-alive client waited one 5 ms tick)"
     },
     {
       "path": "src/serving/transports/keel/deadline.h",

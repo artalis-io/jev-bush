@@ -1,0 +1,408 @@
+{
+  "format_version": 1,
+  "tool": "tools/qualify_http.py",
+  "date": "2026-12-08",
+  "mode": "model",
+  "scope": "Model-backed HTTP qualification: CLI-identical answers, lifecycle and drain",
+  "seed": 6006,
+  "clients": 4,
+  "deadline_ms": 50,
+  "thread_placement": {
+    "OMP_PROC_BIND": "close",
+    "OMP_PLACES": "cores",
+    "OMP_NUM_THREADS": "32"
+  },
+  "build": {
+    "git_revision": "fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).",
+    "git_dirty": true,
+    "git_modified_files": 2,
+    "version": "0.3.0",
+    "compiler": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "server": {
+      "path": "/data/scratch/jb-qual-20261208/jev-bush/jb-serve",
+      "sha256": "b2f110678659455aa030440f88c4c312dfb77806f84b9601ec86946939396f9c",
+      "version": "Jev Bush serving 0.3.0"
+    },
+    "platform": {
+      "system": "Linux",
+      "release": "7.2.15-76070215-generic",
+      "machine": "x86_64",
+      "cpu": "AMD Ryzen Threadripper 9980X 64-Cores",
+      "cpus": 128,
+      "python": "3.12.3"
+    },
+    "jb": {
+      "path": "/data/scratch/jb-qual-20261208/jev-bush/jb",
+      "sha256": "fd442844726736af2af3bb32e41e1606c1daa17d6a0c743e5951731f1d870d50",
+      "version": "Jev Bush 0.3.0 -- Please clap.",
+      "selftest": "{\"selftest\":\"ok\",\"kernels\":\"avx512-exact\"}"
+    }
+  },
+  "model": {
+    "directory": "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+    "shards": [
+      "model-00001-of-00002.safetensors",
+      "model-00002-of-00002.safetensors"
+    ],
+    "golden_fixture_checkpoint": "nvidia/DiffusionGemma-26B-A4B-IT-NVFP4",
+    "tokenizer_sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
+    "weights_sha256": [
+      "24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554",
+      "5015731988fbfc21042032ed9ea4c9af335bfe70bcd7529d09b8f2438d5fdd0e"
+    ]
+  },
+  "requests": {
+    "example": "c2d4bb60236f7ad1770b4b5fbd827dfd4b756b302b66c96b6091a09e641ddc99",
+    "generated-0": "a2a49cab6d7cb1c7afd381ec54f13e2a4f335212a6ece3dd1b9137ef37299b46",
+    "generated-1": "390d1b19235d837a10f8d465476edcff99cd05630f1f4f6f2b95dba99c45e3b6",
+    "generated-2": "b15e50f26d50dc11c41948b77ffb9b8bccbd7c64f4e14f02427a3d7540c93c01",
+    "generated-3": "4ceef07668c2f80465ce7da58b0fc224566b8236207b75ecb40e422a344594f3",
+    "generated-4": "9f64c6096de69708ab37c7ee3a521c06f62855159e661df09af0eade3f42aea9",
+    "generated-5": "883f62596d1f5c87a51a81792aa0efff605cfd1e3055541863f15ae8bdffd292",
+    "generated-6": "9e6c1588258f9f4b3c458959a11d416e40fa1e632239cc68c0903614baccaf23",
+    "generated-7": "e10ced8ecf6b9bc123586e7fc1d16474922868a4004548f131177d6f5d5bca26",
+    "generated-8": "6e29c12feff994b95236fa6792a5050fdda843c04ab712a56b9516eed99c2e05",
+    "generated-9": "e62162a784231fb80db829797c1dd0c5bc8e261879b1a8d8c65796c05c486462",
+    "generated-10": "a4fe68c5f1699c495c734ccf1972d5c7058b8d594b13cd1de3259477186e2646",
+    "generated-11": "b97111982078bd1cd3c2c72a088c879b6a110831a73f2b5df80a106da8da53be"
+  },
+  "heavy_request_sha256": "320e9d0da23cdb4c5c5120c9536865c6d062cd54d65c2431b490c51fb320afe6",
+  "rejected_request_sha256": "c98bfa01021bccbf68357fcd330e1f929d7141b38ce6821fa04b6ba746cd04da",
+  "server_loads": 2,
+  "actions": [
+    {
+      "name": "cli_reference",
+      "status": "passed",
+      "detail": {
+        "requests": 16,
+        "rejected_by_cli": "jb: prompt exceeds DiffusionGemma context"
+      },
+      "seconds": 86.183805
+    },
+    {
+      "name": "server_start",
+      "status": "passed",
+      "detail": {
+        "port": 43441,
+        "startup_seconds": 46.2056198369246
+      },
+      "seconds": 46.206614
+    },
+    {
+      "name": "health_and_metrics_before",
+      "status": "passed",
+      "detail": {
+        "models": [
+          "openjev-latest",
+          "diffusiongemma-26b"
+        ]
+      },
+      "seconds": 0.025116
+    },
+    {
+      "name": "collected_systemone",
+      "status": "passed",
+      "detail": {
+        "requests": 13,
+        "repeated": 13,
+        "cli_identical": 13,
+        "server_timing_example": "model;dur=1393.0, server;dur=0.1, total;dur=1393.1"
+      },
+      "seconds": 34.741958
+    },
+    {
+      "name": "collected_decisions",
+      "status": "passed",
+      "detail": {
+        "requests": 3,
+        "cli_identical": 3
+      },
+      "seconds": 9.848949
+    },
+    {
+      "name": "concurrent_clients",
+      "status": "passed",
+      "detail": {
+        "clients": 4,
+        "requests": 52
+      },
+      "seconds": 69.608217
+    },
+    {
+      "name": "reject_library_400",
+      "status": "passed",
+      "detail": {
+        "status": 400,
+        "detail": "prompt exceeds DiffusionGemma context"
+      },
+      "seconds": 1.401161
+    },
+    {
+      "name": "unauthorized_403_401",
+      "status": "passed",
+      "detail": {
+        "missing:/v1/systemone": 403,
+        "missing:/metrics": 403,
+        "wrong:/v1/systemone": 401,
+        "wrong:/metrics": 401
+      },
+      "seconds": 0.0263
+    },
+    {
+      "name": "disconnect_before_headers",
+      "status": "passed",
+      "detail": {
+        "cancelled": 1
+      },
+      "seconds": 1.433102
+    },
+    {
+      "name": "queued_disconnect",
+      "status": "passed",
+      "detail": {
+        "running_status": 200,
+        "cancelled": 1
+      },
+      "seconds": 15.855803
+    },
+    {
+      "name": "metrics_after",
+      "status": "passed",
+      "detail": {
+        "admitted": 91.0,
+        "retired": 91.0,
+        "deltas": {
+          "jb_serving_jobs_admitted_total": 91.0,
+          "jb_serving_jobs_retired_total": 91.0,
+          "jb_http_requests_total": 114.0,
+          "jb_serving_jobs_total{outcome=\"ok\"}": 88.0,
+          "jb_serving_jobs_total{outcome=\"cancelled\"}": 2.0,
+          "jb_serving_jobs_total{outcome=\"rejected\"}": 1.0,
+          "jb_http_errors_total{status=\"400\"}": 1.0,
+          "jb_http_errors_total{status=\"401\"}": 2.0,
+          "jb_http_errors_total{status=\"403\"}": 2.0
+        }
+      },
+      "seconds": 0.010789
+    },
+    {
+      "name": "sigterm_drain",
+      "status": "passed",
+      "detail": {
+        "exit_code": 0,
+        "seconds": 1.465896872105077,
+        "in_flight_status": 503
+      },
+      "seconds": 1.481589
+    },
+    {
+      "name": "deadline_504",
+      "status": "passed",
+      "detail": {
+        "status": 504,
+        "seconds": 0.4535510439891368,
+        "deadline_ms": 50
+      },
+      "seconds": 47.738773
+    }
+  ],
+  "passed": true,
+  "command": [
+    "/data/scratch/jb-qual-20261208/jev-bush/jb-serve",
+    "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+    "0"
+  ],
+  "startup_seconds": 46.2056198369246,
+  "metrics_before": {
+    "jb_http_retained_responses": 0.0,
+    "jb_serving_ready": 1.0,
+    "jb_serving_prefix_cache_enabled": 0.0,
+    "jb_serving_active_jobs": 0.0,
+    "jb_serving_queued_jobs": 0.0,
+    "jb_serving_retained_jobs": 0.0,
+    "jb_serving_queue_capacity": 8.0,
+    "jb_serving_retained_capacity": 16.0,
+    "jb_serving_jobs_admitted_total": 0.0,
+    "jb_serving_jobs_retired_total": 0.0,
+    "jb_serving_input_tokens_total": 0.0,
+    "jb_serving_prefill_tokens_total": 0.0,
+    "jb_serving_prefix_reused_tokens_total": 0.0,
+    "jb_serving_prefix_reuse_requests_total": 0.0,
+    "jb_serving_prefix_clears_total": 0.0,
+    "jb_http_requests_total": 5.0,
+    "jb_http_decision_requests_total": 0.0,
+    "jb_http_responses_completed_total": 0.0,
+    "jb_http_responses_aborted_total": 0.0,
+    "jb_http_result_limits_total": 0.0,
+    "jb_http_observation_dropped_total": 0.0,
+    "jb_serving_jobs_total{outcome=\"ok\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"cancelled\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"deadline\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"backpressure\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"shutdown\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"provider\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"notification\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"rejected\"}": 0.0,
+    "jb_http_errors_total{status=\"400\"}": 0.0,
+    "jb_http_errors_total{status=\"401\"}": 0.0,
+    "jb_http_errors_total{status=\"403\"}": 0.0,
+    "jb_http_errors_total{status=\"415\"}": 0.0,
+    "jb_http_errors_total{status=\"422\"}": 0.0,
+    "jb_http_errors_total{status=\"503\"}": 0.0,
+    "jb_http_errors_total{status=\"504\"}": 0.0,
+    "jb_http_errors_total{status=\"529\"}": 0.0,
+    "jb_serving_prefill_seconds_total": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.1\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"1\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"5\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"30\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"120\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"+Inf\"}": 0.0,
+    "jb_serving_queue_wait_seconds_sum": 0.0,
+    "jb_serving_queue_wait_seconds_count": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.1\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"1\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"5\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"30\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"120\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"+Inf\"}": 0.0,
+    "jb_serving_first_output_seconds_sum": 0.0,
+    "jb_serving_first_output_seconds_count": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.1\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"1\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"5\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"30\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"120\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"+Inf\"}": 0.0,
+    "jb_serving_run_seconds_sum": 0.0,
+    "jb_serving_run_seconds_count": 0.0
+  },
+  "metrics_after": {
+    "jb_http_retained_responses": 0.0,
+    "jb_serving_ready": 1.0,
+    "jb_serving_prefix_cache_enabled": 0.0,
+    "jb_serving_active_jobs": 0.0,
+    "jb_serving_queued_jobs": 0.0,
+    "jb_serving_retained_jobs": 0.0,
+    "jb_serving_queue_capacity": 8.0,
+    "jb_serving_retained_capacity": 16.0,
+    "jb_serving_jobs_admitted_total": 91.0,
+    "jb_serving_jobs_retired_total": 91.0,
+    "jb_serving_input_tokens_total": 41137.0,
+    "jb_serving_prefill_tokens_total": 16542.0,
+    "jb_serving_prefix_reused_tokens_total": 0.0,
+    "jb_serving_prefix_reuse_requests_total": 0.0,
+    "jb_serving_prefix_clears_total": 0.0,
+    "jb_http_requests_total": 119.0,
+    "jb_http_decision_requests_total": 93.0,
+    "jb_http_responses_completed_total": 89.0,
+    "jb_http_responses_aborted_total": 2.0,
+    "jb_http_result_limits_total": 0.0,
+    "jb_http_observation_dropped_total": 0.0,
+    "jb_serving_jobs_total{outcome=\"ok\"}": 88.0,
+    "jb_serving_jobs_total{outcome=\"cancelled\"}": 2.0,
+    "jb_serving_jobs_total{outcome=\"deadline\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"backpressure\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"shutdown\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"provider\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"notification\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"rejected\"}": 1.0,
+    "jb_http_errors_total{status=\"400\"}": 1.0,
+    "jb_http_errors_total{status=\"401\"}": 2.0,
+    "jb_http_errors_total{status=\"403\"}": 2.0,
+    "jb_http_errors_total{status=\"415\"}": 0.0,
+    "jb_http_errors_total{status=\"422\"}": 0.0,
+    "jb_http_errors_total{status=\"503\"}": 0.0,
+    "jb_http_errors_total{status=\"504\"}": 0.0,
+    "jb_http_errors_total{status=\"529\"}": 0.0,
+    "jb_serving_prefill_seconds_total": 89.2384077,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.001\"}": 39.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.01\"}": 39.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.1\"}": 40.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"1\"}": 40.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"5\"}": 91.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"30\"}": 91.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"120\"}": 91.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"+Inf\"}": 91.0,
+    "jb_serving_queue_wait_seconds_sum": 200.270523,
+    "jb_serving_queue_wait_seconds_count": 91.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.1\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"1\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"5\"}": 48.0,
+    "jb_serving_first_output_seconds_bucket{le=\"30\"}": 88.0,
+    "jb_serving_first_output_seconds_bucket{le=\"120\"}": 88.0,
+    "jb_serving_first_output_seconds_bucket{le=\"+Inf\"}": 88.0,
+    "jb_serving_first_output_seconds_sum": 333.033635,
+    "jb_serving_first_output_seconds_count": 88.0,
+    "jb_serving_run_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.1\"}": 2.0,
+    "jb_serving_run_seconds_bucket{le=\"1\"}": 2.0,
+    "jb_serving_run_seconds_bucket{le=\"5\"}": 89.0,
+    "jb_serving_run_seconds_bucket{le=\"30\"}": 90.0,
+    "jb_serving_run_seconds_bucket{le=\"120\"}": 90.0,
+    "jb_serving_run_seconds_bucket{le=\"+Inf\"}": 90.0,
+    "jb_serving_run_seconds_sum": 132.800676,
+    "jb_serving_run_seconds_count": 90.0
+  },
+  "http_requests": 122,
+  "deadline_command": [
+    "/data/scratch/jb-qual-20261208/jev-bush/jb-serve",
+    "--serve"
+  ],
+  "elapsed_seconds": 314.56291587196756,
+  "timings": {
+    "cli_seconds": {
+      "count": 16,
+      "minimum": 4.8248949099797755,
+      "maximum": 5.495932325953618,
+      "mean": 5.144723980556591,
+      "p50": 5.094010166008957,
+      "p95": 5.495932325953618,
+      "p99": 5.495932325953618
+    },
+    "systemone_seconds": {
+      "count": 13,
+      "minimum": 1.07985533203464,
+      "maximum": 1.7467140909284353,
+      "mean": 1.336668090769448,
+      "p50": 1.3035209899535403,
+      "p95": 1.7467140909284353,
+      "p99": 1.7467140909284353
+    },
+    "concurrent_seconds": {
+      "count": 52,
+      "minimum": 1.2435877800453454,
+      "maximum": 6.031847976963036,
+      "mean": 5.190171006491605,
+      "p50": 5.269007900962606,
+      "p95": 5.936666265013628,
+      "p99": 6.031847976963036
+    }
+  },
+  "executed": [
+    "cli_reference",
+    "server_start",
+    "health_and_metrics_before",
+    "collected_systemone",
+    "collected_decisions",
+    "concurrent_clients",
+    "reject_library_400",
+    "unauthorized_403_401",
+    "disconnect_before_headers",
+    "queued_disconnect",
+    "metrics_after",
+    "sigterm_drain",
+    "deadline_504"
+  ],
+  "skipped": [],
+  "failed": []
+}

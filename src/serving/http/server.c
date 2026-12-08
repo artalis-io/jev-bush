@@ -24,7 +24,8 @@ typedef struct {
 } jb_http_owner;
 
 typedef struct {
-    bool used, closed, begun, terminal, finishing, retired, received, collected, armed, failed;
+    bool used, closed, begun, terminal, finishing, retired, received, collected, armed, failed,
+        aborted;
     uint32_t route;
     jb_transport_id connection;
     jb_serving_id job;
@@ -673,17 +674,24 @@ static void jb_http_request(void *context, jb_transport_id id, const jb_transpor
 static void jb_http_fail(jb_http_server *s, jb_http_job *j, unsigned status, uint32_t code,
                          const char *error_type, const char *message) {
     /* A response fails once: later stall ticks while the close is deferred must
-     * neither abort again nor rewrite the first cause (found by formal/http-flow). */
-    if (j->failed)
+     * neither abort again nor re-cancel nor rewrite the first cause (found by
+     * formal/http-flow). An error reply that then stalls is still aborted, once. */
+    if (j->failed) {
+        if (!j->closed && !j->aborted) {
+            j->aborted = true;
+            (void)s->config.network->abort_response(s->transport, j->connection);
+        }
         return;
+    }
     j->failed = true;
     if (code == JB_HTTP_ERROR_RESULT_LIMIT && j->observation.error_code != code)
         jb_http_increment(&s->result_limits);
     j->observation.error_code = code;
     if (!j->closed) {
-        if (j->begun)
+        if (j->begun) {
+            j->aborted = true;
             (void)s->config.network->abort_response(s->transport, j->connection);
-        else {
+        } else {
             j->observation.http_status = status;
             jb_http_meta meta = {j->observation.request_id, j->arrival_ns, j->observation.run_ns,
                                  true};

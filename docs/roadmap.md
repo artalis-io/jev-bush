@@ -32,8 +32,8 @@ serving machinery. Adopted 8 December 2026.
 | 3 | Build, install and packaging parity | **Done** (PR #34) |
 | 4 | Provider v-table, cancellation and artifact verification | **Done** (PR #35) |
 | 5 | Serving: copied core, Keel transport, OpenJev HTTP API, `apps/serve`, `deploy/` | **Done** (PR #36) |
-| 6 | Formal models, HTTP/service qualification, validation receipts | **Done** (models and tooling), pending review; model-backed receipts pending |
-| 7 | Release v0.4.0 with a qualification record | Not started |
+| 6 | Formal models, HTTP/service qualification, validation receipts | **Done** (PR #37; receipts in phase 7) |
+| 7 | Release v0.4.0 with a qualification record | **Done**, pending review and tag |
 
 ### 1. Governance, license and docs skeleton
 
@@ -179,12 +179,30 @@ Design: [verification](design/verification.md).
     scaling.
   - Guide: [serving qualification](serving-qualification.md); claims and
     evidence: [release readiness](release-readiness.md).
-- **Pending:** the model-backed runs on the maintainer's hardware, and their
-  dated receipts in `docs/validation/`.
+- **Model-backed receipts** (recorded in phase 7): release gate, HTTP and
+  service qualification on `core`, 8 December 2026 ([index](validation/README.md)).
 
 ### 7. Release
 
-- Tag v0.4.0 with release notes and a qualification JSON asset.
+- **Qualification on `core`** (Threadripper 9980X, AVX-512, 32 OpenMP threads,
+  pinned NVFP4 checkpoint), 8 December 2026. Receipts are in
+  `docs/validation/`.
+  - The model-backed release gate passed: strict golden, strict invariance over
+    40 OpenJev rows, library faults and concurrency, and provider checks.
+  - `qualify-http`: every `jb-serve` answer equals `jb decide` byte for byte.
+  - The systemd service drill passed: check-config, READY, crash restart,
+    activation and rollback, and cleanup.
+- **Fixes found while qualifying:**
+  - On Linux the CLI printed empty error messages, because `die()` aliased its
+    own buffer.
+  - An idle keep-alive client waited one 5 ms transport tick per request.
+  - A stalled error reply is now aborted once.
+- **Upstream.** The serving fixes went to Inkleberry Finn as
+  artalis-io/inkleberry#120 (merged).
+- **Release.** `VERSION` 0.4.0;
+  [release notes](release-notes/v0.4.0.md); [readiness](release-readiness.md).
+  Tag `v0.4.0` after merge, build the packages from the tag, and attach them
+  with their `.sha256` files and the receipts.
 
 ## Decisions
 
