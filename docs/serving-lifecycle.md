@@ -73,8 +73,11 @@ completion. Copied run, close and cancellation errors survive the destruction of
 the native handle.
 
 **Deadlines.** Queue and total deadlines are absolute; dispatch never refreshes
-them. The worker also checks the total deadline before and after creating the
-request. While a cancellation holds the active slot, admission is not ready.
+them. The worker checks the total deadline before it prepares the request, and
+again after creating and publishing it, just before the run, so an expired
+request never runs. A principal-change clear between those checks can let a
+request be created after its deadline; it is then stopped before the run
+(formal/prefix-scope). While a cancellation holds the active slot, admission is not ready.
 Successful cooperative cleanup restores availability. A cancelled queued job
 never enters the provider.
 
@@ -85,10 +88,15 @@ never enters the provider.
 | Completed decision, close succeeds | Slot reusable; the response is retained until retired |
 | Invalid or unsupported request, or request-allocation failure, before the run | Rejected; no replay; the session stays usable |
 | `JB_ERROR_REQUEST` from the run with the session still ready | Rejected; the session stays usable |
-| Any other run or result failure, a session reported failed, a malformed event or result, a broken notification, an unexpected status | Admission and readiness fail; no automatic replay or recovery |
+| Any other run or result failure, a request error after which the session reports failed, a malformed event or result, a broken notification, an unexpected status | Admission and readiness fail; no automatic replay or recovery |
 | Cooperative cancellation, successful cleanup | Same session reusable; cancelled work is not resumed |
 | Failed native close with a retained handle | Slot stays occupied; the next step retries **close only**, keeping the original errors |
 | Failed close without a recoverable handle, unresponsive provider | Slot cannot be reused; an external supervisor must fence the process |
+
+Only a request error can come from a session that inference has just made
+unusable, so only then does the worker ask the provider for the session state.
+A session that fails some other way is caught by the next run, as a provider
+fault (formal/classification).
 
 **Prefix cache.** With `prefix_cache`, the worker keeps the session's one prefix
 entry only while consecutive requests come from the same principal. It clears

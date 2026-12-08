@@ -1,0 +1,11 @@
+{
+  "scope": "Worker-step outcome classification: rejection before inference or for a request error on a ready session, provider faults that stop dispatch, and the one-result check of a successful decision. Exported from the real jb_serving_worker_step; not a model of the native engine.",
+  "files": {
+    "src/serving/core.c": "8c51a7f0941c2763eb6c0ce3a481502a7ffe74c4ff8becb6140ac1c9a320964e",
+    "include/serving/jb_serving.h": "88e8a0bf1943ab31e0402213ac018fd6367c0760a63a92ee13b53d1458797f66",
+    "include/jb_infer.h": "098f0f4cbcae02b50d5dc3fc3e63cc91b6002de82951d004f6f1ebfc22111be3",
+    "docs/serving-lifecycle.md": "f133d2974ab035a9e6f7d624c4b9e6d71007711346f3a1a9423036501f081ca1",
+    "docs/inference-abi.md": "ba94da96cbf1b6d863272f7e5eb943bb06828e128ec9aba8dd530d7bd33325e7"
+  },
+  "review": "Jev Bush scope, not a copy. Binds jb_serving_worker_step's rejected/provider classification, the result validation and jb_serving_stop's health effect in src/serving/core.c to the Outcomes table of docs/serving-lifecycle.md and the status codes of include/jb_infer.h. 2026-12-08 review: docs/serving-lifecycle.md now states the deadline checks precisely (before preparation, and after publication before the run) and when the session state is consulted; documentation only."
+}

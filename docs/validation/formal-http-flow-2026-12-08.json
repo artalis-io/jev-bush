@@ -1,0 +1,175 @@
+{
+  "scope": "http-flow",
+  "date": "2026-12-08",
+  "base_commit": "d0c25e6d670eaa6fdf3eb9030f2259e50caacd09",
+  "working_tree": "phase 6 branch with the fixes in this PR",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "driver_sha256": "2a00d6ab6ac6079a6eb5c766d91b4166efed1cc558b4b2163a734890d3e83cd6",
+    "runner_sha256": "1363d757ce3dbc7242ad71fabd816a102999b642411c4ff4712839a4b401f984",
+    "source_mapping": {
+      "scope": "HTTP collected-answer write/backpressure/disconnect, stall and cleanup-gated retirement. Serialized loop; native cleanup independent; transport contract assumed.",
+      "files": {
+        "src/serving/http/server.c": "0dfc1412834edaf2ce88811e96c23cf9e00989922338b994bd6c6f17aa122abd",
+        "src/serving/core.c": "8c51a7f0941c2763eb6c0ce3a481502a7ffe74c4ff8becb6140ac1c9a320964e",
+        "include/serving/jb_http.h": "8a26cddccb850e4555b6861054afa8b641e43ae0d33be59674e7bbcd19ce8c34",
+        "include/serving/jb_transport.h": "bebe31232c6da010b5e271dd671c2f6d805959e36c0dacb0a6d2a37c74415840",
+        "docs/serving-transport.md": "9bf7ea9904cff63bca71a3bdb191c6b363f99029949f43fbc6cec85fe239e454"
+      },
+      "review": "Copied from inkleberry 1354ea0 formal/http-flow. Jev Bush's coordinator keeps the write disposition (BLOCKED keeps the pending bytes and yields; any other failure aborts and never replays; finish only after the last byte), the 16-write visit bound, closed-callback invalidation and cleanup-gated retirement; the write table equals Inkleberry's. Changes on copy: there are no SSE frames, reasoning or tool chunks; the pump collects the one result event, waits for the terminal result and native cleanup, renders the whole OpenJev answer, begins headers only then and writes it in 64 KiB slices (Frames). A failed result before headers is answered with its status. Stall detection covers pending answer bytes as well as transport bytes, exported as StallDecision. The driver includes the real core as well as server.c so a terminal job with incomplete cleanup can be observed. Known behaviour kept, not fixed: the stall check also runs for a response that is already aborting while its close is deferred, so abort_response, a TOO_LATE cancel and the error-code rewrite to deadline_exceeded repeat every stall period until closed (witness-reabort). 2026-12-08 fix review: jb_http_fail now records a per-job failed flag and returns on any later call, so a response fails once: a stall tick while an abort's close is deferred no longer aborts again, cancels again or rewrites the first error code. witness-reabort became the FailOnce invariant, with MC_Buggy_Reabort (Reabort) and the executed reabort mutation (the guard removed) reproducing the old behaviour; the export adds the fail table. jb_serving_create now accepts event_bytes up to 16 MiB like jb_http_create, so a System One result larger than one 64 KiB slice is collected; the shared fixture configures 2 MiB events and the budget regression runs over both routes. serve.c only flushes its log on two error exits. The write, stall and collect tables are unchanged. The two-client transport is now the shared test/formal_http_fixture.h (also used by startup and shutdown)."
+    },
+    "inputs": {
+      "witness-deferred.cfg": "35d18a2be77cc7fc8efd94339c0c2817c9700afee7d4fb54c238b2d755271752",
+      "MC_Buggy_Stall.cfg": "1e7207ce21565909fe71a58a84ad1076cc68e9036dfd9112174996a9b8eff4a7",
+      "errors.cfg": "800227371498484ff838b8189f4dfa6628baa49f2384d5eeccd2693b2e7998f4",
+      "MC_Buggy_Release.cfg": "11bcc3ee0aa3b02837e533c80b484eb413631d751b36f4ac8437e646e599a355",
+      "witness-error.cfg": "a82c0eb321b0d95433732852fca647fad56722f2809af80a98c0c834acc97438",
+      "stuck.cfg": "085b226037d9e6903a6c94eb57e925f378fb5360d8efbd6fc6019551671ad485",
+      "witness-other.cfg": "911b8116e49f42dc4f6ef69fb8d58c3c2fb1990c763d9a341dc8a7cda260d423",
+      "MC_Buggy_Replay.cfg": "d82299f8873188cb32089e5d34e52efed0ad00d83365234b212fe14a841fd7f3",
+      "FlowData.tla": "75b7a6d2321a153386d0d030b9247de948e4772bceab0e4eecbe06b44eaa8d16",
+      "MC_Buggy_Drop.cfg": "c6dcf8ff87df22658a6deeae40d47facc5d4072ffc2308d7171bc2face1b7b8a",
+      "two.cfg": "1efc893334daa752765b914a4ea57e3f9f4f67b593e85ac10e04fa47ed71a279",
+      "witness-blocked.cfg": "b808632ab993a13befc95213a13d7752234025b4372f846046cc4c235e76995d",
+      "HttpFlow.lean": "0541e2f5fe12dfdebd1c56172a1b0484936e0f10223b7e72d6c94a8aaf687099",
+      "checks.json": "f96450391e1a0e7a979dd0471289a267e8aeb7e6444022fc5134a9de92e6624a",
+      "witness-cleanup.cfg": "67619d2834f471902078bbc186557a73d0649f211e79d5bdcea08527b8a20c7b",
+      "HttpFlow.tla": "9f554c019e65dac42e024e5ce54e29d147c6a2d825a85b74377833cb2cbeeb02",
+      "MC_Buggy_Begin.cfg": "50db683372035f0cb83800b19791d9dda387f90fb79de460756399785ef956de",
+      "one.cfg": "53b037cbff49cc3c44f3d5f5af83028037b3d060aeea988aec0700de2d8e7937",
+      "failures.cfg": "1072b5e38c01a8914afda4cbc95d045cd267388fa0e2b890e6977f9eca1f9e01",
+      "source-map.json": "1ae1d857788dc4d0c14e308b47452e3e5b3cb8825f46315848ea74cb2dd1900d",
+      "witness-stall.cfg": "e95a4c166248ff22071a2cc7e52c7fbe873080efdb11f8af31b4879d431b0db0",
+      "two-frames.cfg": "c4197c3a648a1dc27d601522cdd42f9f99a46a2fb3a1022300da74eae7956c6f",
+      "MC_Buggy_Reabort.cfg": "2fbf97c0cf8451156322bec7b18e5e9abfc54f7f4ad809edade647883c249180",
+      "FlowData.lean": "47b999ef762475825dd1e72a465102f192aa024c2817523f396cea90e7174cbb"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 9,
+        "axioms": []
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "one",
+        "expected": "ok",
+        "seconds": 0.8075048746541142,
+        "distinct_states": 83
+      },
+      {
+        "name": "two",
+        "expected": "ok",
+        "seconds": 2.8360925829038024,
+        "distinct_states": 17872
+      },
+      {
+        "name": "two-frames",
+        "expected": "ok",
+        "seconds": 0.7716325838118792,
+        "distinct_states": 126
+      },
+      {
+        "name": "errors",
+        "expected": "ok",
+        "seconds": 0.7915681255981326,
+        "distinct_states": 151
+      },
+      {
+        "name": "failures",
+        "expected": "ok",
+        "seconds": 2.266300625167787,
+        "distinct_states": 15403
+      },
+      {
+        "name": "stuck",
+        "expected": "ok",
+        "seconds": 0.7536644591018558,
+        "distinct_states": 32
+      },
+      {
+        "name": "MC_Buggy_Drop",
+        "expected": "NoLoss",
+        "seconds": 0.7144982498139143,
+        "distinct_states": 10
+      },
+      {
+        "name": "MC_Buggy_Replay",
+        "expected": "NoReplay",
+        "seconds": 0.7995649175718427,
+        "distinct_states": 48
+      },
+      {
+        "name": "MC_Buggy_Release",
+        "expected": "CleanupBeforeRelease",
+        "seconds": 0.7236990416422486,
+        "distinct_states": 14
+      },
+      {
+        "name": "MC_Buggy_Begin",
+        "expected": "FailureHasStatus",
+        "seconds": 0.7302517080679536,
+        "distinct_states": 35
+      },
+      {
+        "name": "MC_Buggy_Stall",
+        "expected": "EventuallyReleased",
+        "seconds": 0.7608440415933728,
+        "distinct_states": 24
+      },
+      {
+        "name": "MC_Buggy_Reabort",
+        "expected": "FailOnce",
+        "seconds": 0.7447618758305907,
+        "distinct_states": 24
+      },
+      {
+        "name": "witness-blocked",
+        "expected": "NoBlockedWitness",
+        "seconds": 0.7445491664111614,
+        "distinct_states": 42
+      },
+      {
+        "name": "witness-other",
+        "expected": "NoOtherClientWitness",
+        "seconds": 0.8141035828739405,
+        "distinct_states": 449
+      },
+      {
+        "name": "witness-cleanup",
+        "expected": "NoCleanupWitness",
+        "seconds": 0.7418952090665698,
+        "distinct_states": 8
+      },
+      {
+        "name": "witness-deferred",
+        "expected": "NoDeferredAbortWitness",
+        "seconds": 0.7389773325994611,
+        "distinct_states": 30
+      },
+      {
+        "name": "witness-error",
+        "expected": "NoErrorReplyWitness",
+        "seconds": 0.7404198329895735,
+        "distinct_states": 21
+      },
+      {
+        "name": "witness-stall",
+        "expected": "NoStallWitness",
+        "seconds": 0.732437708415091,
+        "distinct_states": 16
+      }
+    ]
+  }
+}

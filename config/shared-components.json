@@ -653,5 +653,9 @@
       "upstream": "formal/startup",
       "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
     }
+  ],
+  "native_formal_scopes": [
+    "classification",
+    "prefix-scope"
   ]
 }

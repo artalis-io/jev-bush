@@ -1,0 +1,160 @@
+{
+  "scope": "handles",
+  "date": "2026-12-08",
+  "base_commit": "d0c25e6d670eaa6fdf3eb9030f2259e50caacd09",
+  "working_tree": "phase 6 branch with the fixes in this PR",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "driver_sha256": "70fdac7bce01b2ffe9e533f9ae74afc957bfc902100ec5232fbe24ce11b3a5a3",
+    "runner_sha256": "0b7b2da2b18e975ae045a4dbaa68d844aa5cc895fed8d13a244605c0e70a5c41",
+    "source_mapping": {
+      "scope": "Provider handle ownership: model/session/request constructors and closes, the session and request counts and their close guards, model load once, request_run's claims of the request state and the session's running flag, session_clear_cache's running check, and the documented caller obligations. Library objects are a returning double; native destruction cannot fail.",
+      "files": {
+        "src/infer/provider.c": "fd2b5a41bad0767bb33f50ecd0a3deb836dc869cd8c6a9dbd7173bcdae8f6417",
+        "include/jb_infer.h": "098f0f4cbcae02b50d5dc3fc3e63cc91b6002de82951d004f6f1ebfc22111be3",
+        "docs/inference-abi.md": "ba94da96cbf1b6d863272f7e5eb943bb06828e128ec9aba8dd530d7bd33325e7",
+        "docs/design/provider-abi.md": "97078786cad9f174baa5204d5a0a490bae1014e1117c8c426aee33f461d328d0"
+      },
+      "review": "Adapted from inkleberry 1354ea0 formal/handles. Inkleberry's provider has handle busy flags, preparation dispositions and native closes that can fail and be retried; Jev Bush's has none of them, so those actions, configurations and tables are gone. What remains is Jev Bush's own: model_close refused while sessions are counted, session_close refused while requests are counted (not on the running flag), request_close refused only while RUNNING, model_load once from CREATED, session_create only on a READY model, counts incremented after the library object exists and decremented after the child is freed, session_info reporting the library's poison flag. Calls on one handle are serialized by the caller (include/jb_infer.h, docs/inference-abi.md); MC_Caller_Model shows what that obligation buys: model_close overlapping session_create breaks the parent lifetime. 2026-12-08 re-review after the provider fix. (1) session_clear_cache now claims session->running by CAS 0 -> 1, drops the prefix and stores 0, so PrefixExclusive holds with clear_cache overlapping runs; the old check-only code is MC_Buggy_ClearCheck and the C 'clear-check' mutation (formerly MC_Finding_ClearCache). (2) request_run fills the error record, releases the running flag and publishes the terminal state last; the model lets a caller close a request as soon as its terminal state is visible (now documented) and proves RunLive and TerminalLast; the old order is MC_Buggy_Order and the C 'order' mutation. With that ordering a close that overlaps a run in progress is safe (overlap-close, with RunLive), so MC_Caller_Request is gone; the RUNNING guard alone still protects the decision (MC_Buggy_Running). (3) docs/inference-abi.md now states the model_close and session_info obligations; MC_Caller_Model stays as the documented obligation. Jev Bush's serving core calls clear_cache only from the worker that runs the session's requests."
+    },
+    "inputs": {
+      "HandlesData.tla": "9534c280a2030b09ac608d6a89c59c0b086923d5df200204e73ca2cd7011f3e2",
+      "MC_Buggy_Running.cfg": "993f95e02c6c210c95d05a4bed666a61dd2b842b99239846c1b178489a6cf9ef",
+      "MC_Witness_LoadFailed.cfg": "d9b5b7bda5011b9cf30cebed9611355823bd6410cb86d2f34012ee578cd17254",
+      "MC_Buggy_Uncharge.cfg": "c66face1b13669233b6df8ed5716085d9b1d20811899753a387fe63e1df45dc7",
+      "MC_Buggy_Order.cfg": "f508f2fe1a4b45ef118f32ac5d65d9cfebb3290ab8e93f726e1093fd31634cc5",
+      "two.cfg": "0922879104ed9688dc18fdfa1a5126d0f99f840ded7708f9a726dbeb13869599",
+      "MC_Caller_Model.cfg": "566191d8c3a094b727a9da49edf95f64542338203f195a0dd8ef5425ecf1a422",
+      "Handles.lean": "c5c6aa753efec4e4fe6621a91aa68d6845a2ae5c249f23b3fb97674346cbce47",
+      "checks.json": "43c9a53b7a782506ad42a99322194c4cefd42b9991c7cb94d53a36448df856e5",
+      "MC_Buggy_Session.cfg": "44f8c6f7f08cbcc872a298b64376faa037dd1443d257f3ed16f3e5e306d9ec9c",
+      "MC_Buggy_ClearCheck.cfg": "f3ced867c99bb7a1928f8373511759580d95238ae8c40f3663e70e5cefa6ce78",
+      "MC_Witness_Run.cfg": "b7e9369d1200a3a92077811a244503316916553c8518dff6a3e1b1240adc8a38",
+      "one.cfg": "786612c8b7ac64bfef16d947c086eb9ac95519a13442d2714c4be19718a87593",
+      "overlap-close.cfg": "921840dd79fd3ade290fe4ac7fa54ef9cb6e0b433da876fe75fea9f7e876ba8f",
+      "MC_Buggy_Count.cfg": "c6f0662b6facde56a301bb1a77475d40cf33e31a67dc2e295e9ce387b8353d04",
+      "HandlesData.lean": "a1a26dd4732d1a5023e6fb07cb211f8afdf7f35e5794bd21cfc0f19673c7cc21",
+      "Handles.tla": "d7536520c0384441427d48410cdbdac7db42898eeb0983787a8df100d71ba85a",
+      "MC_Witness_Refused.cfg": "ca4b8fac3810f923e232de5312321be4060ae053253a5bc4cc913163b854442c",
+      "MC_Witness_ClearRefused.cfg": "fe83592f6d2a026cf6677ce92db568fe249488415b0a661385ebd7d1c1282833",
+      "source-map.json": "ef8324065bfb27e2523a12b9155651f0caa82237b2f5e942fd230d1ac3cc2084",
+      "MC_Witness_BusyRestore.cfg": "629517252493fa02947b3c011da43ed6927e5b3c4f1cc7a571014bd6e81c3ba8",
+      "MC_Buggy_Parent.cfg": "be6cf3ae1ecb9482eb041df2192f1d55c250c0abf705921e1b09ae87ac59afb8"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 10,
+        "axioms": []
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "one",
+        "expected": "ok",
+        "seconds": 1.102490165270865,
+        "distinct_states": 1337
+      },
+      {
+        "name": "two",
+        "expected": "ok",
+        "seconds": 5.389104624278843,
+        "distinct_states": 25782
+      },
+      {
+        "name": "overlap-close",
+        "expected": "ok",
+        "seconds": 5.651229833252728,
+        "distinct_states": 26694
+      },
+      {
+        "name": "MC_Buggy_Parent",
+        "expected": "SessionParent",
+        "seconds": 0.7313792081549764,
+        "distinct_states": 51
+      },
+      {
+        "name": "MC_Buggy_Session",
+        "expected": "RequestParent",
+        "seconds": 0.7778817927464843,
+        "distinct_states": 152
+      },
+      {
+        "name": "MC_Buggy_Count",
+        "expected": "ChildConservation",
+        "seconds": 0.8101387079805136,
+        "distinct_states": 158
+      },
+      {
+        "name": "MC_Buggy_Running",
+        "expected": "DecisionLive",
+        "seconds": 0.7637274162843823,
+        "distinct_states": 233
+      },
+      {
+        "name": "MC_Buggy_Uncharge",
+        "expected": "SessionParent",
+        "seconds": 0.8011574167758226,
+        "distinct_states": 102
+      },
+      {
+        "name": "MC_Buggy_Order",
+        "expected": "RunLive",
+        "seconds": 0.8052628748118877,
+        "distinct_states": 296
+      },
+      {
+        "name": "MC_Buggy_ClearCheck",
+        "expected": "PrefixExclusive",
+        "seconds": 0.7762043755501509,
+        "distinct_states": 140
+      },
+      {
+        "name": "MC_Caller_Model",
+        "expected": "SessionParent",
+        "seconds": 0.7680837912485003,
+        "distinct_states": 34
+      },
+      {
+        "name": "MC_Witness_Run",
+        "expected": "SeenRun",
+        "seconds": 0.7818315830081701,
+        "distinct_states": 108
+      },
+      {
+        "name": "MC_Witness_Refused",
+        "expected": "SeenRefusal",
+        "seconds": 0.8753848746418953,
+        "distinct_states": 4
+      },
+      {
+        "name": "MC_Witness_BusyRestore",
+        "expected": "SeenBusyRestore",
+        "seconds": 0.7776622921228409,
+        "distinct_states": 217
+      },
+      {
+        "name": "MC_Witness_LoadFailed",
+        "expected": "SeenLoadFailed",
+        "seconds": 0.7816750826314092,
+        "distinct_states": 25
+      },
+      {
+        "name": "MC_Witness_ClearRefused",
+        "expected": "SeenClearRefused",
+        "seconds": 0.8875243328511715,
+        "distinct_states": 153
+      }
+    ]
+  }
+}

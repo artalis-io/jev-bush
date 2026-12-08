@@ -1,0 +1,10 @@
+[
+  {"name": "two", "expect": "ok", "events": []},
+  {"name": "three", "expect": "ok", "events": []},
+  {"name": "MC_Buggy_RejectFailedSession", "expect": "NoRejectWithFailedSession", "events": ["Dispatched", "Rejected"]},
+  {"name": "MC_Buggy_DispatchUnhealthy", "expect": "NoDispatchAfterFault", "events": ["ProviderFault", "Dispatched"]},
+  {"name": "MC_Buggy_IgnoreFault", "expect": "FaultStopsService", "events": ["Dispatched", "ProviderFault"]},
+  {"name": "witness-reject-then-serve", "expect": "NoServeAfterRejectWitness", "events": ["Rejected", "Dispatched", "Completed"]},
+  {"name": "witness-fault", "expect": "NoFaultWitness", "events": ["ProviderFault"]},
+  {"name": "witness-success", "expect": "NoSuccessWitness", "events": ["Completed"]}
+]

@@ -1,6 +1,6 @@
 # Verification and qualification design (roadmap phase 6)
 
-Status: **adopted** (decisions in §7). Phase 6 brings Inkleberry Finn's evidence for the
+Status: **implemented** (decisions in §7; results in the [roadmap](../roadmap.md), phase 6). Phase 6 brings Inkleberry Finn's evidence for the
 serving stack to Jev Bush:
 
 - formal models of the serving lifecycle, tied to the copied C code;

@@ -1,0 +1,198 @@
+{
+  "scope": "deadlines",
+  "date": "2026-12-08",
+  "base_commit": "d0c25e6d670eaa6fdf3eb9030f2259e50caacd09",
+  "working_tree": "phase 6 branch with the fixes in this PR",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "lean_thread_stack_kib": 2048,
+    "driver_sha256": "adf8e984d8037e130dc778a7cf6a89c644b4e64fa4e449975052f3a5a3e72c51",
+    "runner_sha256": "1db2fbbdc00c3d20fb17df808f9fdeb5afc4699dac0e5d683346793160da5c85",
+    "source_mapping": {
+      "scope": "Deadline/completion stop settlement and cleanup ownership composition; checked absolute deadline admission. Prior cancellation/admission/retirement models supply their contracts. HTTP source is caller context, not transport internals. Conservative transport/serving clock ordering, checked integer-ms cutoff arithmetic and the jb-serve transport margin; no hard real-time or arbitrary-clock guarantee.",
+      "files": {
+        "src/serving/core.c": "8c51a7f0941c2763eb6c0ce3a481502a7ffe74c4ff8becb6140ac1c9a320964e",
+        "include/serving/jb_serving.h": "88e8a0bf1943ab31e0402213ac018fd6367c0760a63a92ee13b53d1458797f66",
+        "include/jb_infer.h": "098f0f4cbcae02b50d5dc3fc3e63cc91b6002de82951d004f6f1ebfc22111be3",
+        "docs/serving-lifecycle.md": "f133d2974ab035a9e6f7d624c4b9e6d71007711346f3a1a9423036501f081ca1",
+        "src/serving/http/server.c": "0dfc1412834edaf2ce88811e96c23cf9e00989922338b994bd6c6f17aa122abd",
+        "src/serving/transports/keel/transport.c": "6e9268e2954406d9f5bb08bdf7bee8ecaac64d05db50927bebd9ae7a86585833",
+        "src/serving/transports/keel/deadline.h": "ed49a776aea5226ce62eb5ac901b0ae3071fe6c7c5845d53a9bbf746470a0d02",
+        "apps/serve/serve.c": "b52e41558063dc2afb32fa43bce005c5ec0cdc386b6b2b1c4ec388c4df7b6e0f",
+        "apps/serve/serve_options.c": "3dcf3ddc9071c968374ec0941792a2f71ee21f732e31a9638fe0d91206268df5",
+        "docs/deadline-timer-ordering.md": "41be712a2bf64c848db99e8b19290f92034d333323db64a2f1d93876e9bfe0ea"
+      },
+      "review": "Copied from inkleberry origin/main (23eecb5, with the transport cutoff ordering fix 57fa7ae) formal/deadlines. Jev Bush's core keeps the first-cause CAS, the queue/deadline admission arithmetic, the gate-pinned native cancel against seal, the late_reason discard only after native success on a healthy server, and cleanup-gated release unchanged; the schedule, arithmetic and transport tables equal Inkleberry's. Changes on copy: emit never asks the provider to cancel and keeps the complete result even when it records a stop, so the callback no longer produces a cancelled native result; the terminal reason decides. The model separates native completion (status fixed) from the seal (cancel becomes TOO_LATE): a cancel accepted in between keeps its cause over a success with a kept result. The callback-cancel race and its fault are replaced by the kept-result, accepted-after-completion, failed-late and emit-deadline races and their faults. jb-serve gives the transport deadline_ms + 2000; the Lean data reads the margin, the ms scale, the 3600000 ms option cap and the INT_MAX transport limit from the sources and proves the cutoff trails the serving deadline by more than the margin. 2026-12-08 fix review: core.c only widens the event_bytes admission limit to 16 MiB; first-cause, late_reason, seal, emit and admission arithmetic are unchanged and all exported tables are identical. server.c's fail-once flag and serve.c's log flush on error exits leave the deadline, margin (+2000 ms), cap and limit bindings unchanged. 2026-12-08 review: docs/serving-lifecycle.md now states the deadline checks precisely (before preparation, and after publication before the run) and when the session state is consulted; documentation only."
+    },
+    "inputs": {
+      "MC_Buggy_Failed.cfg": "900fa82b89d6438f98ee2d399044941decaee0b881e38669cdc7764614168552",
+      "MC_Buggy_Release.cfg": "496c47f95edac5f06cf222e51e8cb3bda840a9025bbe2d17bb20bb5630838f47",
+      "MC_Witness_Kept.cfg": "979b9d178eaaed062cab459731854187e05ed050084e15b2fb2da32a6338135d",
+      "MC_Witness_Accepted.cfg": "e945b7245f0b8dcbffc459edbf529188a8f30e897f848ccce245d58140451d9d",
+      "MC_Buggy_Late.cfg": "31273a577ca3cef90deec4c71955a9ecfd6bba334b57ab10eaa88b19fd67481a",
+      "MC_Witness_Callback.cfg": "98e5230bc6be023f1d57eb80a82432d7858add350064365dcd8222b957370398",
+      "deadline.cfg": "a8f75ca1ac33980bcd849de1f153f82ab083870637108d3d094ac186168b9c62",
+      "MC_Witness_Close.cfg": "9c253740d07b32a4648d7d9e6055de1d132b9369c83d85ad1551df2d1e3f64ee",
+      "MC_Buggy_Drop.cfg": "25a5df43c2318fbd06ae008b27efb414ba6b93ac67788e6e2e8ebec97594b058",
+      "cancel.cfg": "a1a40509f9d490c9b68e995f4d61760cd454a18a1747f4e5196127b8ce21d9c0",
+      "MC_Witness_Late.cfg": "c71035a89ff088143f2326c2fd88a8ab739896a88680f82e4ba69f3450b3ebeb",
+      "failure-cancel.cfg": "a6ae9ebb060edd197f4ca0ffda039361f345ee2c8fd6a4be3e15fd734661b3c8",
+      "DeadlinesData.lean": "2e67e27a60450bd660c88697bc735a7e1fa366245d12aff302b1b07dc398f4de",
+      "deadline-close.cfg": "77732ce850617803db8869f28570afd683612abe6c4a050f4937992d9bfa1bec",
+      "checks.json": "fc46241bc6d0f2ecc943df89763d4871398378c6dfc8a182afa09a3c75b79a96",
+      "MC_Buggy_Accepted.cfg": "c50dc7a44ad92658998769ad11ff15ef7177319568c56ce3a7b9667b650b4068",
+      "attached.cfg": "43ee87b7e5454a0bfebb32f42e01155d65f8fbadb1fd9cb4a97160332b05e9e6",
+      "Deadlines.lean": "8a9915b697c0bdfe081753bb0b713cb01a5a8268956d37286a48368439a39360",
+      "MC_Buggy_First.cfg": "b017cdf239cd051089623be21a900ad960e2a3f0f8a280be543559c3be64b4d7",
+      "cancel-close.cfg": "482c68c5cb8513f8809e4073442be5bbda6fed3b0743725d9709389fc635e593",
+      "failure.cfg": "0655cc789a803137540193281b6d41ca4666ee8b0a15c7945a2cf461f024e9fe",
+      "MC_Witness_Queue.cfg": "8a1d43ef915ea15792dcd4d8753cd3a111facf3b510d5801ec5662184d25b2e3",
+      "no-callback.cfg": "1a99fd922fbb78905fd4cf863a96bbae148ccde6ab4874cefa894632a2d70486",
+      "Deadlines.tla": "989c16643c9e6bf8916fb256be53a77d41a91dde43432d9900aa3ba8c2e59d83",
+      "source-map.json": "13a1669e880e6bbe97086033a7eaa767dd4b5235e18e03f73baf2fd04b091c5f"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 12,
+        "finite_table_axioms": [],
+        "general_arithmetic_axioms": [
+          "propext",
+          "Quot.sound"
+        ]
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "deadline",
+        "expected": "ok",
+        "seconds": 1.0173331247642636,
+        "distinct_states": 1313
+      },
+      {
+        "name": "deadline-close",
+        "expected": "ok",
+        "seconds": 1.0042667919769883,
+        "distinct_states": 1706
+      },
+      {
+        "name": "cancel",
+        "expected": "ok",
+        "seconds": 0.995709041133523,
+        "distinct_states": 2357
+      },
+      {
+        "name": "cancel-close",
+        "expected": "ok",
+        "seconds": 1.0833712499588728,
+        "distinct_states": 3011
+      },
+      {
+        "name": "no-callback",
+        "expected": "ok",
+        "seconds": 0.9177980842068791,
+        "distinct_states": 1024
+      },
+      {
+        "name": "attached",
+        "expected": "ok",
+        "seconds": 0.9080727081745863,
+        "distinct_states": 932
+      },
+      {
+        "name": "failure",
+        "expected": "ok",
+        "seconds": 1.0116618750616908,
+        "distinct_states": 2152
+      },
+      {
+        "name": "failure-cancel",
+        "expected": "ok",
+        "seconds": 1.0484302500262856,
+        "distinct_states": 3078
+      },
+      {
+        "name": "MC_Buggy_First",
+        "expected": "FirstCause",
+        "seconds": 0.7530450411140919,
+        "distinct_states": 153
+      },
+      {
+        "name": "MC_Buggy_Failed",
+        "expected": "FailedCause",
+        "seconds": 0.8709880411624908,
+        "distinct_states": 1113
+      },
+      {
+        "name": "MC_Buggy_Late",
+        "expected": "SettlementValid",
+        "seconds": 0.8741415841504931,
+        "distinct_states": 1001
+      },
+      {
+        "name": "MC_Buggy_Accepted",
+        "expected": "StopNotMasked",
+        "seconds": 0.8625676659867167,
+        "distinct_states": 1006
+      },
+      {
+        "name": "MC_Buggy_Drop",
+        "expected": "ResultKept",
+        "seconds": 0.8933872915804386,
+        "distinct_states": 1052
+      },
+      {
+        "name": "MC_Buggy_Release",
+        "expected": "CleanupOwnership",
+        "seconds": 0.7717693326994777,
+        "distinct_states": 248
+      },
+      {
+        "name": "MC_Witness_Late",
+        "expected": "SeenLateSuccess",
+        "seconds": 0.923607999458909,
+        "distinct_states": 1166
+      },
+      {
+        "name": "MC_Witness_Callback",
+        "expected": "SeenCallbackLate",
+        "seconds": 0.9442127924412489,
+        "distinct_states": 2106
+      },
+      {
+        "name": "MC_Witness_Close",
+        "expected": "SeenCloseRetention",
+        "seconds": 0.7845210423693061,
+        "distinct_states": 444
+      },
+      {
+        "name": "MC_Witness_Queue",
+        "expected": "SeenQueuedExpiry",
+        "seconds": 0.7175056245177984,
+        "distinct_states": 5
+      },
+      {
+        "name": "MC_Witness_Accepted",
+        "expected": "SeenAcceptedDeadline",
+        "seconds": 0.883977041579783,
+        "distinct_states": 1101
+      },
+      {
+        "name": "MC_Witness_Kept",
+        "expected": "SeenKeptStop",
+        "seconds": 0.8829262917861342,
+        "distinct_states": 1161
+      }
+    ]
+  }
+}

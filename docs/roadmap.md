@@ -31,8 +31,8 @@ serving machinery. Adopted 8 December 2026.
 | 2 | Layout move to the Inkleberry structure | **Done** (PR #33) |
 | 3 | Build, install and packaging parity | **Done** (PR #34) |
 | 4 | Provider v-table, cancellation and artifact verification | **Done** (PR #35) |
-| 5 | Serving: copied core, Keel transport, OpenJev HTTP API, `apps/serve`, `deploy/` | **Done**, pending review |
-| 6 | Formal models, HTTP/service qualification, validation receipts | Not started |
+| 5 | Serving: copied core, Keel transport, OpenJev HTTP API, `apps/serve`, `deploy/` | **Done** (PR #36) |
+| 6 | Formal models, HTTP/service qualification, validation receipts | **Done** (models and tooling), pending review; model-backed receipts pending |
 | 7 | Release v0.4.0 with a qualification record | Not started |
 
 ### 1. Governance, license and docs skeleton
@@ -145,11 +145,42 @@ Guide: [serving](serving.md).
 
 ### 6. Verification and qualification
 
-- Copy formal scopes: admission, cancellation, retirement, deadlines, handles,
-  HTTP flow, shutdown, startup, logger, notification, output ring. Re-pin their
-  source maps.
-- HTTP and service-package qualification against a real checkpoint. Dated
-  receipts in `docs/validation/`. Release readiness matrix.
+Design: [verification](design/verification.md).
+
+- **Formal models.** Thirteen scopes in `formal/` (`make formal-check`; data
+  checks in `make check`; TLC 1.7.4 and Lean 4.19.0 pinned in
+  `formal/tools.json`; `.github/workflows/formal.yml` runs every proof).
+  - Copied from Inkleberry with renaming: ring, retirement, admission and
+    notification (from `1354ea0`, the formal tree matching the copied core),
+    and logger (from `23eecb5`). Their exported decision tables equal
+    Inkleberry's.
+  - Copied and adapted: cancellation and handles (Jev Bush's own provider),
+    startup, shutdown, deadlines (`23eecb5`) and http-flow.
+  - New for Jev Bush: classification (worker-step outcomes) and prefix-scope
+    (principal-scoped prefix clearing).
+  - Every model is bound to the code by source-map hashes, takes its decisions
+    from tables exported by the real C, and has mutants it must reject in TLC
+    and as executed C mutations.
+- **Defects the models and tools found, fixed separately:**
+  - `jb-serve` could not start (its event buffer exceeded the core's limit);
+  - the HTTP coordinator re-aborted failed responses;
+  - provider `session_clear_cache` could race a run;
+  - the provider published a run's terminal state before it finished with the
+    request and session;
+  - two `jb-serve` error exits skipped the log flush;
+  - `/v1/decisions` rejected valid requests mixing named and unnamed
+    questions;
+  - `install-serving` put the unit template where `activate.sh` does not look.
+- **Qualification tooling:**
+  - `tools/qualify_http.py` requires server answers to equal `jb decide`
+    byte for byte; its dry run is in `make check`.
+  - `tools/qualify_service.py` is a manual systemd drill.
+  - `tools/benchmark_serving.py` measures latency, throughput and process
+    scaling.
+  - Guide: [serving qualification](serving-qualification.md); claims and
+    evidence: [release readiness](release-readiness.md).
+- **Pending:** the model-backed runs on the maintainer's hardware, and their
+  dated receipts in `docs/validation/`.
 
 ### 7. Release
 

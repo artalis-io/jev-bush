@@ -1,0 +1,136 @@
+{
+  "scope": "shutdown",
+  "date": "2026-12-08",
+  "base_commit": "d0c25e6d670eaa6fdf3eb9030f2259e50caacd09",
+  "working_tree": "phase 6 branch with the fixes in this PR",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "driver_sha256": "05c56ddc0d541e5bff144dbf3d15fa9e38de17bfc7ddeed1ce4750ca476540d5",
+    "runner_sha256": "fdf7b5cfd84fce299ee027f4620278def1b882209137430f1f115e1bcf0fc2ef",
+    "source_mapping": {
+      "scope": "Shutdown/drain, cleanup, worker quiescence/join and HTTP/core teardown. Joining and provider ownership are caller preconditions, not hidden API guards. The provider is linked, so no code module is unloaded.",
+      "files": {
+        "src/serving/core.c": "8c51a7f0941c2763eb6c0ce3a481502a7ffe74c4ff8becb6140ac1c9a320964e",
+        "src/serving/http/server.c": "0dfc1412834edaf2ce88811e96c23cf9e00989922338b994bd6c6f17aa122abd",
+        "apps/serve/serve.c": "b52e41558063dc2afb32fa43bce005c5ec0cdc386b6b2b1c4ec388c4df7b6e0f",
+        "include/serving/jb_serving.h": "88e8a0bf1943ab31e0402213ac018fd6367c0760a63a92ee13b53d1458797f66",
+        "include/serving/jb_http.h": "8a26cddccb850e4555b6861054afa8b641e43ae0d33be59674e7bbcd19ce8c34",
+        "include/serving/jb_transport.h": "bebe31232c6da010b5e271dd671c2f6d805959e36c0dacb0a6d2a37c74415840",
+        "docs/serving-lifecycle.md": "f133d2974ab035a9e6f7d624c4b9e6d71007711346f3a1a9423036501f081ca1",
+        "docs/serving-transport.md": "9bf7ea9904cff63bca71a3bdb191c6b363f99029949f43fbc6cec85fe239e454"
+      },
+      "review": "Copied from inkleberry 1354ea0 formal/shutdown. The core's destroy, unbind and admission guards and the coordinator's run/stop/pump/destroy are unchanged in the modelled respects; the exported tables equal Inkleberry's. Changes on copy: jb-serve links its provider, so moduleLive, Unload and NoPrematureUnload are removed, EventuallyReleased is <>httpDead and the hung schedule's retention property drops its module conjunct. The driver uses test/formal_http_fixture.h: a response is one collected OpenJev result rather than SSE frames, so a result whose first request close failed is answered 503 (nothing is sent before cleanup completes). 2026-12-08 review: fixes found by the formal scopes \u2014 the core allows event_bytes up to 16 MiB (jb-serve's 1 MiB request no longer fails creation, so the real main now reaches listening), the coordinator fails a response once, and jb-serve flushes the log on its post-create error exits. Startup and teardown guards and their exported tables are unchanged. 2026-12-08 review: docs/serving-lifecycle.md now states the deadline checks precisely (before preparation, and after publication before the run) and when the session state is consulted; documentation only."
+    },
+    "inputs": {
+      "witness-late.cfg": "890a776aa6f328f83085dd68679bfffc1b0f1167cd929ff9ec7fa5470ec6b596",
+      "MC_Buggy_Admission.cfg": "91ab212344bf1ad438485eeca3414ea975e0cc485e666054f3e91a72e8c10a5a",
+      "retry.cfg": "1dd69fb1b3b0fdd31b564fa3a50f72778e4442779df2785917e378e38eaf0cc9",
+      "MC_Buggy_Deadline.cfg": "a0db3b5897d3a273dd2d572442b77b230cbffb79ec7eed6c2f74cc41df6f26ee",
+      "Shutdown.tla": "86d100cbbc13e2a1fb2df822a3b40e1286bb13de19bfcb2193b3f66e2cf5cd0c",
+      "ShutdownData.tla": "b61ecdba84035419b0842725916b9776111a8461b1d02c30e2577df1593c2597",
+      "checks.json": "81cd8e669945e53a761bca7dc336ae7454e9dc5b81c230f418773d1bd36f2e47",
+      "queued.cfg": "0ae4742d9519f6cf780eac2e3d54e22763264b2a7155b4c7e32f00e187fd976b",
+      "MC_Buggy_Http.cfg": "ab0d0e1aef6c43428fea3e4217c735129d6cfefffd5a8c4b7ec3328508721b72",
+      "witness-retry.cfg": "a7ca43b26152632962fa72efc5c1d016ae3a82ffe0ac8d04998372b5a45403c2",
+      "one.cfg": "863cfebc8d273c31742f91ee097c5dbe41fef997fcfa477f5ff453f45a51ec52",
+      "Shutdown.lean": "fa1cd5a42f50f910af6324858e4f9dd9325f72ed2272447f9edf62ca7e16143e",
+      "MC_Buggy_Join.cfg": "8b852c1062cadcf0bc59ab2622b1840ac27e36031067136eba7fd3e1499be87e",
+      "hung.cfg": "a66217c534d3ea284eea4feafb8c55290a9919f3c8260bc8057c9156da278771",
+      "source-map.json": "0e75e32c5c844d1bb7a4c8b7aeef86d06e6b242dd8cc6df7733cf4d546a5548a",
+      "witness-timeout.cfg": "b681ecf8b0019e6769c99bcd11194693f63a6fb70a28f6b87219efc2ed3529c8",
+      "ShutdownData.lean": "8ecbe11d3aff9bf8c529e21307871d7a8237bcdfb56133d183b6e224a11544bf",
+      "witness-reject.cfg": "fcfe9d0d79cfd6ba941c05ffffee8ff61969c573fb96313d269e2e0a3629336f"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 6,
+        "axioms": []
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "one",
+        "expected": "ok",
+        "seconds": 1.4560559997335076,
+        "distinct_states": 5867
+      },
+      {
+        "name": "queued",
+        "expected": "ok",
+        "seconds": 12.592281083576381,
+        "distinct_states": 83142
+      },
+      {
+        "name": "retry",
+        "expected": "ok",
+        "seconds": 16.30176208447665,
+        "distinct_states": 105885
+      },
+      {
+        "name": "hung",
+        "expected": "ok",
+        "seconds": 1.044114583171904,
+        "distinct_states": 1354
+      },
+      {
+        "name": "MC_Buggy_Join",
+        "expected": "NoContextBeforeJoin",
+        "seconds": 0.8618198744952679,
+        "distinct_states": 2833
+      },
+      {
+        "name": "MC_Buggy_Deadline",
+        "expected": "NoJobFreeBeforeCleanup",
+        "seconds": 0.7637533750385046,
+        "distinct_states": 182
+      },
+      {
+        "name": "MC_Buggy_Admission",
+        "expected": "NoAdmissionAfterDrain",
+        "seconds": 0.7714647073298693,
+        "distinct_states": 14
+      },
+      {
+        "name": "witness-timeout",
+        "expected": "NoTimeoutWitness",
+        "seconds": 0.7327269166707993,
+        "distinct_states": 43
+      },
+      {
+        "name": "witness-retry",
+        "expected": "NoRetryWitness",
+        "seconds": 0.7521039582788944,
+        "distinct_states": 34
+      },
+      {
+        "name": "witness-reject",
+        "expected": "NoRejectWitness",
+        "seconds": 0.7189417919144034,
+        "distinct_states": 14
+      },
+      {
+        "name": "MC_Buggy_Http",
+        "expected": "NoHttpFreeBeforeQuiescence",
+        "seconds": 0.8847842495888472,
+        "distinct_states": 5428
+      },
+      {
+        "name": "witness-late",
+        "expected": "NoLateCallbackWitness",
+        "seconds": 0.9565697079524398,
+        "distinct_states": 5430
+      }
+    ]
+  }
+}

@@ -11,7 +11,7 @@
 
 FORMAL_DIR = .build/formal
 FORMAL_SCOPES = ring retirement admission notification logger shutdown startup deadlines http-flow \
-	cancellation handles
+	cancellation handles classification prefix-scope
 
 .PHONY: formal-scopes
 formal-scopes:
@@ -34,7 +34,7 @@ $(FORMAL_DIR)/ring: test/formal_ring.c test/serving_provider.h $(SERVING) $(SERV
 formal-ring-data-check: $(FORMAL_DIR)/ring
 	$(PYTHON) tools/formal/ring.py --driver $(FORMAL_DIR)/ring
 	$(FORMAL_DIR)/ring
-	$(PYTHON) test/formal_ring.py --cc "$(CC)" --yyjson $(SERVING_DIR)/yyjson.o
+	$(PYTHON) test/formal_ring.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --yyjson $(SERVING_DIR)/yyjson.o
 
 formal-ring-check: formal-ring-data-check
 	$(PYTHON) tools/formal/ring.py --driver $(FORMAL_DIR)/ring --proofs
@@ -47,7 +47,7 @@ $(FORMAL_DIR)/retirement: test/formal_retirement.c test/serving_provider.h $(SER
 
 formal-retirement-data-check: $(FORMAL_DIR)/retirement
 	$(PYTHON) tools/formal/retirement.py --driver $(FORMAL_DIR)/retirement
-	$(PYTHON) test/formal_retirement.py --cc "$(CC)" --yyjson $(SERVING_DIR)/yyjson.o
+	$(PYTHON) test/formal_retirement.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --yyjson $(SERVING_DIR)/yyjson.o
 
 formal-retirement-check: formal-retirement-data-check
 	$(PYTHON) tools/formal/retirement.py --driver $(FORMAL_DIR)/retirement --proofs
@@ -61,7 +61,7 @@ $(FORMAL_DIR)/admission: test/formal_admission.c test/serving_provider.h $(SERVI
 formal-admission-data-check: $(FORMAL_DIR)/admission
 	$(PYTHON) tools/formal/admission.py --driver $(FORMAL_DIR)/admission
 	$(FORMAL_DIR)/admission
-	$(PYTHON) test/formal_admission.py --cc "$(CC)" --yyjson $(SERVING_DIR)/yyjson.o
+	$(PYTHON) test/formal_admission.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --yyjson $(SERVING_DIR)/yyjson.o
 
 formal-admission-check: formal-admission-data-check
 	$(PYTHON) tools/formal/admission.py --driver $(FORMAL_DIR)/admission --proofs
@@ -75,7 +75,7 @@ $(FORMAL_DIR)/notify: test/formal_notify.c test/serving_provider.h $(SERVING) \
 formal-notification-data-check: $(FORMAL_DIR)/notify
 	$(PYTHON) tools/formal/notification.py --driver $(FORMAL_DIR)/notify
 	$(FORMAL_DIR)/notify
-	$(PYTHON) test/formal_notification.py --cc "$(CC)" --yyjson $(SERVING_DIR)/yyjson.o
+	$(PYTHON) test/formal_notification.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --yyjson $(SERVING_DIR)/yyjson.o
 
 formal-notification-check: formal-notification-data-check
 	$(PYTHON) tools/formal/notification.py --driver $(FORMAL_DIR)/notify --proofs
@@ -126,7 +126,7 @@ $(FORMAL_DIR)/shutdown: test/formal_shutdown.c test/formal_http_fixture.h \
 formal-shutdown-data-check: $(FORMAL_DIR)/shutdown
 	$(PYTHON) tools/formal/shutdown.py --driver $(FORMAL_DIR)/shutdown
 	$(FORMAL_DIR)/shutdown
-	$(PYTHON) test/formal_shutdown.py --cc "$(CC)" --yyjson $(SERVING_DIR)/yyjson.o \
+	$(PYTHON) test/formal_shutdown.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --yyjson $(SERVING_DIR)/yyjson.o \
 	  --openjev $(SERVING_DIR)/openjev.o
 
 formal-shutdown-check: formal-shutdown-data-check
@@ -147,7 +147,7 @@ $(FORMAL_DIR)/startup: test/formal_startup.c test/formal_http_fixture.h \
 
 formal-startup-data-check: $(FORMAL_DIR)/startup
 	$(PYTHON) tools/formal/startup.py --driver $(FORMAL_DIR)/startup
-	$(PYTHON) test/formal_startup.py --cc "$(CC)" --serving $(SERVING_DIR) --build $(FORMAL_DIR)
+	$(PYTHON) test/formal_startup.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --serving $(SERVING_DIR) --build $(FORMAL_DIR)
 
 formal-startup-check: formal-startup-data-check
 	$(PYTHON) tools/formal/startup.py --driver $(FORMAL_DIR)/startup --proofs
@@ -162,7 +162,7 @@ $(FORMAL_DIR)/deadlines: test/formal_deadlines.c test/serving_provider.h $(SERVI
 
 formal-deadlines-data-check: $(FORMAL_DIR)/deadlines
 	$(PYTHON) tools/formal/deadlines.py --driver $(FORMAL_DIR)/deadlines
-	$(PYTHON) test/formal_deadlines.py --cc "$(CC)" --yyjson $(SERVING_DIR)/yyjson.o
+	$(PYTHON) test/formal_deadlines.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --yyjson $(SERVING_DIR)/yyjson.o
 
 formal-deadlines-check: formal-deadlines-data-check
 	$(PYTHON) tools/formal/deadlines.py --driver $(FORMAL_DIR)/deadlines --proofs
@@ -199,7 +199,7 @@ $(FORMAL_DIR)/cancellation: test/formal_cancel.c test/formal_provider.h src/infe
 formal-cancellation-data-check: $(FORMAL_DIR)/cancellation
 	$(PYTHON) tools/formal/cancellation.py --driver $(FORMAL_DIR)/cancellation
 	$(FORMAL_DIR)/cancellation
-	$(PYTHON) test/formal_cancellation.py --cc "$(CC)"
+	$(PYTHON) test/formal_cancellation.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)"
 
 formal-cancellation-check: formal-cancellation-data-check
 	$(PYTHON) tools/formal/cancellation.py --driver $(FORMAL_DIR)/cancellation --proofs
@@ -213,10 +213,42 @@ $(FORMAL_DIR)/handles: test/formal_handles.c test/formal_provider.h src/infer/pr
 formal-handles-data-check: $(FORMAL_DIR)/handles
 	$(PYTHON) tools/formal/handles.py --driver $(FORMAL_DIR)/handles
 	$(FORMAL_DIR)/handles
-	$(PYTHON) test/formal_handles.py --cc "$(CC)"
+	$(PYTHON) test/formal_handles.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)"
 
 formal-handles-check: formal-handles-data-check
 	$(PYTHON) tools/formal/handles.py --driver $(FORMAL_DIR)/handles --proofs
+
+ifneq ($(filter Linux Darwin FreeBSD OpenBSD NetBSD,$(TARGET_OS)),)
+
+# Worker-step outcome classification (Jev Bush scope): rejection, provider
+# faults and the one-result check, exported from the real core.
+$(FORMAL_DIR)/classification: test/formal_classification.c test/serving_provider.h $(SERVING) \
+	$(SERVING_HEADERS) $(SERVING_DIR)/yyjson.o
+	@mkdir -p $(dir $@)
+	$(FORMAL_DRIVER)
+
+formal-classification-data-check: $(FORMAL_DIR)/classification
+	$(PYTHON) tools/formal/classification.py --driver $(FORMAL_DIR)/classification
+	$(PYTHON) test/formal_classification.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --yyjson $(SERVING_DIR)/yyjson.o
+
+formal-classification-check: formal-classification-data-check
+	$(PYTHON) tools/formal/classification.py --driver $(FORMAL_DIR)/classification --proofs
+
+# Principal-scoped prefix clearing (Jev Bush scope) at bind and before a
+# principal change, exported from the real core.
+$(FORMAL_DIR)/prefix-scope: test/formal_prefix_scope.c test/serving_provider.h $(SERVING) \
+	$(SERVING_HEADERS) $(SERVING_DIR)/yyjson.o
+	@mkdir -p $(dir $@)
+	$(FORMAL_DRIVER)
+
+formal-prefix-scope-data-check: $(FORMAL_DIR)/prefix-scope
+	$(PYTHON) tools/formal/prefix_scope.py --driver $(FORMAL_DIR)/prefix-scope
+	$(PYTHON) test/formal_prefix_scope.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" --yyjson $(SERVING_DIR)/yyjson.o
+
+formal-prefix-scope-check: formal-prefix-scope-data-check
+	$(PYTHON) tools/formal/prefix_scope.py --driver $(FORMAL_DIR)/prefix-scope --proofs
+
+endif
 
 formal-data-check: $(patsubst %,formal-%-data-check,$(FORMAL_SCOPES))
 formal-check: $(patsubst %,formal-%-check,$(FORMAL_SCOPES))

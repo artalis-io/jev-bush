@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('retirement_proof', ROOT / 'tools/formal/retirement.py')
 proof = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proof)
-CC, YYJSON = ['cc'], ROOT / '.build/serving/yyjson.o'
+CC, FLAGS, YYJSON = ['cc'], [], ROOT / '.build/serving/yyjson.o'
 
 
 def decisions(data):
@@ -81,7 +81,7 @@ class Retirement(unittest.TestCase):
                 test = folder / ('driver-' + name + '.c')
                 test.write_text(driver.replace('../src/serving/core.c', core.as_posix()), encoding='utf-8')
                 binary = folder / name
-                result = proof.run(CC + ['-std=c11', '-O1', '-Wall', '-Wextra', '-Werror', '-pthread',
+                result = proof.run(CC + FLAGS + ['-std=c11', '-O1', '-Wall', '-Wextra', '-Werror', '-pthread',
                                         '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'vendor/yyjson'),
                                         '-I' + str(ROOT / 'test'), test, YYJSON, '-lm', '-o', binary])
                 proof.require(result)  # compilation failure is never accepted as mutation detection
@@ -98,7 +98,8 @@ class Retirement(unittest.TestCase):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--cc', default='cc')
+    parser.add_argument('--flags', default='')
     parser.add_argument('--yyjson', type=Path, default=YYJSON)
     args, rest = parser.parse_known_args()
-    CC, YYJSON = shlex.split(args.cc), args.yyjson.resolve()
+    CC, FLAGS, YYJSON = shlex.split(args.cc), shlex.split(args.flags), args.yyjson.resolve()
     unittest.main(argv=[__file__] + rest)

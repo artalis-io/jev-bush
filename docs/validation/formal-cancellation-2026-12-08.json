@@ -1,0 +1,176 @@
+{
+  "scope": "cancellation",
+  "date": "2026-12-08",
+  "base_commit": "d0c25e6d670eaa6fdf3eb9030f2259e50caacd09",
+  "working_tree": "phase 6 branch with the fixes in this PR",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "driver_sha256": "6aa698d9aecf645bdbc56c29c8e5d2c3897248ee2ac5c6cf476bf6e4022c4861",
+    "runner_sha256": "1c474cd561494f4231a84e3afacd0cdc24f153aca60bb43d1fea521cc7e61857",
+    "source_mapping": {
+      "scope": "One live request on one session: request_cancel's state load and cancel-flag exchange against request_run's state CAS, session claim, flag pre-check, per-layer flag checks, terminal store and session release. Request/session close, serving and CUDA excluded; callers coordinate pointer lifetime.",
+      "files": {
+        "src/infer/provider.c": "fd2b5a41bad0767bb33f50ecd0a3deb836dc869cd8c6a9dbd7173bcdae8f6417",
+        "src/infer/api.h": "1d6327f78b511e2409b2af13648373f05892383cc8d60429044c76fc32929081",
+        "src/infer/api.c": "49e6663f7063a29b7bb04cbb99f365e181ebf7a0e6a18ad70728664792782597",
+        "include/jb_infer.h": "098f0f4cbcae02b50d5dc3fc3e63cc91b6002de82951d004f6f1ebfc22111be3",
+        "docs/inference-abi.md": "ba94da96cbf1b6d863272f7e5eb943bb06828e128ec9aba8dd530d7bd33325e7",
+        "docs/design/provider-abi.md": "97078786cad9f174baa5204d5a0a490bae1014e1117c8c426aee33f461d328d0"
+      },
+      "review": "Adapted from inkleberry 1354ea0 formal/cancellation. Inkleberry's provider seals its control word when the native call returns, so an accepted cancel never completes normally. Jev Bush's provider has no seal: request_cancel loads the state (TOO_LATE once COMPLETED/CANCELLED/FAILED) and otherwise exchanges the flag; request_run CASes PREPARED to RUNNING (else INVALID_STATE), CASes the session's running flag (else stores PREPARED back), skips the library call when the flag is set, and the engine reads the flag before every transformer layer (src/engine/engine.c, outside this mapping). So the model proves what Jev Bush guarantees: TOO_LATE only after a terminal state; at most one ACCEPTED; a cancel accepted before the pre-check means no decision; CANCELLED implies the flag; the session's running flag released on every claimed path; a cancelled run never poisons the session (only inference faults do, per src/infer/api.c); one run per request and per session. The witnesses show an ACCEPTED cancel can still end COMPLETED or FAILED, as docs/inference-abi.md states. All provider atomics are seq_cst; the engine's relaxed flag read only decides which layer stops. The C driver includes the real provider.c over a scripted library double (test/formal_provider.h) that follows api.c's cancel and poisoning rules; it is not the engine. 2026-12-08 re-review after the provider fix: request_run now fills the error record, releases the session's running flag and publishes the terminal state last, so TerminalLast holds (once a terminal state is visible the run is done with request and session; MC_Buggy_Order and the C 'order' mutation are the old order). docs/inference-abi.md now documents this. The no-seal outcome is unchanged: a cancel whose state load precedes the terminal store may still exchange the flag afterwards, so ACCEPTED may end COMPLETED or FAILED and request_result's cancel_requested can still turn 1 after a terminal state was read (late_accept export, MC_Witness_AcceptedCompleted)."
+    },
+    "inputs": {
+      "three-layers.cfg": "d35898de7b5c4593309cec40b3bc0b4965f7addfc6d023121ac648a798eea8c7",
+      "MC_Buggy_Release.cfg": "7c1629abc9b0098c7200dfa1787461577de23244924dbd9ffb8aee4bc14eea1a",
+      "MC_Buggy_Classify.cfg": "e2965527f5fdeb69704c55f4e5f79093db134d1517cc43a20a33ea9d655f54f4",
+      "MC_Witness_AcceptedFailed.cfg": "d007eb7f44a6bc9cc5108d08539cc02df5c65949a172c9f8f9085c0e7ab5cc16",
+      "MC_Buggy_Late.cfg": "907870f35d44b2f8cc840c216a77c53cd0fa44247718f4572cc3f2a533752209",
+      "CancelData.tla": "7485ef49bc57e033c07d7f99a8ed24df9ef164f75290d2d0657b237342da699c",
+      "Cancellation.tla": "11323eab5cfea5c12c638f21b6d95a9bee30a94d46d992140a4763b0cdf2c4cf",
+      "MC_Buggy_Order.cfg": "21b1fab8437695e5f4b1b3a5a524f31ec5b61082efa710d1d53cfce59e5b05c4",
+      "two.cfg": "9d92767bc9ef0ab49883f2cb6e168144d6e93d3a4aa068d59feabfe2305c2aa9",
+      "MC_Witness_TooLate.cfg": "32f8f532be4dbf891585c4204f0c4a4aec3942f9ad882a5a78c53f362c02da9f",
+      "MC_Witness_AcceptedCompleted.cfg": "c6fa0cb939a96d33ba7c1b01c79eb5f2397d93621c164e4b4834d7c69203a9c2",
+      "MC_Witness_Already.cfg": "b0f8355e0ae1a6ecf9ab7c7dcab76e1209e71862567321bf18f24f327b7cb020",
+      "MC_Buggy_Exchange.cfg": "651dc4e30a0cb5aabc2a5fc962039949b269a276d3668e6b4f0479214da1e44d",
+      "checks.json": "2deb346f2e1abe155f843be3c56352242c358f26dd855840603828966b1d292b",
+      "MC_Buggy_Exclusive.cfg": "a23ff6833b664f457e279b5c22018dac6b340902f7b2a2a5e445452f3ddc8f9e",
+      "MC_Witness_AcceptedCancelled.cfg": "43889090baee7b06dcfd43210731f7aa3ecfa6a51eb46c5896a0c36aa7b0a520",
+      "one.cfg": "20b87ca75b8b9521556e72219224c2149fa298f288a865d0e7aeb56c150c9d4f",
+      "MC_Witness_Early.cfg": "3838c4975b37721239d0d04dd543bb6b443d3038eda20d0002a7702cbdb6e4fb",
+      "MC_Buggy_RunOnce.cfg": "34726ed1757ca078ac00a9e8eea8c3f1d645435f701287a6a40855c74ee92616",
+      "MC_Buggy_PreCheck.cfg": "89b288e904dc94dece9153b2409b5fa348c741cd6cf5d8762edf61fb1bdb4ad3",
+      "CancelData.lean": "37bcee79e800585a88b2eeae7d204132641df973b8631ffaf08d405ab60f8658",
+      "source-map.json": "5465c7485693f031bc9044679316be0b778f2f213e0101fe276201292fd3f46e",
+      "MC_Witness_BusyRestore.cfg": "304a85f70f6e8c54e8cf84c5354c78d012bf57be2a6d6e1a35798992c409d710",
+      "Cancellation.lean": "c5efd13269da406ee33a803138a14db04454cd33fb36ed81a51e468820dbbe43"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 14,
+        "axioms": []
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "one",
+        "expected": "ok",
+        "seconds": 0.7917209174484015,
+        "distinct_states": 203
+      },
+      {
+        "name": "two",
+        "expected": "ok",
+        "seconds": 1.1855810843408108,
+        "distinct_states": 4057
+      },
+      {
+        "name": "three-layers",
+        "expected": "ok",
+        "seconds": 1.1276983749121428,
+        "distinct_states": 3611
+      },
+      {
+        "name": "MC_Buggy_Late",
+        "expected": "TooLateOnlyAfterTerminal",
+        "seconds": 0.7249723756685853,
+        "distinct_states": 17
+      },
+      {
+        "name": "MC_Buggy_Exchange",
+        "expected": "AtMostOneAccepted",
+        "seconds": 0.7697857078164816,
+        "distinct_states": 255
+      },
+      {
+        "name": "MC_Buggy_PreCheck",
+        "expected": "EarlyCancelNoDecision",
+        "seconds": 0.7383151659741998,
+        "distinct_states": 87
+      },
+      {
+        "name": "MC_Buggy_Classify",
+        "expected": "CancelledImpliesFlag",
+        "seconds": 0.755861958488822,
+        "distinct_states": 147
+      },
+      {
+        "name": "MC_Buggy_Release",
+        "expected": "RunningReleased",
+        "seconds": 0.7473779572173953,
+        "distinct_states": 147
+      },
+      {
+        "name": "MC_Buggy_RunOnce",
+        "expected": "RunOnce",
+        "seconds": 0.7767715835943818,
+        "distinct_states": 713
+      },
+      {
+        "name": "MC_Buggy_Exclusive",
+        "expected": "OneRunPerSession",
+        "seconds": 0.7275637499988079,
+        "distinct_states": 6
+      },
+      {
+        "name": "MC_Buggy_Order",
+        "expected": "TerminalLast",
+        "seconds": 0.7313085412606597,
+        "distinct_states": 77
+      },
+      {
+        "name": "MC_Witness_AcceptedCompleted",
+        "expected": "NoAcceptedCompleted",
+        "seconds": 0.8057649992406368,
+        "distinct_states": 1822
+      },
+      {
+        "name": "MC_Witness_AcceptedCancelled",
+        "expected": "NoAcceptedCancelled",
+        "seconds": 0.8515732921659946,
+        "distinct_states": 1446
+      },
+      {
+        "name": "MC_Witness_AcceptedFailed",
+        "expected": "NoAcceptedFailed",
+        "seconds": 0.8367695836350322,
+        "distinct_states": 1436
+      },
+      {
+        "name": "MC_Witness_Early",
+        "expected": "NoEarlyCancel",
+        "seconds": 0.8079700833186507,
+        "distinct_states": 1104
+      },
+      {
+        "name": "MC_Witness_TooLate",
+        "expected": "NoTooLate",
+        "seconds": 0.84095458406955,
+        "distinct_states": 1104
+      },
+      {
+        "name": "MC_Witness_Already",
+        "expected": "NoAlreadyRequested",
+        "seconds": 0.7828493751585484,
+        "distinct_states": 1106
+      },
+      {
+        "name": "MC_Witness_BusyRestore",
+        "expected": "NoBusyRestore",
+        "seconds": 0.8349857497960329,
+        "distinct_states": 3998
+      }
+    ]
+  }
+}

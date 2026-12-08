@@ -121,7 +121,26 @@ Behaviour changes, beyond renaming and deleting Inkleberry-only paths:
 | `serve.c` | Transport cutoff 2 s behind the serving deadline | A running decision is cancelled at its deadline and still answered with 504; with equal deadlines the transport closes first |
 | `serve_options.c` | Per-shard weight digests; no GPU UUID requirement | CPU-first, multi-shard checkpoint |
 
-Fixes to raise upstream: none so far.
+Fixes to raise upstream (found by the copied formal models in Jev Bush; the same
+structure exists in Inkleberry):
+
+- `server.c`: `jb_http_fail` had no once-only guard, so a failed response whose
+  close was deferred was aborted and re-cancelled on every stall tick, and its
+  logged cause was rewritten. Jev Bush adds a `failed` flag (formal/http-flow
+  `FailOnce`). Inkleberry's `ifn_http_fail` has the same shape.
+- `apps/serve/serve.c`: the error exits after the HTTP server exists returned
+  without `serve_log_stop`, so queued observations could be lost. Same in
+  Inkleberry's `serve.c`.
+
+## Formal models
+
+`formal/` holds thirteen scopes (see [verification](verification.md)). Eleven
+are copied: ring, retirement, admission, notification, cancellation, handles,
+startup, shutdown and http-flow from `1354ea0`; logger and deadlines from
+`23eecb5`. They are registered in `config/shared-components.json`
+(`formal_scopes`, plus each copied driver, runner and test). Classification and
+prefix-scope are Jev Bush's own (`native_formal_scopes`). Each copied model
+names its adaptations in its `source-map.json` review note.
 
 ## Future extraction notes
 
