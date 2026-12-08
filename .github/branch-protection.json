@@ -1,0 +1,22 @@
+{
+  "_comment": "Desired protection for main. Apply with: gh api -X PUT repos/artalis-io/jev-bush/branches/main/protection --input .github/branch-protection.json (after removing this key). Contexts are CI job names.",
+  "required_status_checks": {
+    "strict": true,
+    "checks": [
+      {"context": "Selftest (ubuntu-latest)"},
+      {"context": "Selftest (ubuntu-24.04-arm)"},
+      {"context": "Selftest (macos-latest)"},
+      {"context": "Selftest (windows-latest)"},
+      {"context": "Source lint and invariants"},
+      {"context": "MinGW gcc -O2 (Windows)"},
+      {"context": "ASan + UBSan (strict)"},
+      {"context": "ASan + UBSan (fast)"},
+      {"context": "ThreadSanitizer"},
+      {"context": "Install, packages and hardening"},
+      {"context": "Fuzz input readers"}
+    ]
+  },
+  "enforce_admins": true,
+  "required_pull_request_reviews": null,
+  "restrictions": null
+}

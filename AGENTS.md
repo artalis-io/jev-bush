@@ -101,12 +101,19 @@ compile-time options use `JB_` (`JB_MICROBATCH`, `JB_CUDA`, `JB_SCALAR`,
 For host, API or build changes run:
 
 ```sh
-make check
-make lint          # clang-format; sources are stable under 18.1.3 (CI), 18.1.8 and 22
-make sanitize
-make thread-sanitize
-make debug
+make check                      # self-tests, modular build, ABI fixture, namespace, C++ consumer
+make lint                       # clang-format; stable under 18.1.3 (CI), 18.1.8 and 22
+make install-check install-contract-check
+make sanitize thread-sanitize debug
+make release-check              # package allowlist; build and run every extracted archive
+make harden-check               # Linux ELF hardening
+make fuzz-smoke                 # FUZZ_CC=clang with libFuzzer
 ```
+
+Adding, renaming or removing a tracked file means updating
+`config/package.json` (`source_files` or `excluded`) in the same change;
+`test/package_policy.py` fails otherwise. An ABI change needs a new
+`JB_API_VERSION` and `test/fixtures/abi-N.json`, never an edited fixture.
 
 Changes to kernels, engine, decision semantics or CUDA also need the model-backed
 golden (`tools/release_model_check.sh`, `tools/check_model_golden.py`) and
@@ -117,6 +124,12 @@ device and thread placement used.
 
 Don't disturb unrelated GPU workloads or services. Use explicit
 `OMP_NUM_THREADS` and placement for any timing you report.
+
+## Audits
+
+Use `.claude/skills/c-audit/SKILL.md` for `/c-audit`; reports go in
+`docs/audits/`. Keep runtime findings separate from tooling changes and do not
+auto-fix numerical policy or goldens.
 
 ## Style and distribution
 

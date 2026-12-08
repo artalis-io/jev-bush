@@ -28,8 +28,8 @@ serving machinery. Adopted 8 December 2026.
 | # | Phase | Status |
 | --- | --- | --- |
 | 1 | Governance, license and docs skeleton | **Done** (PR #32) |
-| 2 | Layout move to the Inkleberry structure | **Done**, pending review |
-| 3 | Build, install and packaging parity | Not started |
+| 2 | Layout move to the Inkleberry structure | **Done** (PR #33) |
+| 3 | Build, install and packaging parity | **Done**, pending review |
 | 4 | Provider v-table, cancellation and artifact verification | Not started |
 | 5 | Serving: copied core, Keel transport, OpenJev HTTP API, `apps/serve`, `deploy/` | Not started |
 | 6 | Formal models, HTTP/service qualification, validation receipts | Not started |
@@ -65,14 +65,26 @@ serving machinery. Adopted 8 December 2026.
 
 ### 3. Build, install and packaging parity
 
-- Make targets: `install-check`, `install-contract-check`, `generated-check`,
-  `release-check`, `reference-free-check`, `fuzz-smoke`,
-  `amalgamation-fuzz-smoke`, `harden-check`.
-- C++ consumer compile, ABI layout fixture, export/namespace check.
-- `config/package.json` allowlist; checksummed source, embedding and runtime
-  packages; `tools/release.py`, `tools/version.py`.
-- ThreadSanitizer job in CI. `.github/branch-protection.json`.
-- Repository-local `.claude/skills/c-audit/`.
+- Make targets: `generated-check`, `abi-contract-check`, `namespace-check`,
+  `cxx-check` (all in `check`), `install-check`, `install-contract-check`,
+  `harden-check`, `fuzz-smoke`, `source-package`, `embedding-package`,
+  `runtime-package`, `packages`, `release-check`.
+- `config/package.json` allowlist with an every-file-decided policy test;
+  deterministic archives with `MANIFEST.json` digests and `.sha256` files
+  (`tools/release.py`); `test/release.py` builds and runs each extracted archive.
+- ABI fixture `test/fixtures/abi-3.json`; export and header namespace check;
+  C++11 consumer.
+- `make install` installs the CLI; pkg-config metadata is relocatable for the
+  default layout and names custom `LIBDIR`/`INCLUDEDIR` correctly.
+- CI: ThreadSanitizer job; one install/packages/hardening job driving the Make
+  targets; fuzzing through `make fuzz-smoke`; `.github/branch-protection.json`.
+- `.claude/skills/c-audit/` and `docs/audits/`; `docs/releases.md`,
+  `docs/embedding.md`, `docs/runtime-package.md`.
+- Decided: `jb --selftest` stays in the CLI. It qualifies a deployed binary on
+  its own hardware and every CI platform runs it, so it is not moved to `test/`.
+- Replaced: `reference-free-check`, because `release-check` already builds and
+  checks the source archive with nothing outside the allowlist.
+- Still deferred: `src/platform/` extraction (phase 4).
 
 ### 4. Provider seam
 

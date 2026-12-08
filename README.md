@@ -226,11 +226,16 @@ needed. Functions return `jb_status`; inspect `jb_session_last_error` for a
 session operation or thread-local `jb_last_error` otherwise. See [`include/jb.h`](include/jb.h)
 for the complete ownership, error, and callback contracts.
 
-Install the library, header, and `pkg-config` metadata with:
+Install the CLI, libraries, header, and `pkg-config` metadata with:
 
 ```sh
 make install PREFIX=/usr/local
 ```
+
+`BINDIR`, `LIBDIR`, `INCLUDEDIR`, `PKGCONFIGDIR` and `DESTDIR` are honored;
+`make uninstall` with the same variables removes exactly those files. Prebuilt
+source, embedding and runtime archives are described in
+[packages and releases](docs/releases.md).
 
 ## Decision semantics
 
@@ -300,8 +305,12 @@ make lint
 ```
 
 `make check` verifies the amalgamation, error and parallel-region boundaries,
-scalar/SIMD primitives, API behavior, allocation-failure cleanup, and request
-validation. The repository also contains ThreadSanitizer and model-backed
+scalar/SIMD primitives (amalgamated and modular builds), API behavior,
+allocation-failure cleanup, request validation, the recorded public ABI layout,
+exported symbols and a C++ consumer. `make install-check`,
+`make install-contract-check`, `make release-check`, `make harden-check` and
+`make fuzz-smoke` cover installation, packages, ELF hardening and fuzzing; see
+[packages and releases](docs/releases.md). The repository also contains ThreadSanitizer and model-backed
 golden/invariance tools. The pinned golden fixture and hashes are in
 [`benchmarks/golden-fixture.json`](benchmarks/golden-fixture.json).
 
