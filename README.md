@@ -220,6 +220,12 @@ threads. A session owns its K/V cache, prefix state, and reusable workspace and
 permits one active call at a time. Results own their data and are released with
 `jb_result_free` or `jb_results_free`.
 
+Serving layers use the versioned provider table in
+[`include/jb_infer.h`](include/jb_infer.h) instead: owned model, session and
+request handles, a result event per decision, cancellation from another
+thread within one transformer layer, and opt-in SHA-256 verification of the
+loaded checkpoint. See the [provider ABI](docs/inference-abi.md).
+
 `jb_model_load_ex` accepts custom allocator and logger callbacks. Public
 structures carry `struct_size` and API-version fields where ABI negotiation is
 needed. Functions return `jb_status`; inspect `jb_session_last_error` for a

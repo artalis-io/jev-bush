@@ -34,6 +34,7 @@ jobs:
             -DJB_CANVAS_SEQUENTIAL dist/jb.c -lm -o jb-sequential
           cc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -Iinclude \
             test/library_model_faults.c libjb.a -fopenmp -lm -o library-model-faults
+          make test-provider OMPFLAGS=-fopenmp
 
       - name: Verify authenticated golden and strict invariants
         env:
@@ -44,6 +45,14 @@ jobs:
           OMP_NUM_THREADS=32 ./library-model-faults "$JB_MODEL" examples/request.json
           OMP_NUM_THREADS=1 python3 tools/check_library_concurrency.py \
             ./libjb.so "$JB_MODEL" examples/request.json --workers 4 --iterations 2
+
+      - name: Provider verification, cancellation and session reuse
+        env:
+          JB_MODEL: ${{ inputs.model || vars.JB_MODEL }}
+        run: |
+          # Digests of the pinned NVFP4 checkpoint from the golden fixture.
+          set -- $(python3 -c 'import json; f=json.load(open("benchmarks/golden-fixture.json"))["model"]["files"]; print(f["tokenizer.json"], *[f[k] for k in sorted(f) if k.endswith(".safetensors")])')
+          OMP_NUM_THREADS=32 ./test-provider "$JB_MODEL" examples/request.json "$@"
 
       - name: Capture release manifest
         if: always()

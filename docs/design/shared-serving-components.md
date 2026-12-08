@@ -50,6 +50,7 @@ exact source commit and file SHA-256 next to each copied file when it lands
 | Tokenizer count route helper | `apps/serve/serve_tokenizer.*` | Not copied | Inkling chat template | Not needed |
 | Model tool adapter | `src/serving/tools/`, `ifn_tools*.h` | Not copied | Inkling tool framing | Not needed |
 | Provider batch/refill extensions | `include/ifn_infer_batch.h` | Not copied | GPU cohort execution | Not needed |
+| Provider ABI shape | `include/ifn_infer.h` (`ifn_infer_api_v1`) | Pattern | The lifecycle core consumes this table; a shared library would need one neutral provider contract | Re-implemented as `jb_infer_api_v1` (phase 4) with the same entry points, record headers and error records; decision results are one event instead of a token stream. See `docs/inference-abi.md` |
 
 ## Deployment components
 

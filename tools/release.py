@@ -104,6 +104,7 @@ def package(kind: str, output: Path, build_root: Path = ROOT, version: str = Non
         for alias in aliases:
             links["lib/" + alias] = real
         add("include/jb.h", ROOT / "include/jb.h")
+        add("include/jb_infer.h", ROOT / "include/jb_infer.h")
         template = read_file(ROOT / "jev-bush.pc.in").decode()
         # Static linking needs what the build linked privately, e.g. -fopenmp.
         built = build_root / ".build/jev-bush.pc"

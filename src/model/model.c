@@ -217,6 +217,31 @@ static float dg_positive_f32_scalar(const DGTensor *tensor, const char *what) {
     return value;
 }
 
+/* Checks each mapped shard against the manifest: the mapping is what the
+ * engine reads, and mapped files must stay immutable while loaded. */
+JB_INTERNAL void dg_verify_shards(const DGModel *m, const DGArtifactManifest *manifest) {
+    if (manifest->shard_count != (size_t)m->nshard)
+        die_status(JB_ERROR_MODEL, "artifact manifest and checkpoint shard counts differ");
+    for (int i = 0; i < m->nshard; i++) {
+        const char *expected = manifest->shard_sha256[i];
+        if (!expected)
+            continue;
+        uint8_t digest[32];
+        dg_sha256(m->shard[i].file.map, (size_t)m->shard[i].file.size, digest);
+        if (!dg_sha256_matches(digest, expected))
+            die2_status(JB_ERROR_MODEL, "checkpoint shard does not match its expected SHA-256",
+                        m->shard[i].path);
+    }
+}
+
+/* Checkpoint bytes mapped, and host bytes owned beyond the mapping. */
+JB_INTERNAL void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned) {
+    *mapped = 0;
+    for (int i = 0; i < m->nshard; i++)
+        *mapped += m->shard[i].file.size;
+    *owned = m->exact_bytes;
+}
+
 JB_INTERNAL void dg_load(DGModel *m, const char *dir) {
     memset(m, 0, sizeof *m);
     char probe[768];
@@ -508,12 +533,19 @@ static void dgt_validate_configuration(const char *j, JTok *t, int nt) {
         die("unsupported DiffusionGemma tokenizer configuration");
 }
 
-JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir) {
+JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
     memset(d, 0, sizeof *d);
     char path[768];
     jb_path(path, sizeof path, "%s/tokenizer.json", dir);
     size_t nj;
     char *j = read_whole(path, &nj);
+    if (expected_sha256) {
+        /* The bytes parsed below are the bytes verified. */
+        uint8_t digest[32];
+        dg_sha256((const uint8_t *)j, nj, digest);
+        if (!dg_sha256_matches(digest, expected_sha256))
+            die2_status(JB_ERROR_MODEL, "tokenizer does not match its expected SHA-256", path);
+    }
     int nt;
     JTok *t = json_tokens(j, nj, &nt);
     int model = jt_obj_get(j, t, nt, 0, "model");

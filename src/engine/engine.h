@@ -6,6 +6,12 @@
  * module headers. JB_INTERNAL marks declarations shared between translation
  * units; the amalgamation turns it back into static. */
 
+/* What the last completed decision on a workspace measured. */
+typedef struct {
+    uint64_t input_tokens, prefill_tokens;
+    uint64_t total_ns, prefill_ns, candidate_ns;
+} DGCallStats;
+
 typedef struct {
     JBArena arena;
     JBArena kv_arena;
@@ -25,6 +31,9 @@ typedef struct {
 #ifdef JB_PROFILE
     JBProfile profile;
 #endif
+    /* The running call's cancellation flag, or NULL; set per call. */
+    const atomic_uint *cancel;
+    DGCallStats last;
 } DGWorkspace;
 
 JB_INTERNAL DGTensor *dg_layer_tensor(DGModel *m, int l, const char *tail);
@@ -32,6 +41,7 @@ JB_INTERNAL void dg_rope(float *x, int heads, int hd, const float *cv, const flo
 JB_INTERNAL void jb_workspace_plan(size_t *used, size_t count, size_t element_size);
 JB_INTERNAL JBArena *dg_workspace_begin(DGWorkspace *workspace, size_t required);
 JB_INTERNAL void dg_workspace_end(DGWorkspace *workspace);
+JB_INTERNAL void dg_check_cancel(const DGWorkspace *workspace);
 JB_INTERNAL void dg_workspace_destroy(DGWorkspace *workspace);
 JB_INTERNAL DGDevice dg_device_scratch(DGWorkspace *owner, size_t bytes);
 JB_INTERNAL JBArena *dg_control_begin(DGWorkspace *workspace, size_t required);

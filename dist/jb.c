@@ -293,6 +293,7 @@ static void jb_cleanup_push(JBErrorFrame *frame, JBCleanupFn function, void *con
 static void jb_cleanup_disarm(JBErrorFrame *frame, JBCleanupFn function, void *context);
 static void jb_frame_leave(JBErrorFrame *f);
 static void jb_frame_abandon(JBErrorFrame *f);
+static jb_status jb_failure_status(void);
 static jb_status jb_frame_fail(JBErrorFrame *f);
 static size_t jb_size_add(size_t a, size_t b);
 static size_t jb_size_mul(size_t a, size_t b);
@@ -307,15 +308,29 @@ static int jb_finitef(float x);
 static int jb_finite(double x);
 static int jb_threads(void);
 JB_PRINTF(3, 4) static void jb_path(char *out, size_t cap, const char *fmt, ...);
-static uint64_t now_ns(void);
-static void map_file(FileMap *m, const char *path);
-static void unmap_file(FileMap *m);
+static void map_file_read(FileMap *m, const char *path);
 static int cmp_vocab(const void *a, const void *b);
 static int cmp_vocab_key(const void *a, const void *b);
 static int cmp_merge(const void *a, const void *b);
 static void push(Tokens *t, int x);
 static int put_utf8(uint32_t c, char *z);
 static uint32_t next_cp(const unsigned char *s, size_t n, size_t *i);
+
+#endif
+#ifndef JB_PLATFORM_HOST_H
+#define JB_PLATFORM_HOST_H
+
+/* Private header: include only through core/internal.h, which orders the
+ * module headers. static marks declarations shared between translation
+ * units; the amalgamation turns it back into static. */
+
+/* Implemented in host_posix.c or host_win.c. The monotonic clock in
+ * nanoseconds; die()s if none is available. */
+static uint64_t now_ns(void);
+/* Maps a file read-only, or reads it into owned memory when mapping fails.
+ * The file must stay unchanged while mapped. */
+static void map_file(FileMap *m, const char *path);
+static void unmap_file(FileMap *m);
 
 #endif
 #ifndef JB_CORE_JSON_H
@@ -510,7 +525,16 @@ typedef struct DGModel {
     DGDevice expert_table[DG_L][3];
     /* One allocation containing all strict AVX-512 matrix images. */
     uint8_t *exact_weights;
+    size_t exact_bytes;
 } DGModel;
+
+/* Expected SHA-256 digests (64 lowercase hex digits) of the checkpoint files,
+ * from a trusted manifest. A NULL entry is not checked. */
+typedef struct {
+    const char *tokenizer_sha256;
+    const char *const *shard_sha256;
+    size_t shard_count;
+} DGArtifactManifest;
 
 enum { DG_UNKNOWN = -1, DG_BF16, DG_U8, DG_F8E4M3, DG_F32 };
 
@@ -541,12 +565,14 @@ typedef struct {
 } DGMT;
 
 static DGTensor *dg_tensor(DGModel *m, const char *name);
+static void dg_verify_shards(const DGModel *m, const DGArtifactManifest *manifest);
+static void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned);
 static void dg_load(DGModel *m, const char *dir);
 static void dg_unmap_shards(DGModel *m);
 static void dg_release_accel(DGModel *m);
 static void dg_upload_model(DGModel *m);
 static void dg_free(DGModel *m);
-static void dgt_load(DGTokenizer *d, const char *dir);
+static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256);
 static void dgt_free(DGTokenizer *d);
 static Tokens dgt_tokenize(DGTokenizer *d, const char *s);
 static void dg_mt_seed(DGMT *r, uint32_t seed);
@@ -725,6 +751,12 @@ static const DGKernelOps *dg_kernels(void);
  * module headers. static marks declarations shared between translation
  * units; the amalgamation turns it back into static. */
 
+/* What the last completed decision on a workspace measured. */
+typedef struct {
+    uint64_t input_tokens, prefill_tokens;
+    uint64_t total_ns, prefill_ns, candidate_ns;
+} DGCallStats;
+
 typedef struct {
     JBArena arena;
     JBArena kv_arena;
@@ -744,6 +776,9 @@ typedef struct {
 #ifdef JB_PROFILE
     JBProfile profile;
 #endif
+    /* The running call's cancellation flag, or NULL; set per call. */
+    const atomic_uint *cancel;
+    DGCallStats last;
 } DGWorkspace;
 
 static DGTensor *dg_layer_tensor(DGModel *m, int l, const char *tail);
@@ -751,6 +786,7 @@ static void dg_rope(float *x, int heads, int hd, const float *cv, const float *s
 static void jb_workspace_plan(size_t *used, size_t count, size_t element_size);
 static JBArena *dg_workspace_begin(DGWorkspace *workspace, size_t required);
 static void dg_workspace_end(DGWorkspace *workspace);
+static void dg_check_cancel(const DGWorkspace *workspace);
 static void dg_workspace_destroy(DGWorkspace *workspace);
 static DGDevice dg_device_scratch(DGWorkspace *owner, size_t bytes);
 static JBArena *dg_control_begin(DGWorkspace *workspace, size_t required);
@@ -812,7 +848,6 @@ static void db_json_string(DGBuf *b, const char *s, int ascii);
 static void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at, int sort_keys,
                                int ascii);
 static char *dg_text_of(const char *j, JTok *t, int nt, int at);
-static void dg_sha256(const uint8_t *p, size_t n, uint8_t out[32]);
 #if (!defined(JB_NO_MAIN))
 static char *read_all(const char *path, size_t *nn);
 #endif
@@ -882,6 +917,15 @@ struct jb_session {
     /* The most recent call's error, readable from any thread. */
     char error[JB_ERROR_MESSAGE_BYTES];
 };
+
+static jb_status jb_model_load_manifest(const char *model_directory, jb_allocator allocator,
+                                             void *log_context, jb_log_fn log,
+                                             const DGArtifactManifest *manifest,
+                                             jb_model **out_model);
+static void jb_model_memory(const jb_model *model, uint64_t *mapped, uint64_t *owned);
+static jb_status jb_session_run_json(jb_session *session, const char *request_json,
+                                          size_t request_length, const atomic_uint *cancel,
+                                          char **out_json, size_t *out_length, DGCallStats *stats);
 
 #endif
 
@@ -1187,6 +1231,11 @@ static void jb_frame_abandon(JBErrorFrame *f) {
 }
 
 /* Called after die() longjmps to the frame. */
+/* The status of the failure being unwound, for cleanup callbacks. */
+static jb_status jb_failure_status(void) {
+    return jb_error_status;
+}
+
 static jb_status jb_frame_fail(JBErrorFrame *f) {
     jb_status status = jb_error_status;
     jb_frame_abandon(f);
@@ -1311,89 +1360,17 @@ JB_PRINTF(3, 4) static void jb_path(char *out, size_t cap, const char *fmt, ...)
         die("model path too long");
 }
 
-static uint64_t now_ns(void) {
-#if defined(_WIN32)
-    LARGE_INTEGER counter, frequency;
-    if (QueryPerformanceCounter(&counter) && QueryPerformanceFrequency(&frequency) &&
-        frequency.QuadPart > 0)
-        return (uint64_t)((long double)counter.QuadPart * 1000000000.0L /
-                          (long double)frequency.QuadPart);
-#else
-    struct timespec t;
-    if (!clock_gettime(CLOCK_MONOTONIC, &t))
-        return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
-#endif
-    die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
-    return 0;
-}
-
-static void map_file(FileMap *m, const char *path) {
-#if defined(_WIN32)
-    LARGE_INTEGER z;
-    m->hf = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (m->hf == INVALID_HANDLE_VALUE) {
-        m->hf = NULL;
+/* When mapping is unavailable the file is read into owned memory instead,
+ * and unmap_file releases it. */
+static void map_file_read(FileMap *m, const char *path) {
+    m->map = xmalloc((size_t)m->size);
+    FILE *f = fopen(path, "rb");
+    if (!f)
         die2_status(JB_ERROR_IO, "open", path);
-    }
-    if (!GetFileSizeEx(m->hf, &z) || z.QuadPart <= 0)
-        die_status(JB_ERROR_IO, "GetFileSizeEx failed");
-    m->size = (uint64_t)z.QuadPart;
-    if (m->size > SIZE_MAX)
-        die("model is too large for this address space");
-    m->hm = CreateFileMappingA(m->hf, NULL, PAGE_READONLY, 0, 0, NULL);
-    if (m->hm) {
-        m->map = MapViewOfFile(m->hm, FILE_MAP_READ, 0, 0, 0);
-        m->mapped = m->map != NULL;
-    }
-#else
-    int fd = open(path, O_RDONLY);
-    struct stat st;
-    if (fd < 0)
-        die2_status(JB_ERROR_IO, "open", path);
-    if (fstat(fd, &st)) {
-        close(fd);
-        die2_status(JB_ERROR_IO, "open", path);
-    }
-    if (st.st_size <= 0 || (uintmax_t)st.st_size > SIZE_MAX) {
-        close(fd);
-        die_status(JB_ERROR_IO, "invalid model size");
-    }
-    m->size = (uint64_t)st.st_size;
-    m->map = mmap(NULL, (size_t)m->size, PROT_READ, MAP_PRIVATE, fd, 0);
-    close(fd);
-    if (m->map != MAP_FAILED)
-        m->mapped = 1;
-    else
-        m->map = NULL;
-#endif
-    if (!m->map) {
-        m->map = xmalloc((size_t)m->size);
-        FILE *f = fopen(path, "rb");
-        if (!f)
-            die2_status(JB_ERROR_IO, "open", path);
-        size_t got = fread(m->map, 1, (size_t)m->size, f);
-        fclose(f);
-        if (got != (size_t)m->size)
-            die_status(JB_ERROR_IO, "short read");
-    }
-}
-
-static void unmap_file(FileMap *m) {
-#if defined(_WIN32)
-    if (m->mapped)
-        UnmapViewOfFile(m->map);
-    else
-        jb_release(m->map);
-    if (m->hm)
-        CloseHandle(m->hm);
-    if (m->hf)
-        CloseHandle(m->hf);
-#else
-    if (m->mapped)
-        munmap(m->map, (size_t)m->size);
-    else
-        jb_release(m->map);
-#endif
+    size_t got = fread(m->map, 1, (size_t)m->size, f);
+    fclose(f);
+    if (got != (size_t)m->size)
+        die_status(JB_ERROR_IO, "short read");
 }
 
 static int cmp_vocab(const void *a, const void *b) {
@@ -1472,6 +1449,97 @@ static uint32_t next_cp(const unsigned char *s, size_t n, size_t *i) {
         die("invalid UTF-8");
     return v;
 }
+
+/* POSIX clock and file mapping; empty on Windows. */
+#if !defined(_WIN32)
+
+static uint64_t now_ns(void) {
+    struct timespec t;
+    if (!clock_gettime(CLOCK_MONOTONIC, &t))
+        return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
+    return 0;
+}
+
+static void map_file(FileMap *m, const char *path) {
+    int fd = open(path, O_RDONLY);
+    struct stat st;
+    if (fd < 0)
+        die2_status(JB_ERROR_IO, "open", path);
+    if (fstat(fd, &st)) {
+        close(fd);
+        die2_status(JB_ERROR_IO, "open", path);
+    }
+    if (st.st_size <= 0 || (uintmax_t)st.st_size > SIZE_MAX) {
+        close(fd);
+        die_status(JB_ERROR_IO, "invalid model size");
+    }
+    m->size = (uint64_t)st.st_size;
+    m->map = mmap(NULL, (size_t)m->size, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (m->map != MAP_FAILED)
+        m->mapped = 1;
+    else
+        m->map = NULL;
+    if (!m->map)
+        map_file_read(m, path);
+}
+
+static void unmap_file(FileMap *m) {
+    if (m->mapped)
+        munmap(m->map, (size_t)m->size);
+    else
+        jb_release(m->map);
+}
+
+#endif
+
+/* Windows clock and file mapping; empty elsewhere. */
+#if defined(_WIN32)
+
+static uint64_t now_ns(void) {
+    LARGE_INTEGER counter, frequency;
+    if (QueryPerformanceCounter(&counter) && QueryPerformanceFrequency(&frequency) &&
+        frequency.QuadPart > 0)
+        return (uint64_t)((long double)counter.QuadPart * 1000000000.0L /
+                          (long double)frequency.QuadPart);
+    die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
+    return 0;
+}
+
+static void map_file(FileMap *m, const char *path) {
+    LARGE_INTEGER z;
+    m->hf = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (m->hf == INVALID_HANDLE_VALUE) {
+        m->hf = NULL;
+        die2_status(JB_ERROR_IO, "open", path);
+    }
+    if (!GetFileSizeEx(m->hf, &z) || z.QuadPart <= 0)
+        die_status(JB_ERROR_IO, "GetFileSizeEx failed");
+    m->size = (uint64_t)z.QuadPart;
+    if (m->size > SIZE_MAX)
+        die("model is too large for this address space");
+    m->hm = CreateFileMappingA(m->hf, NULL, PAGE_READONLY, 0, 0, NULL);
+    if (m->hm) {
+        m->map = MapViewOfFile(m->hm, FILE_MAP_READ, 0, 0, 0);
+        m->mapped = m->map != NULL;
+    }
+    if (!m->map)
+        map_file_read(m, path);
+}
+
+static void unmap_file(FileMap *m) {
+    if (m->mapped)
+        UnmapViewOfFile(m->map);
+    else
+        jb_release(m->map);
+    if (m->hm)
+        CloseHandle(m->hm);
+    if (m->hf)
+        CloseHandle(m->hf);
+}
+
+#endif
 
 static int jt_new(JParser *p, int type, int start, int parent) {
     if (p->nt == p->cap) {
@@ -1795,6 +1863,95 @@ static char *jt_string(const char *j, const JTok *t) {
     return z;
 }
 
+/* SHA-256 (FIPS 180-4) over a buffer in place: full blocks are read where they
+ * are and only the padded tail is copied, so hashing a mapped multi-gigabyte
+ * shard needs no allocation and cannot fail. Request seeding depends on the
+ * digests; the self-test checks the standard "abc" vector. */
+
+static uint32_t dg_rotr(uint32_t x, int n) {
+    return (x >> n) | (x << (32 - n));
+}
+
+static void dg_sha256_block(uint32_t h[8], const uint8_t *b) {
+    static const uint32_t k[64] = {
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2};
+    uint32_t w[64];
+    for (int i = 0; i < 16; i++)
+        w[i] = (uint32_t)b[4 * i] << 24 | (uint32_t)b[4 * i + 1] << 16 |
+               (uint32_t)b[4 * i + 2] << 8 | b[4 * i + 3];
+    for (int i = 16; i < 64; i++) {
+        uint32_t a = w[i - 15], c = w[i - 2];
+        w[i] = (dg_rotr(c, 17) ^ dg_rotr(c, 19) ^ (c >> 10)) + w[i - 7] +
+               (dg_rotr(a, 7) ^ dg_rotr(a, 18) ^ (a >> 3)) + w[i - 16];
+    }
+    uint32_t a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (int i = 0; i < 64; i++) {
+        uint32_t t1 = hh + (dg_rotr(e, 6) ^ dg_rotr(e, 11) ^ dg_rotr(e, 25)) +
+                      ((e & f) ^ ((~e) & g)) + k[i] + w[i],
+                 t2 = (dg_rotr(a, 2) ^ dg_rotr(a, 13) ^ dg_rotr(a, 22)) +
+                      ((a & bb) ^ (a & c) ^ (bb & c));
+        hh = g;
+        g = f;
+        f = e;
+        e = d + t1;
+        d = c;
+        c = bb;
+        bb = a;
+        a = t1 + t2;
+    }
+    h[0] += a;
+    h[1] += bb;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+    h[5] += f;
+    h[6] += g;
+    h[7] += hh;
+}
+
+static void dg_sha256(const uint8_t *p, size_t n, uint8_t out[32]) {
+    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    size_t off = 0;
+    for (; n - off >= 64; off += 64)
+        dg_sha256_block(h, p + off);
+    /* The remaining 0..63 bytes, the 0x80 marker and the 64-bit bit length
+     * fill one block, or two when fewer than 9 bytes are left free. */
+    uint8_t tail[128] = {0};
+    size_t rest = n - off, blocks = rest + 9 <= 64 ? 1 : 2;
+    if (rest)
+        memcpy(tail, p + off, rest);
+    tail[rest] = 0x80;
+    uint64_t bits = (uint64_t)n * 8;
+    for (int i = 0; i < 8; i++)
+        tail[blocks * 64 - 1 - (size_t)i] = (uint8_t)(bits >> (8 * i));
+    for (size_t b = 0; b < blocks; b++)
+        dg_sha256_block(h, tail + 64 * b);
+    for (int i = 0; i < 8; i++)
+        for (int q = 0; q < 4; q++)
+            out[i * 4 + q] = (uint8_t)(h[i] >> (24 - 8 * q));
+}
+
+/* Whether a digest equals 64 lowercase hex digits. */
+static int dg_sha256_matches(const uint8_t digest[32], const char *hex) {
+    static const char digits[] = "0123456789abcdef";
+    if (!hex || strlen(hex) != 64)
+        return 0;
+    for (int i = 0; i < 32; i++)
+        if (hex[2 * i] != digits[digest[i] >> 4] || hex[2 * i + 1] != digits[digest[i] & 15])
+            return 0;
+    return 1;
+}
+
 static uint64_t dg_item(int dtype) {
     return dtype == DG_BF16 ? 2 : dtype == DG_F32 ? 4 : 1;
 }
@@ -2009,6 +2166,31 @@ static float dg_positive_f32_scalar(const DGTensor *tensor, const char *what) {
     if (!jb_finitef(value) || !(value > 0))
         die2(what, tensor->name);
     return value;
+}
+
+/* Checks each mapped shard against the manifest: the mapping is what the
+ * engine reads, and mapped files must stay immutable while loaded. */
+static void dg_verify_shards(const DGModel *m, const DGArtifactManifest *manifest) {
+    if (manifest->shard_count != (size_t)m->nshard)
+        die_status(JB_ERROR_MODEL, "artifact manifest and checkpoint shard counts differ");
+    for (int i = 0; i < m->nshard; i++) {
+        const char *expected = manifest->shard_sha256[i];
+        if (!expected)
+            continue;
+        uint8_t digest[32];
+        dg_sha256(m->shard[i].file.map, (size_t)m->shard[i].file.size, digest);
+        if (!dg_sha256_matches(digest, expected))
+            die2_status(JB_ERROR_MODEL, "checkpoint shard does not match its expected SHA-256",
+                        m->shard[i].path);
+    }
+}
+
+/* Checkpoint bytes mapped, and host bytes owned beyond the mapping. */
+static void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned) {
+    *mapped = 0;
+    for (int i = 0; i < m->nshard; i++)
+        *mapped += m->shard[i].file.size;
+    *owned = m->exact_bytes;
 }
 
 static void dg_load(DGModel *m, const char *dir) {
@@ -2302,12 +2484,19 @@ static void dgt_validate_configuration(const char *j, JTok *t, int nt) {
         die("unsupported DiffusionGemma tokenizer configuration");
 }
 
-static void dgt_load(DGTokenizer *d, const char *dir) {
+static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
     memset(d, 0, sizeof *d);
     char path[768];
     jb_path(path, sizeof path, "%s/tokenizer.json", dir);
     size_t nj;
     char *j = read_whole(path, &nj);
+    if (expected_sha256) {
+        /* The bytes parsed below are the bytes verified. */
+        uint8_t digest[32];
+        dg_sha256((const uint8_t *)j, nj, digest);
+        if (!dg_sha256_matches(digest, expected_sha256))
+            die2_status(JB_ERROR_MODEL, "tokenizer does not match its expected SHA-256", path);
+    }
     int nt;
     JTok *t = json_tokens(j, nj, &nt);
     int model = jt_obj_get(j, t, nt, 0, "model");
@@ -3458,6 +3647,7 @@ static void dg_prepare_exact_model(DGModel *m) {
         }
     }
     m->exact_weights = xmalloc(bytes);
+    m->exact_bytes = bytes;
     for (size_t i = 0; i < m->nt; i++)
         if (m->tensor[i].exact_offset)
             m->tensor[i].exact = m->exact_weights + m->tensor[i].exact_offset - 1;
@@ -6483,6 +6673,14 @@ static void dg_workspace_end(DGWorkspace *workspace) {
     workspace->active = 0;
 }
 
+/* Ends the call with JB_ERROR_CANCELLED once its cancellation flag is set.
+ * Called between layers and decodes, never inside an OpenMP region; reading
+ * the flag does not affect what an uncancelled call computes. */
+static void dg_check_cancel(const DGWorkspace *workspace) {
+    if (workspace->cancel && atomic_load_explicit(workspace->cancel, memory_order_relaxed))
+        die_status(JB_ERROR_CANCELLED, "decision cancelled");
+}
+
 static void dg_workspace_destroy(DGWorkspace *workspace) {
     if (workspace->arena.allocation)
         jb_arena_free(&workspace->arena);
@@ -7467,8 +7665,10 @@ static void dg_prefill(DGModel *m, const int *prompt, int np, DGKV kv[DG_L],
     JB_TO(embedding, embed_start);
     if (device)
         dg_accel_enter(m, device, enc, np);
-    for (int l = 0; l < DG_L; l++)
+    for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         dg_layer(m, l, enc, np, 0, NULL, &kv[l], DG_CAUSAL, 1, workspace, device);
+    }
     if (device) {
         int zero = 0;
         dg_accel_leave(m, device, enc, np);
@@ -7492,8 +7692,10 @@ static void dg_prefill_suffix(DGModel *m, const int *token, int n, const DGKV pr
     JB_TO(embedding, embed_start);
     if (device)
         dg_accel_enter(m, device, x, n);
-    for (int l = 0; l < DG_L; l++)
+    for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         dg_layer(m, l, x, n, prefix[l].n, &prefix[l], &kv[l], DG_SUFFIX, 1, workspace, device);
+    }
     if (device) {
         dg_accel_leave(m, device, x, n);
         dg_kv_download(m, device, n);
@@ -7516,8 +7718,10 @@ static float *dg_decode(DGModel *m, DGKV kv[DG_L], int np, const int *canvas, in
     JB_TO(embedding, embed_start);
     if (device)
         dg_accel_enter(m, device, dec, nc * batch);
-    for (int l = 0; l < DG_L; l++)
+    for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         dg_layer(m, l, dec, nc * batch, np, &kv[l], NULL, DG_CANVAS, batch, workspace, device);
+    }
     if (device)
         dg_accel_leave(m, device, dec, nc * batch);
     JB_TICK(norm_start);
@@ -7540,6 +7744,7 @@ static void dg_prefill_suffix_multi(DGModel *m, const int *token, const int *len
     if (device)
         dg_accel_enter(m, device, x, batch * seq);
     for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         for (int b = 0; b < batch; b++) {
             cache[b] = &prefix[l];
             out[b] = kv[(size_t)b * DG_L + l];
@@ -7580,6 +7785,7 @@ static float *dg_decode_multi(DGModel *m, DGKV *kv, const int *doc, int segments
     if (device)
         dg_accel_enter(m, device, x, n);
     for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         for (int s = 0; s < segments; s++)
             cache[s] = &kv[(size_t)doc[s] * DG_L + l];
         dg_layer_multi(m, l, x, segments, seq, cache, lens, NULL, DG_CANVAS, workspace, device);
@@ -7866,71 +8072,6 @@ static char *dg_text_of(const char *j, JTok *t, int nt, int at) {
     memmove(s, s + first, last - first);
     s[last - first] = 0;
     return s;
-}
-
-static uint32_t dg_rotr(uint32_t x, int n) {
-    return (x >> n) | (x << (32 - n));
-}
-
-static void dg_sha256(const uint8_t *p, size_t n, uint8_t out[32]) {
-    static const uint32_t k[64] = {
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-        0xc67178f2};
-    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    uint64_t bits = (uint64_t)n * 8;
-    size_t total = (n + 9 + 63) & ~(size_t)63;
-    uint8_t *msg = xcalloc(total, 1);
-    memcpy(msg, p, n);
-    msg[n] = 0x80;
-    for (int i = 0; i < 8; i++)
-        msg[total - 1 - i] = (uint8_t)(bits >> (8 * i));
-    for (size_t off = 0; off < total; off += 64) {
-        uint32_t w[64];
-        for (int i = 0; i < 16; i++)
-            w[i] = (uint32_t)msg[off + 4 * i] << 24 | (uint32_t)msg[off + 4 * i + 1] << 16 |
-                   (uint32_t)msg[off + 4 * i + 2] << 8 | msg[off + 4 * i + 3];
-        for (int i = 16; i < 64; i++) {
-            uint32_t a = w[i - 15], c = w[i - 2];
-            w[i] = (dg_rotr(c, 17) ^ dg_rotr(c, 19) ^ (c >> 10)) + w[i - 7] +
-                   (dg_rotr(a, 7) ^ dg_rotr(a, 18) ^ (a >> 3)) + w[i - 16];
-        }
-        uint32_t a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-        for (int i = 0; i < 64; i++) {
-            uint32_t t1 = hh + (dg_rotr(e, 6) ^ dg_rotr(e, 11) ^ dg_rotr(e, 25)) +
-                          ((e & f) ^ ((~e) & g)) + k[i] + w[i],
-                     t2 = (dg_rotr(a, 2) ^ dg_rotr(a, 13) ^ dg_rotr(a, 22)) +
-                          ((a & bb) ^ (a & c) ^ (bb & c));
-            hh = g;
-            g = f;
-            f = e;
-            e = d + t1;
-            d = c;
-            c = bb;
-            bb = a;
-            a = t1 + t2;
-        }
-        h[0] += a;
-        h[1] += bb;
-        h[2] += c;
-        h[3] += d;
-        h[4] += e;
-        h[5] += f;
-        h[6] += g;
-        h[7] += hh;
-    }
-    jb_release(msg);
-    for (int i = 0; i < 8; i++)
-        for (int q = 0; q < 4; q++)
-            out[i * 4 + q] = (uint8_t)(h[i] >> (24 - 8 * q));
 }
 
 #ifndef JB_NO_MAIN
@@ -8914,6 +9055,8 @@ static int dg_systemone_execute(DGModel *m, DGTokenizer *tok, DGJob *prepared,
     dg_job_normalize(&job);
     double cand_ms = job.candidate_ns / 1e6, ms = (now_ns() - start) / 1e6;
     uint32_t billed = job.pt.n * (job.requested ? job.reads : 1);
+    workspace->last = (DGCallStats){billed, (uint64_t)processed_tokens, now_ns() - start,
+                                    prefill_ns, job.candidate_ns};
     if (typed_result)
         *typed_result = dg_typed_answers(rq->qj, rq->qt, job.w, job.nq, billed,
                                          (uint32_t)processed_tokens, ms, prefill_ns / 1e6, cand_ms);
@@ -9156,8 +9299,13 @@ static void jb_call_cleanup(void *context) {
     jb_profile_active = NULL;
 #endif
     jb_session *session = cleanup->session;
-    if (session->workspace.active || session->workspace.kv_active ||
-        session->workspace.control_active)
+    /* A failure inside inference leaves the session unusable, except a
+     * cancellation: every workspace begin reserves its arena afresh and the
+     * prefix cache installs only complete entries, so clearing the active
+     * flags below is enough to reuse the session. */
+    if (jb_failure_status() != JB_ERROR_CANCELLED &&
+        (session->workspace.active || session->workspace.kv_active ||
+         session->workspace.control_active))
         session->poisoned = 1;
     session->workspace.active = 0;
     session->workspace.kv_active = 0;
@@ -9198,7 +9346,8 @@ const char *jb_status_string(jb_status status) {
                                        "model error",
                                        "request error",
                                        "out of memory",
-                                       "internal error"};
+                                       "internal error",
+                                       "cancelled"};
     return (unsigned)status < sizeof text / sizeof *text ? text[status] : "unknown error";
 }
 
@@ -9224,7 +9373,8 @@ static void jb_model_load_cleanup(void *context) {
 }
 
 static jb_status jb_model_load_impl(const char *model_directory, jb_model **out_model,
-                                    jb_allocator allocator, void *log_context, jb_log_fn log) {
+                                    jb_allocator allocator, void *log_context, jb_log_fn log,
+                                    const DGArtifactManifest *manifest) {
     const jb_allocator *previous_allocator = jb_active_allocator;
     jb_active_allocator = &allocator;
     jb_model *volatile model = NULL;
@@ -9244,7 +9394,9 @@ static jb_status jb_model_load_impl(const char *model_directory, jb_model **out_
     atomic_init(&model->references, 1);
     jb_cleanup_push(&frame, jb_model_load_cleanup, model);
     dg_load(&model->model, model_directory);
-    dgt_load(&model->tokenizer, model_directory);
+    if (manifest)
+        dg_verify_shards(&model->model, manifest);
+    dgt_load(&model->tokenizer, model_directory, manifest ? manifest->tokenizer_sha256 : NULL);
     if (model->model.nvfp4)
         (void)dg_accel();
     model->load_context_entered = jb_accel_context_enter(&model->load_context);
@@ -9282,7 +9434,25 @@ jb_status jb_model_load_ex(const char *model_directory, const jb_model_options *
         log_context = options->log_context;
         log = options->log;
     }
-    return jb_model_load_impl(model_directory, out_model, allocator, log_context, log);
+    return jb_model_load_impl(model_directory, out_model, allocator, log_context, log, NULL);
+}
+
+/* The provider's load: the public options plus an artifact manifest. */
+static jb_status jb_model_load_manifest(const char *model_directory, jb_allocator allocator,
+                                             void *log_context, jb_log_fn log,
+                                             const DGArtifactManifest *manifest,
+                                             jb_model **out_model) {
+    if (out_model)
+        *out_model = NULL;
+    if (!model_directory || !out_model)
+        return jb_invalid("model directory and output pointer are required");
+    if (!jb_allocator_valid(&allocator))
+        return jb_invalid("allocator is incomplete");
+    return jb_model_load_impl(model_directory, out_model, allocator, log_context, log, manifest);
+}
+
+static void jb_model_memory(const jb_model *model, uint64_t *mapped, uint64_t *owned) {
+    dg_model_memory(&model->model, mapped, owned);
 }
 
 jb_status jb_model_load(const char *model_directory, jb_model **out_model) {
@@ -9706,6 +9876,11 @@ static jb_status jb_session_release(jb_session *session, jb_status status) {
         return status;
     }
     snprintf(session->error, sizeof session->error, "%s", jb_error_message);
+    if (status == JB_ERROR_CANCELLED) {
+        /* Requested by the caller: not an error worth logging. */
+        atomic_flag_clear_explicit(&session->busy, memory_order_release);
+        return status;
+    }
     char message[sizeof session->error];
     memcpy(message, session->error, sizeof message);
     jb_model *model = session->model;
@@ -9729,6 +9904,30 @@ static jb_status jb_session_ready(jb_session *session) {
 
 const char *jb_session_last_error(const jb_session *session) {
     return session ? session->error : "";
+}
+
+/* The provider's decision call: a JSON request that the flag, written by
+ * another thread, can cancel between layers. Statistics are copied out on
+ * success. */
+static jb_status jb_session_run_json(jb_session *session, const char *request_json,
+                                          size_t request_length, const atomic_uint *cancel,
+                                          char **out_json, size_t *out_length, DGCallStats *stats) {
+    if (out_json)
+        *out_json = NULL;
+    if (out_length)
+        *out_length = 0;
+    if (!jb_session_acquire(session))
+        return jb_invalid("session is already in use by another call");
+    jb_status ready = jb_session_ready(session);
+    if (ready != JB_OK)
+        return jb_session_release(session, ready);
+    session->workspace.cancel = cancel;
+    jb_status status =
+        jb_session_decide_json_call(session, request_json, request_length, out_json, out_length);
+    session->workspace.cancel = NULL;
+    if (status == JB_OK && stats)
+        *stats = session->workspace.last;
+    return jb_session_release(session, status);
 }
 
 jb_status jb_session_decide_json(jb_session *session, const char *request_json,
@@ -9798,6 +9997,638 @@ void jb_results_free(jb_result **results, size_t count) {
     for (size_t i = 0; i < count; i++)
         jb_result_free(results[i]);
     jb_release(results);
+}
+
+#include "jb_infer.h"
+
+/* The jb_infer_api_v1 provider: a thin facade over the public library plus
+ * three internal hooks (manifest-verified load, memory report, cancellable
+ * JSON decision). Provider objects use the model configuration's allocator
+ * directly; they are not error-frame allocations. Nothing here calls die(). */
+
+struct jb_infer_model {
+    jb_allocator allocator;
+    void *log_context;
+    jb_log_fn log;
+    char *tokenizer_sha256;
+    char **shard_sha256;
+    size_t shard_count;
+    int verify;
+    uint32_t state;
+    jb_model *model;
+    atomic_uint sessions;
+};
+
+struct jb_infer_session {
+    jb_infer_model *model;
+    jb_session *session;
+    uint32_t prefix_cache;
+    atomic_uint requests;
+    atomic_uint running;
+};
+
+struct jb_infer_request {
+    jb_infer_session *session;
+    char *json;
+    size_t json_bytes;
+    atomic_uint cancel;
+    atomic_uint state;
+    jb_status status;
+    DGCallStats stats;
+    uint64_t run_ns, result_bytes;
+    int timing_valid;
+};
+
+static jb_status jb_infer_fail(jb_infer_error_v1 *error, jb_status status, uint32_t stage,
+                               const char *message) {
+    if (error && error->hdr.struct_size >= sizeof *error) {
+        uint32_t size = error->hdr.struct_size;
+        memset(error, 0, sizeof *error);
+        error->hdr.struct_size = size;
+        error->hdr.written_size = (uint32_t)sizeof *error;
+        error->status = status;
+        error->stage = stage;
+        size_t n = strlen(message);
+        if (n >= sizeof error->message)
+            n = sizeof error->message - 1;
+        memcpy(error->message, message, n);
+        error->message_bytes = (uint32_t)n;
+    }
+    return status;
+}
+
+static jb_status jb_infer_ok(jb_infer_error_v1 *error) {
+    if (error && error->hdr.struct_size >= sizeof *error) {
+        uint32_t size = error->hdr.struct_size;
+        memset(error, 0, sizeof *error);
+        error->hdr.struct_size = size;
+        error->hdr.written_size = (uint32_t)sizeof *error;
+    }
+    return JB_OK;
+}
+
+/* An output record must be at least the size this provider writes. */
+static int jb_infer_out_ok(const void *record, size_t size) {
+    return record && ((const jb_infer_out *)record)->struct_size >= size;
+}
+
+static void jb_infer_out_init(void *record, size_t size) {
+    uint32_t struct_size = ((jb_infer_out *)record)->struct_size;
+    memset(record, 0, size);
+    ((jb_infer_out *)record)->struct_size = struct_size;
+    ((jb_infer_out *)record)->written_size = (uint32_t)size;
+}
+
+static jb_infer_bytes jb_infer_text(const char *text) {
+    return (jb_infer_bytes){text, text ? strlen(text) : 0};
+}
+
+static void *jb_infer_alloc(const jb_allocator *a, size_t n) {
+    return a->allocate(a->context, n ? n : 1);
+}
+
+static void jb_infer_free(const jb_allocator *a, void *p) {
+    if (p)
+        a->release(a->context, p);
+}
+
+static char *jb_infer_copy(const jb_allocator *a, const void *data, uint64_t bytes) {
+    if (bytes > SIZE_MAX - 1)
+        return NULL;
+    char *copy = jb_infer_alloc(a, (size_t)bytes + 1);
+    if (copy) {
+        if (bytes)
+            memcpy(copy, data, (size_t)bytes);
+        copy[bytes] = 0;
+    }
+    return copy;
+}
+
+static int jb_infer_hex(jb_infer_bytes digest) {
+    if (digest.bytes != 64 || !digest.data)
+        return 0;
+    for (int i = 0; i < 64; i++) {
+        char c = ((const char *)digest.data)[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+            return 0;
+    }
+    return 1;
+}
+
+static uint64_t jb_infer_features(const jb_infer_model *model) {
+    uint64_t features = JB_INFER_CAP_JSON_REQUEST | JB_INFER_CAP_PREFIX_CACHE |
+                        JB_INFER_CAP_CANCEL | JB_INFER_CAP_ARTIFACT_VERIFY |
+                        JB_INFER_CAP_MEMORY_INFO;
+    if (model && model->model) {
+        jb_model_info info = {.struct_size = sizeof info};
+        if (jb_model_get_info(model->model, &info) == JB_OK && strcmp(info.accelerator, "none"))
+            features |= JB_INFER_CAP_ACCELERATOR;
+    }
+    return features;
+}
+
+static jb_status jb_infer_backend_info(jb_infer_backend_info_v1 *info, jb_infer_error_v1 *error) {
+    if (!jb_infer_out_ok(info, sizeof *info))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "backend info record is missing or too small");
+    jb_infer_out_init(info, sizeof *info);
+    info->backend_id = jb_infer_text("artalis.jev-bush");
+    info->engine_revision = jb_infer_text(jb_version());
+    info->compiled_features = jb_infer_features(NULL);
+    info->pointer_bits = (uint32_t)(sizeof(void *) * CHAR_BIT);
+    info->library_api_version = JB_API_VERSION;
+    info->max_active_runs = 1;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_defaults(uint32_t kind, void *record, jb_infer_error_v1 *error) {
+    size_t size = kind == JB_DEFAULT_MODEL     ? sizeof(jb_infer_model_config_v1)
+                  : kind == JB_DEFAULT_SESSION ? sizeof(jb_infer_session_config_v1)
+                  : kind == JB_DEFAULT_REQUEST ? sizeof(jb_infer_request_config_v1)
+                                               : 0;
+    if (!size)
+        return jb_infer_fail(error, JB_INFER_UNSUPPORTED, JB_STAGE_VALIDATE,
+                             "unknown defaults kind");
+    if (!record || ((jb_infer_in *)record)->struct_size < size)
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "defaults record is missing or too small");
+    uint32_t struct_size = ((jb_infer_in *)record)->struct_size;
+    memset(record, 0, size);
+    ((jb_infer_in *)record)->struct_size = struct_size;
+    if (kind == JB_DEFAULT_SESSION)
+        ((jb_infer_session_config_v1 *)record)->prefix_cache = 1;
+    return jb_infer_ok(error);
+}
+
+static void jb_infer_model_destroy(jb_infer_model *model) {
+    jb_allocator a = model->allocator;
+    if (model->model)
+        jb_model_free(model->model);
+    jb_infer_free(&a, model->tokenizer_sha256);
+    if (model->shard_sha256)
+        for (size_t i = 0; i < model->shard_count; i++)
+            jb_infer_free(&a, model->shard_sha256[i]);
+    jb_infer_free(&a, model->shard_sha256);
+    jb_infer_free(&a, model);
+}
+
+/* Copies the configuration's extensions into the model. */
+static jb_status jb_infer_extensions(jb_infer_model *model, jb_infer_array list,
+                                     jb_infer_error_v1 *error) {
+    if (!list.count)
+        return JB_OK;
+    if (!list.data || list.stride < sizeof(jb_infer_extension_v1))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "extension array is malformed");
+    int seen_logger = 0, seen_manifest = 0;
+    for (uint64_t i = 0; i < list.count; i++) {
+        const jb_infer_extension_v1 *ext =
+            (const void *)((const char *)list.data + (size_t)i * list.stride);
+        if (ext->hdr.struct_size < sizeof *ext || ext->version != 1 || !ext->payload)
+            return jb_infer_fail(error, JB_INFER_UNSUPPORTED, JB_STAGE_VALIDATE,
+                                 "extension record or version is unsupported");
+        if (ext->id == JB_INFER_EXT_LOGGER && !seen_logger++) {
+            const jb_infer_logger_v1 *logger = ext->payload;
+            if (ext->payload_bytes < sizeof *logger || logger->hdr.struct_size < sizeof *logger)
+                return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                                     "logger extension is too small");
+            model->log = logger->callback;
+            model->log_context = logger->context;
+        } else if (ext->id == JB_INFER_EXT_ARTIFACT_MANIFEST && !seen_manifest++) {
+            const jb_infer_artifact_manifest_v1 *m = ext->payload;
+            if (ext->payload_bytes < sizeof *m || m->hdr.struct_size < sizeof *m)
+                return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                                     "artifact manifest extension is too small");
+            if (m->shard_sha256.count > 64 ||
+                (m->shard_sha256.count &&
+                 (!m->shard_sha256.data || m->shard_sha256.stride < sizeof(jb_infer_bytes))))
+                return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                                     "artifact manifest shard list is malformed");
+            if (m->tokenizer_sha256.bytes) {
+                if (!jb_infer_hex(m->tokenizer_sha256))
+                    return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                                         "tokenizer digest is not 64 lowercase hex digits");
+                model->tokenizer_sha256 =
+                    jb_infer_copy(&model->allocator, m->tokenizer_sha256.data, 64);
+                if (!model->tokenizer_sha256)
+                    return jb_infer_fail(error, JB_ERROR_OUT_OF_MEMORY, JB_STAGE_VALIDATE,
+                                         "cannot copy the artifact manifest");
+            }
+            size_t count = (size_t)m->shard_sha256.count;
+            model->shard_sha256 = jb_infer_alloc(&model->allocator, count * sizeof(char *));
+            if (!model->shard_sha256)
+                return jb_infer_fail(error, JB_ERROR_OUT_OF_MEMORY, JB_STAGE_VALIDATE,
+                                     "cannot copy the artifact manifest");
+            memset(model->shard_sha256, 0, count * sizeof(char *));
+            model->shard_count = count;
+            for (size_t s = 0; s < count; s++) {
+                jb_infer_bytes digest =
+                    *(const jb_infer_bytes *)(const void *)((const char *)m->shard_sha256.data +
+                                                            s * m->shard_sha256.stride);
+                if (!digest.bytes)
+                    continue;
+                if (!jb_infer_hex(digest))
+                    return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                                         "shard digest is not 64 lowercase hex digits");
+                model->shard_sha256[s] = jb_infer_copy(&model->allocator, digest.data, 64);
+                if (!model->shard_sha256[s])
+                    return jb_infer_fail(error, JB_ERROR_OUT_OF_MEMORY, JB_STAGE_VALIDATE,
+                                         "cannot copy the artifact manifest");
+            }
+            model->verify = 1;
+        } else
+            return jb_infer_fail(error, JB_INFER_UNSUPPORTED, JB_STAGE_VALIDATE,
+                                 "unknown or duplicate extension");
+    }
+    return JB_OK;
+}
+
+static jb_status jb_infer_model_create(const jb_infer_model_config_v1 *config, jb_infer_model **out,
+                                       jb_infer_error_v1 *error) {
+    if (out)
+        *out = NULL;
+    if (!out || !config || config->hdr.struct_size < sizeof *config)
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "model configuration is missing or too small");
+    jb_allocator a = config->allocator;
+    if (!a.allocate && !a.reallocate && !a.release)
+        a = jb_system_allocator;
+    else if (a.struct_size < sizeof a || !a.allocate || !a.reallocate || !a.release)
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "custom allocator is incomplete");
+    jb_infer_model *model = jb_infer_alloc(&a, sizeof *model);
+    if (!model)
+        return jb_infer_fail(error, JB_ERROR_OUT_OF_MEMORY, JB_STAGE_VALIDATE,
+                             "cannot allocate the model handle");
+    memset(model, 0, sizeof *model);
+    model->allocator = a;
+    model->state = JB_HANDLE_CREATED;
+    atomic_init(&model->sessions, 0);
+    jb_status status = jb_infer_extensions(model, config->extensions, error);
+    if (status != JB_OK) {
+        jb_infer_model_destroy(model);
+        return status;
+    }
+    *out = model;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_source(const jb_infer_source_v1 *source, char *path, size_t capacity,
+                                 jb_infer_error_v1 *error) {
+    if (!source || source->hdr.struct_size < sizeof *source || !source->directory.data ||
+        !source->directory.bytes || source->directory.bytes >= capacity ||
+        memchr(source->directory.data, 0, (size_t)source->directory.bytes))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "model source directory is missing or invalid");
+    memcpy(path, source->directory.data, (size_t)source->directory.bytes);
+    path[source->directory.bytes] = 0;
+    return JB_OK;
+}
+
+static jb_status jb_infer_model_load(jb_infer_model *model, const jb_infer_source_v1 *source,
+                                     jb_infer_error_v1 *error) {
+    if (!model)
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "model handle is required");
+    if (model->state != JB_HANDLE_CREATED)
+        return jb_infer_fail(error, JB_INFER_INVALID_STATE, JB_STAGE_VALIDATE,
+                             "model is already loaded or failed");
+    char path[4096];
+    jb_status status = jb_infer_source(source, path, sizeof path, error);
+    if (status != JB_OK)
+        return status;
+    DGArtifactManifest manifest = {model->tokenizer_sha256,
+                                   (const char *const *)model->shard_sha256, model->shard_count};
+    status = jb_model_load_manifest(path, model->allocator, model->log_context, model->log,
+                                    model->verify ? &manifest : NULL, &model->model);
+    if (status != JB_OK) {
+        model->state = JB_HANDLE_FAILED;
+        return jb_infer_fail(error, status, JB_STAGE_LOAD, jb_last_error());
+    }
+    model->state = JB_HANDLE_READY;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_model_plan(jb_infer_model *model, const jb_infer_source_v1 *source,
+                                     jb_infer_memory_plan_v1 *plan, jb_infer_error_v1 *error) {
+    (void)source;
+    if (!model || !jb_infer_out_ok(plan, sizeof *plan))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "model handle and a complete plan record are required");
+    jb_infer_out_init(plan, sizeof *plan);
+    if (model->state != JB_HANDLE_READY) {
+        plan->unknown_fields = JB_INFER_MEMORY_UNKNOWN_HOST | JB_INFER_MEMORY_UNKNOWN_MAPPED;
+        return jb_infer_ok(error);
+    }
+    jb_model_memory(model->model, &plan->mapped_file_bytes, &plan->owned_host_bytes);
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_model_info(jb_infer_model *model, jb_infer_model_info_v1 *info,
+                                     jb_infer_error_v1 *error) {
+    if (!model || !jb_infer_out_ok(info, sizeof *info))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "model handle and a complete info record are required");
+    jb_infer_out_init(info, sizeof *info);
+    info->state = model->state;
+    info->supported_features = jb_infer_features(NULL);
+#if defined(JB_CUDA)
+    info->supported_features |= JB_INFER_CAP_ACCELERATOR; /* when a device is usable */
+#endif
+    if (model->state != JB_HANDLE_READY)
+        return jb_infer_ok(error);
+    jb_model_info library = {.struct_size = sizeof library};
+    if (jb_model_get_info(model->model, &library) != JB_OK)
+        return jb_infer_fail(error, JB_ERROR_INTERNAL, JB_STAGE_VALIDATE, jb_last_error());
+    info->strict_math = library.strict_math;
+    info->enabled_features = jb_infer_features(model);
+    jb_model_memory(model->model, &info->mapped_bytes, &info->weight_image_bytes);
+    info->max_prompt_tokens = library.max_prompt_tokens;
+    info->max_canvas_tokens = library.max_canvas_tokens;
+    info->artifacts_verified = (uint32_t)model->verify;
+    info->model_family = jb_infer_text(library.model_family);
+    info->cpu_backend = jb_infer_text(library.cpu_backend);
+    info->accelerator = jb_infer_text(library.accelerator);
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_model_close(jb_infer_model **handle, jb_infer_error_v1 *error) {
+    if (!handle || !*handle)
+        return jb_infer_ok(error);
+    if (atomic_load(&(*handle)->sessions))
+        return jb_infer_fail(error, JB_INFER_INVALID_STATE, JB_STAGE_CLOSE,
+                             "close the model's sessions first");
+    jb_infer_model_destroy(*handle);
+    *handle = NULL;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_session_create(jb_infer_model *model,
+                                         const jb_infer_session_config_v1 *config,
+                                         jb_infer_session **out, jb_infer_error_v1 *error) {
+    if (out)
+        *out = NULL;
+    if (!model || !out || (config && config->hdr.struct_size < sizeof *config))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "model, output and a complete configuration are required");
+    if (config && config->extensions.count)
+        return jb_infer_fail(error, JB_INFER_UNSUPPORTED, JB_STAGE_VALIDATE,
+                             "sessions take no extensions");
+    if (model->state != JB_HANDLE_READY)
+        return jb_infer_fail(error, JB_INFER_NOT_READY, JB_STAGE_VALIDATE, "model is not loaded");
+    jb_infer_session *session = jb_infer_alloc(&model->allocator, sizeof *session);
+    if (!session)
+        return jb_infer_fail(error, JB_ERROR_OUT_OF_MEMORY, JB_STAGE_VALIDATE,
+                             "cannot allocate the session handle");
+    memset(session, 0, sizeof *session);
+    jb_status status = jb_session_create_json(model->model, NULL, 0, &session->session);
+    if (status != JB_OK) {
+        jb_infer_free(&model->allocator, session);
+        return jb_infer_fail(error, status, JB_STAGE_VALIDATE, jb_last_error());
+    }
+    session->model = model;
+    session->prefix_cache = config ? config->prefix_cache != 0 : 1;
+    atomic_init(&session->requests, 0);
+    atomic_init(&session->running, 0);
+    atomic_fetch_add(&model->sessions, 1);
+    *out = session;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_session_info(jb_infer_session *session, jb_infer_session_info_v1 *info,
+                                       jb_infer_error_v1 *error) {
+    if (!session || !jb_infer_out_ok(info, sizeof *info))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "session handle and a complete info record are required");
+    jb_infer_out_init(info, sizeof *info);
+    info->state = JB_HANDLE_READY;
+    info->max_active_runs = 1;
+    info->prefix_cache = session->prefix_cache;
+    return jb_infer_ok(error);
+}
+
+/* Drops the session's schema-prefix entry. Not while a request runs. */
+static void jb_infer_drop_prefix(jb_infer_session *session) {
+    dg_prefix_free(&session->session->prefix);
+}
+
+static jb_status jb_infer_session_clear_cache(jb_infer_session *session, jb_infer_error_v1 *error) {
+    if (!session)
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "session handle is required");
+    if (atomic_load(&session->running))
+        return jb_infer_fail(error, JB_INFER_INVALID_STATE, JB_STAGE_VALIDATE,
+                             "a request is running on this session");
+    jb_infer_drop_prefix(session);
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_session_close(jb_infer_session **handle, jb_infer_error_v1 *error) {
+    if (!handle || !*handle)
+        return jb_infer_ok(error);
+    jb_infer_session *session = *handle;
+    if (atomic_load(&session->requests))
+        return jb_infer_fail(error, JB_INFER_INVALID_STATE, JB_STAGE_CLOSE,
+                             "close the session's requests first");
+    jb_infer_model *model = session->model;
+    jb_session_free(session->session);
+    jb_infer_free(&model->allocator, session);
+    atomic_fetch_sub(&model->sessions, 1);
+    *handle = NULL;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_request_create(jb_infer_session *session, const jb_infer_input_v1 *input,
+                                         const jb_infer_request_config_v1 *config,
+                                         jb_infer_request **out, jb_infer_error_v1 *error) {
+    if (out)
+        *out = NULL;
+    if (!session || !out || !input || input->hdr.struct_size < sizeof *input ||
+        (config && config->hdr.struct_size < sizeof *config))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "session, input, output and complete records are required");
+    if (input->kind != JB_INFER_INPUT_JSON)
+        return jb_infer_fail(error, JB_INFER_UNSUPPORTED, JB_STAGE_VALIDATE,
+                             "unsupported input kind");
+    if (!input->json.data || !input->json.bytes || input->json.bytes > JB_MAX_JSON)
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "request JSON is empty or too large");
+    if (config && (config->extensions.count ||
+                   (config->required_features & ~jb_infer_features(session->model))))
+        return jb_infer_fail(error, JB_INFER_UNSUPPORTED, JB_STAGE_VALIDATE,
+                             "required features or extensions are unsupported");
+    const jb_allocator *a = &session->model->allocator;
+    jb_infer_request *request = jb_infer_alloc(a, sizeof *request);
+    char *json = request ? jb_infer_copy(a, input->json.data, input->json.bytes) : NULL;
+    if (!json) {
+        jb_infer_free(a, request);
+        return jb_infer_fail(error, JB_ERROR_OUT_OF_MEMORY, JB_STAGE_VALIDATE,
+                             "cannot copy the request");
+    }
+    memset(request, 0, sizeof *request);
+    request->session = session;
+    request->json = json;
+    request->json_bytes = (size_t)input->json.bytes;
+    atomic_init(&request->cancel, 0);
+    atomic_init(&request->state, JB_REQUEST_PREPARED);
+    atomic_fetch_add(&session->requests, 1);
+    *out = request;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_request_run(jb_infer_request *request, jb_infer_emit_fn emit,
+                                      void *context, jb_infer_error_v1 *error) {
+    if (!request || !emit)
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "request and emit callback are required");
+    unsigned expected = JB_REQUEST_PREPARED;
+    if (!atomic_compare_exchange_strong(&request->state, &expected, JB_REQUEST_RUNNING))
+        return jb_infer_fail(error, JB_INFER_INVALID_STATE, JB_STAGE_VALIDATE,
+                             "a request runs once");
+    jb_infer_session *session = request->session;
+    unsigned idle = 0;
+    if (!atomic_compare_exchange_strong(&session->running, &idle, 1)) {
+        atomic_store(&request->state, JB_REQUEST_PREPARED);
+        return jb_infer_fail(error, JB_INFER_INVALID_STATE, JB_STAGE_VALIDATE,
+                             "another request is running on this session");
+    }
+    char *json = NULL;
+    size_t bytes = 0;
+    uint64_t start = now_ns();
+    jb_status status = JB_ERROR_CANCELLED;
+    if (!atomic_load(&request->cancel))
+        status = jb_session_run_json(session->session, request->json, request->json_bytes,
+                                     &request->cancel, &json, &bytes, &request->stats);
+    request->run_ns = now_ns() - start;
+    if (!session->prefix_cache)
+        jb_infer_drop_prefix(session);
+    request->status = status;
+    jb_status result = status;
+    if (status == JB_OK) {
+        request->timing_valid = 1;
+        request->result_bytes = bytes;
+        jb_infer_event_v1 event;
+        memset(&event, 0, sizeof event);
+        event.hdr.struct_size = event.hdr.written_size = (uint32_t)sizeof event;
+        event.kind = JB_INFER_EVENT_RESULT;
+        event.json = (jb_infer_bytes){json, bytes};
+        (void)emit(context, &event);
+        jb_free(json);
+        atomic_store(&request->state, JB_REQUEST_COMPLETED);
+        result = jb_infer_ok(error);
+    } else {
+        const char *message = status == JB_ERROR_CANCELLED
+                                  ? "decision cancelled"
+                                  : jb_session_last_error(session->session);
+        atomic_store(&request->state,
+                     status == JB_ERROR_CANCELLED ? JB_REQUEST_CANCELLED : JB_REQUEST_FAILED);
+        result = jb_infer_fail(error, status, JB_STAGE_RUN, message);
+    }
+    atomic_store(&session->running, 0);
+    return result;
+}
+
+static jb_status jb_infer_request_cancel(jb_infer_request *request, uint32_t *disposition,
+                                         jb_infer_error_v1 *error) {
+    if (disposition)
+        *disposition = 0;
+    if (!request || !disposition)
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "request and disposition are required");
+    unsigned state = atomic_load(&request->state);
+    if (state != JB_REQUEST_PREPARED && state != JB_REQUEST_RUNNING) {
+        *disposition = JB_CANCEL_TOO_LATE;
+        return jb_infer_ok(error);
+    }
+    *disposition =
+        atomic_exchange(&request->cancel, 1) ? JB_CANCEL_ALREADY_REQUESTED : JB_CANCEL_ACCEPTED;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_request_progress(const jb_infer_request *request,
+                                           jb_infer_progress_v1 *progress,
+                                           jb_infer_error_v1 *error) {
+    if (!request || !jb_infer_out_ok(progress, sizeof *progress))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "request and a complete progress record are required");
+    jb_infer_out_init(progress, sizeof *progress);
+    progress->state = atomic_load(&((jb_infer_request *)request)->state);
+    progress->cancel_requested = atomic_load(&((jb_infer_request *)request)->cancel) != 0;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_request_result(const jb_infer_request *request,
+                                         jb_infer_result_v1 *result, jb_infer_error_v1 *error) {
+    if (!request || !jb_infer_out_ok(result, sizeof *result))
+        return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
+                             "request and a complete result record are required");
+    unsigned state = atomic_load(&((jb_infer_request *)request)->state);
+    if (state == JB_REQUEST_PREPARED || state == JB_REQUEST_RUNNING)
+        return jb_infer_fail(error, JB_INFER_NOT_READY, JB_STAGE_VALIDATE,
+                             "the request has not finished");
+    jb_infer_out_init(result, sizeof *result);
+    result->status = request->status;
+    result->state = state;
+    result->cancel_requested = atomic_load(&((jb_infer_request *)request)->cancel) != 0;
+    result->timing_valid = (uint32_t)request->timing_valid;
+    result->run_ns = request->run_ns;
+    result->result_bytes = request->result_bytes;
+    if (request->timing_valid) {
+        result->input_tokens = request->stats.input_tokens;
+        result->prefill_tokens = request->stats.prefill_tokens;
+        result->prefill_ns = request->stats.prefill_ns;
+        result->candidate_ns = request->stats.candidate_ns;
+    }
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_request_close(jb_infer_request **handle, jb_infer_error_v1 *error) {
+    if (!handle || !*handle)
+        return jb_infer_ok(error);
+    jb_infer_request *request = *handle;
+    if (atomic_load(&request->state) == JB_REQUEST_RUNNING)
+        return jb_infer_fail(error, JB_INFER_INVALID_STATE, JB_STAGE_CLOSE,
+                             "the request is running");
+    jb_infer_session *session = request->session;
+    const jb_allocator *a = &session->model->allocator;
+    jb_infer_free(a, request->json);
+    jb_infer_free(a, request);
+    atomic_fetch_sub(&session->requests, 1);
+    *handle = NULL;
+    return jb_infer_ok(error);
+}
+
+static jb_status jb_infer_query_extension(uint64_t id, uint32_t min_version, const void **table,
+                                          jb_infer_error_v1 *error) {
+    (void)id;
+    (void)min_version;
+    if (table)
+        *table = NULL;
+    return jb_infer_fail(error, JB_INFER_UNSUPPORTED, JB_STAGE_VALIDATE,
+                         "no optional extension tables");
+}
+
+static const jb_infer_api_v1 jb_infer_api = {
+    sizeof(jb_infer_api_v1),   JB_INFER_ABI_MAJOR,
+    JB_INFER_ABI_MINOR,        0,
+    jb_infer_backend_info,     jb_infer_defaults,
+    jb_infer_model_create,     jb_infer_model_plan,
+    jb_infer_model_load,       jb_infer_model_info,
+    jb_infer_model_close,      jb_infer_session_create,
+    jb_infer_session_info,     jb_infer_session_clear_cache,
+    jb_infer_session_close,    jb_infer_request_create,
+    jb_infer_request_run,      jb_infer_request_cancel,
+    jb_infer_request_progress, jb_infer_request_result,
+    jb_infer_request_close,    jb_infer_query_extension};
+
+jb_status jb_infer_get_api(uint32_t major, uint32_t min_minor, const void **out_table) {
+    if (!out_table)
+        return JB_ERROR_INVALID_ARGUMENT;
+    *out_table = NULL;
+    if (major != JB_INFER_ABI_MAJOR || min_minor > JB_INFER_ABI_MINOR)
+        return JB_INFER_ABI_MISMATCH;
+    *out_table = &jb_infer_api;
+    return JB_OK;
 }
 
 #ifndef JB_NO_MAIN

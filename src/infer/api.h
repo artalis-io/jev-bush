@@ -36,4 +36,13 @@ struct jb_session {
     char error[JB_ERROR_MESSAGE_BYTES];
 };
 
+JB_INTERNAL jb_status jb_model_load_manifest(const char *model_directory, jb_allocator allocator,
+                                             void *log_context, jb_log_fn log,
+                                             const DGArtifactManifest *manifest,
+                                             jb_model **out_model);
+JB_INTERNAL void jb_model_memory(const jb_model *model, uint64_t *mapped, uint64_t *owned);
+JB_INTERNAL jb_status jb_session_run_json(jb_session *session, const char *request_json,
+                                          size_t request_length, const atomic_uint *cancel,
+                                          char **out_json, size_t *out_length, DGCallStats *stats);
+
 #endif

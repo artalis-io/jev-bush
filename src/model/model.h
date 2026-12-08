@@ -50,7 +50,16 @@ typedef struct DGModel {
     DGDevice expert_table[DG_L][3];
     /* One allocation containing all strict AVX-512 matrix images. */
     uint8_t *exact_weights;
+    size_t exact_bytes;
 } DGModel;
+
+/* Expected SHA-256 digests (64 lowercase hex digits) of the checkpoint files,
+ * from a trusted manifest. A NULL entry is not checked. */
+typedef struct {
+    const char *tokenizer_sha256;
+    const char *const *shard_sha256;
+    size_t shard_count;
+} DGArtifactManifest;
 
 enum { DG_UNKNOWN = -1, DG_BF16, DG_U8, DG_F8E4M3, DG_F32 };
 
@@ -81,12 +90,14 @@ typedef struct {
 } DGMT;
 
 JB_INTERNAL DGTensor *dg_tensor(DGModel *m, const char *name);
+JB_INTERNAL void dg_verify_shards(const DGModel *m, const DGArtifactManifest *manifest);
+JB_INTERNAL void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned);
 JB_INTERNAL void dg_load(DGModel *m, const char *dir);
 JB_INTERNAL void dg_unmap_shards(DGModel *m);
 JB_INTERNAL void dg_release_accel(DGModel *m);
 JB_INTERNAL void dg_upload_model(DGModel *m);
 JB_INTERNAL void dg_free(DGModel *m);
-JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir);
+JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256);
 JB_INTERNAL void dgt_free(DGTokenizer *d);
 JB_INTERNAL Tokens dgt_tokenize(DGTokenizer *d, const char *s);
 JB_INTERNAL void dg_mt_seed(DGMT *r, uint32_t seed);

@@ -8,6 +8,7 @@
 /*.so.*
 /*.dylib
 /test-library-*
+/test-provider
 /jb-modular
 /jb-modular.exe
 /*.dSYM/

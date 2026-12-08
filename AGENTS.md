@@ -23,14 +23,16 @@ Linux CI green before merging.
 | Path | Responsibility |
 | --- | --- |
 | `include/jb.h` | Public C API, types, ownership and ABI-negotiation contracts |
+| `include/jb_infer.h` | Versioned provider v-table for serving layers (`docs/inference-abi.md`) |
 | `src/core/internal.h` | The private interface; the only `src/` header a source includes |
-| `src/core/` | Platform, error frames, cleanup, allocator, arenas (`foundation`); bounded JSON (`json`) |
+| `src/core/` | Error frames, cleanup, allocator, arenas (`foundation`); bounded JSON; SHA-256 |
+| `src/platform/` | Monotonic clock and file mapping, one file per platform |
 | `src/model/` | Tokenizer, safetensors validation, mapping, model ownership |
 | `src/kernels/` | Scalar, AVX2, AVX-512, NEON kernels and runtime dispatch |
 | `src/cuda/` | Optional NVRTC/driver CUDA backend loaded at run time |
 | `src/engine/` | Transformer, K/V, attention, FFN and MoE execution |
 | `src/decision/` | OpenJev request semantics and candidate scoring |
-| `src/infer/` | Public typed and JSON library API |
+| `src/infer/` | Public typed and JSON library API (`api.c`); provider facade (`provider.c`) |
 | `cli/` | CLI, self-tests and kernel benchmarks |
 | `dist/jb.c`, `dist/jb.h` | **Generated** amalgamation. Never hand-edit |
 | `config/sources.mk`, `mk/toolchain.mk` | Canonical source order; compiler, platform and hardening policy |
@@ -60,6 +62,10 @@ compile-time options use `JB_` (`JB_MICROBATCH`, `JB_CUDA`, `JB_SCALAR`,
   inside an OpenMP region may fail or allocate (`tools/check_parallel_regions.py`).
 - Validate checkpoint tensor names, dtypes and shapes before use. Mapped files
   must stay immutable for the mapping lifetime.
+- Cancellation is checked only between layers, outside OpenMP regions, and
+  must never change what an uncancelled call computes. A cancelled call leaves
+  its session reusable; keep every new inference workspace resettable by its
+  next `*_begin`.
 - No process termination on external input, no hidden global device ownership,
   no shell commands, no network code in the library. Serving, when it arrives,
   lives outside `libjb` and the amalgamation.

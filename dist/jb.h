@@ -38,7 +38,9 @@ enum {
     JB_ERROR_MODEL = 3,
     JB_ERROR_REQUEST = 4,
     JB_ERROR_OUT_OF_MEMORY = 5,
-    JB_ERROR_INTERNAL = 6
+    JB_ERROR_INTERNAL = 6,
+    /* The call was cancelled through the provider; the session stays usable. */
+    JB_ERROR_CANCELLED = 7
 };
 
 typedef uint32_t jb_log_level;
@@ -194,7 +196,8 @@ JB_API void jb_model_free(jb_model *model);
  * not thread-safe: one call at a time per session. Separate sessions may
  * share the same immutable model. Invalid requests leave a session reusable.
  * A failure after inference workspace execution begins poisons it: later
- * decisions return JB_ERROR_INTERNAL, and session_free remains valid. */
+ * decisions return JB_ERROR_INTERNAL, and session_free remains valid. A
+ * cancellation (JB_ERROR_CANCELLED, through jb_infer.h) does not. */
 JB_API jb_status jb_session_create(jb_model *model, const jb_schema *schema,
                                    jb_session **out_session);
 /* Passing NULL with length zero creates a dynamic JSON-only session for full
