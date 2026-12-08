@@ -135,7 +135,7 @@ The settings applied on 8 December 2026:
 - outside contributors' workflows require approval;
 - only collaborators may open PRs or issues, until 8 June 2027.
 
-**Proposal (needs the maintainer's approval): a pull-based gate with no runner.**
+**Decision (approved 8 December 2026): a pull-based gate with no runner.**
 `deploy/release-gate/` gets a systemd user service and timer for `core`, plus
 `tools/release_gate.py`. On each timer tick the script:
 

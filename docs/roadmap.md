@@ -213,7 +213,7 @@ Design: [CPU serving qualification](design/cpu-serving-qualification.md).
 | 8 | Eight-hour soak of `jb-serve` on `core` (load mix, disturbances, answer equality, accounting, resources, shutdown) | Not started |
 | 9 | Process-scaling benchmark at a fixed 64-core budget; microbatching decision | Not started |
 | 10 | Operations guide and runnable HTTP examples, sized from 9 | Not started |
-| 11 | Unattended release gate (pull-based on `core`, signed tags only; proposal awaiting approval) | Not started |
+| 11 | Unattended release gate (pull-based on `core`, signed tags only; approved) | In progress |
 | 12 | Release 0.5.0 with soak, scaling and gate receipts | Not started |
 
 Later: CUDA serving with its GPU reservation guard, as a separate qualification
