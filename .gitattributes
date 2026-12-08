@@ -4,5 +4,5 @@
 fuzz/safetensors-corpus/** -text
 fuzz/corpus/** -text
 
-# Generated single-file distribution; edit src/ and regenerate.
-jb.c linguist-generated
+# Generated two-file distribution; edit src/ and cli/, then regenerate.
+dist/** linguist-generated

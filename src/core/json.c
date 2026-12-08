@@ -1,19 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
-enum { JT_UNDEF, JT_OBJECT, JT_ARRAY, JT_STRING, JT_PRIMITIVE };
-
-typedef struct {
-    int type, start, end, parent, size;
-} JTok;
-
-typedef struct {
-    const char *s;
-    size_t n, pos;
-    JTok *t;
-    int nt, cap, depth;
-} JParser;
-
-static char *jt_string(const char *j, const JTok *t);
-static size_t jt_string_copy(const char *j, const JTok *t, char *out);
+#include "core/internal.h"
 
 static int jt_new(JParser *p, int type, int start, int parent) {
     if (p->nt == p->cap) {
@@ -201,7 +187,7 @@ static void json_check_keys(const char *s, const JTok *t, int nt) {
     jb_release(keys);
 }
 
-static JTok *json_tokens(const char *s, size_t n, int *nt) {
+JB_INTERNAL JTok *json_tokens(const char *s, size_t n, int *nt) {
     /* Token offsets are int; every caller also enforces this limit earlier. */
     if (n > JB_MAX_JSON)
         die("JSON input is too large");
@@ -217,7 +203,7 @@ static JTok *json_tokens(const char *s, size_t n, int *nt) {
     return p->t;
 }
 
-static int jt_eq(const char *j, const JTok *t, const char *z) {
+JB_INTERNAL int jt_eq(const char *j, const JTok *t, const char *z) {
     if (t->type != JT_STRING)
         return 0;
     size_t n = (size_t)(t->end - t->start);
@@ -229,12 +215,12 @@ static int jt_eq(const char *j, const JTok *t, const char *z) {
     return eq;
 }
 
-static int jt_literal(const char *j, const JTok *t, const char *z) {
+JB_INTERNAL int jt_literal(const char *j, const JTok *t, const char *z) {
     return t->type == JT_PRIMITIVE && t->end - t->start == (int)strlen(z) &&
            !memcmp(j + t->start, z, strlen(z));
 }
 
-static int jt_obj_get(const char *j, JTok *t, int nt, int obj, const char *key) {
+JB_INTERNAL int jt_obj_get(const char *j, JTok *t, int nt, int obj, const char *key) {
     if (obj < 0 || obj >= nt || t[obj].type != JT_OBJECT)
         return -1;
     for (int i = obj + 1; i + 1 < nt; i++) {
@@ -249,7 +235,7 @@ static int jt_obj_get(const char *j, JTok *t, int nt, int obj, const char *key) 
     return -1;
 }
 
-static int jt_nonnegative_int(const char *j, const JTok *t, const char *name) {
+JB_INTERNAL int jt_nonnegative_int(const char *j, const JTok *t, const char *name) {
     if (t->type != JT_PRIMITIVE || t->end <= t->start || t->end - t->start > 9)
         die2("expected non-negative integer", name);
     int v = 0;
@@ -270,7 +256,7 @@ static unsigned hex4(const char *s) {
     return v;
 }
 
-static size_t jt_string_copy(const char *j, const JTok *t, char *out) {
+JB_INTERNAL size_t jt_string_copy(const char *j, const JTok *t, char *out) {
     char *o = out;
     if (t->type != JT_STRING) {
         size_t n = (size_t)(t->end - t->start);
@@ -330,7 +316,7 @@ static size_t jt_string_copy(const char *j, const JTok *t, char *out) {
     return zn;
 }
 
-static char *jt_string(const char *j, const JTok *t) {
+JB_INTERNAL char *jt_string(const char *j, const JTok *t) {
     size_t capacity = (size_t)(t->end - t->start) * 3 + 1;
     char *z = xmalloc(capacity);
     (void)jt_string_copy(j, t, z);

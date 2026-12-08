@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
+#include "core/internal.h"
+
 /* CUDA accelerator for the transformer layers. The driver API and NVRTC are
  * loaded at run time and the kernels are compiled from the source below on
  * first use, so builds need neither CUDA headers nor nvcc. Without a driver,
@@ -2081,7 +2083,7 @@ static void dg_cuda_moe_tail(DGDevice x, DGDevice eo, DGDevice slot, DGDevice we
     dg_cuda_launch(DG_CUDA_MOE_TAIL, dg_cuda_blocks(tokens, 1, 1u << 30), 1, DG_CUDA_THREADS, args);
 }
 
-static const DGAccelOps *dg_accel(void) {
+JB_INTERNAL const DGAccelOps *dg_accel(void) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     static const DGAccelOps cuda = {"cuda",
                                     dg_cuda_matrix,
@@ -2118,9 +2120,7 @@ static const DGAccelOps *dg_accel(void) {
  * streams are introduced. CPU sessions remain fully concurrent. */
 static pthread_mutex_t jb_cuda_call_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-typedef uintptr_t JBAccelContext;
-
-static int jb_accel_context_enter(JBAccelContext *previous) {
+JB_INTERNAL int jb_accel_context_enter(JBAccelContext *previous) {
     if (!dg_cuda.ready)
         return 0;
     CUcontext context = NULL;
@@ -2130,7 +2130,7 @@ static int jb_accel_context_enter(JBAccelContext *previous) {
     return 1;
 }
 
-static int jb_accel_context_enter_quiet(JBAccelContext *previous) {
+JB_INTERNAL int jb_accel_context_enter_quiet(JBAccelContext *previous) {
     if (!dg_cuda.ready)
         return 0;
     CUcontext context = NULL;
@@ -2140,12 +2140,12 @@ static int jb_accel_context_enter_quiet(JBAccelContext *previous) {
     return 1;
 }
 
-static void jb_accel_context_leave(int entered, JBAccelContext previous) {
+JB_INTERNAL void jb_accel_context_leave(int entered, JBAccelContext previous) {
     if (entered)
         (void)dg_cuda.ctx_set((CUcontext)previous);
 }
 
-static int jb_accel_call_lock(const DGModel *model, JBAccelContext *previous) {
+JB_INTERNAL int jb_accel_call_lock(const DGModel *model, JBAccelContext *previous) {
     if (!model->accel)
         return 0;
     if (pthread_mutex_lock(&jb_cuda_call_mutex))
@@ -2159,7 +2159,7 @@ static int jb_accel_call_lock(const DGModel *model, JBAccelContext *previous) {
     return 1;
 }
 
-static void jb_accel_call_unlock(int locked, JBAccelContext previous) {
+JB_INTERNAL void jb_accel_call_unlock(int locked, JBAccelContext previous) {
     if (locked) {
         (void)dg_cuda.ctx_set((CUcontext)previous);
         (void)pthread_mutex_unlock(&jb_cuda_call_mutex);
@@ -2169,46 +2169,44 @@ static void jb_accel_call_unlock(int locked, JBAccelContext previous) {
 #ifndef JB_NO_MAIN
 /* After dg_accel(): why a present device runs nothing, or NULL; *log gets
  * NVRTC's log, empty unless compiling failed. Only the CLI reports it. */
-static const char *dg_accel_failure(const char **log) {
+JB_INTERNAL const char *dg_accel_failure(const char **log) {
     *log = dg_cuda.compile_log;
     return dg_cuda.ready ? NULL : dg_cuda.failure;
 }
 #endif
 #else
-typedef uintptr_t JBAccelContext;
-
-static int jb_accel_context_enter(JBAccelContext *previous) {
+JB_INTERNAL int jb_accel_context_enter(JBAccelContext *previous) {
     (void)previous;
     return 0;
 }
 
-static int jb_accel_context_enter_quiet(JBAccelContext *previous) {
+JB_INTERNAL int jb_accel_context_enter_quiet(JBAccelContext *previous) {
     (void)previous;
     return 0;
 }
 
-static void jb_accel_context_leave(int entered, JBAccelContext previous) {
+JB_INTERNAL void jb_accel_context_leave(int entered, JBAccelContext previous) {
     (void)entered;
     (void)previous;
 }
 
-static const DGAccelOps *dg_accel(void) {
+JB_INTERNAL const DGAccelOps *dg_accel(void) {
     return NULL;
 }
 
-static int jb_accel_call_lock(const DGModel *model, JBAccelContext *previous) {
+JB_INTERNAL int jb_accel_call_lock(const DGModel *model, JBAccelContext *previous) {
     (void)model;
     (void)previous;
     return 0;
 }
 
-static void jb_accel_call_unlock(int locked, JBAccelContext previous) {
+JB_INTERNAL void jb_accel_call_unlock(int locked, JBAccelContext previous) {
     (void)locked;
     (void)previous;
 }
 
 #ifndef JB_NO_MAIN
-static const char *dg_accel_failure(const char **log) {
+JB_INTERNAL const char *dg_accel_failure(const char **log) {
     *log = "";
     return NULL;
 }

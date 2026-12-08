@@ -28,7 +28,8 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           python3 tools/amalgamate.py --check
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -I. src/jb.c -lm -o jb-modular
+          python3 tools/check_version.py
+          make jb-modular CFLAGS=-O2 WARNFLAGS='-std=c11 -Wall -Wextra -pedantic -Werror'
           ./jb-modular --selftest
 
       - name: Configure MSVC
@@ -38,7 +39,7 @@ jobs:
       - name: Build and test
         if: runner.os != 'Windows'
         run: |
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 jb.c -lm -o jb
+          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 dist/jb.c -lm -o jb
           ./jb --selftest | tee selftest.json
 
       # ARM runners select the NEON backend, whose strict selftest also checks
@@ -48,10 +49,10 @@ jobs:
         if: runner.arch == 'ARM64'
         run: |
           grep -q '"kernels":"neon"' selftest.json
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -ffast-math jb.c -lm -o jb-fast
+          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -ffast-math dist/jb.c -lm -o jb-fast
           ./jb-fast --selftest | tee fast.json
           grep -q '"kernels":"neon"' fast.json
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -DJB_SCALAR jb.c -lm -o jb-scalar
+          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -DJB_SCALAR dist/jb.c -lm -o jb-scalar
           ./jb-scalar --selftest | tee scalar.json
           grep -q '"kernels":"scalar"' scalar.json
 
@@ -61,10 +62,10 @@ jobs:
       - name: CUDA build without a GPU
         if: runner.os == 'Linux'
         run: |
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -DJB_CUDA jb.c -lm -ldl -lpthread -o jb-cuda
+          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -DJB_CUDA dist/jb.c -lm -ldl -lpthread -o jb-cuda
           ./jb-cuda --selftest | tee cuda.json
           ! grep -q accelerator cuda.json
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -ffast-math -DJB_CUDA jb.c -lm -ldl -lpthread -o jb-cuda-fast
+          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -ffast-math -DJB_CUDA dist/jb.c -lm -ldl -lpthread -o jb-cuda-fast
           ./jb-cuda-fast --selftest | tee cuda-fast.json
           ! grep -q accelerator cuda-fast.json
 
@@ -82,21 +83,21 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cl /nologo /O2 /std:c11 /experimental:c11atomics /W4 /Fe:jb.exe jb.c
+          cl /nologo /O2 /std:c11 /experimental:c11atomics /W4 /Fe:jb.exe dist/jb.c
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\jb.exe --selftest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # MSVC implements OpenMP 2.0; keep the parallel loops in its form.
-          cl /nologo /O2 /std:c11 /experimental:c11atomics /W4 /openmp /arch:AVX2 /Fe:jb-openmp.exe jb.c
+          cl /nologo /O2 /std:c11 /experimental:c11atomics /W4 /openmp /arch:AVX2 /Fe:jb-openmp.exe dist/jb.c
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:OMP_NUM_THREADS = "4"
           $out = .\jb-openmp.exe --selftest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $out
           if ($out -notmatch '"kernels":"avx2"') { exit 1 }
-          cl /nologo /O2 /std:c11 /experimental:c11atomics /W4 /LD /DJB_NO_MAIN /DJB_SHARED /DJB_BUILD_SHARED /Fe:jb.dll jb.c
+          cl /nologo /O2 /std:c11 /experimental:c11atomics /W4 /LD /DJB_NO_MAIN /DJB_SHARED /DJB_BUILD_SHARED /Fe:jb.dll dist/jb.c
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cl /nologo /O2 /std:c11 /experimental:c11atomics /W4 /DJB_SHARED /I. test/installed_consumer.c jb.lib /Fe:installed-consumer.exe
+          cl /nologo /O2 /std:c11 /experimental:c11atomics /W4 /DJB_SHARED /Iinclude test/installed_consumer.c jb.lib /Fe:installed-consumer.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\installed-consumer.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -136,7 +137,7 @@ jobs:
 
       - name: Build and test
         run: |
-          gcc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror jb.c -lm -o jb
+          gcc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror dist/jb.c -lm -o jb
           ./jb --selftest
           rc=0
           ./jb missing-model decide examples/request.json 2>err.txt || rc=$?
@@ -146,8 +147,8 @@ jobs:
 
       - name: Library error path
         run: |
-          gcc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -DJB_NO_MAIN -I. \
-            examples/library.c jb.c -lm -o library
+          gcc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror -DJB_NO_MAIN -Iinclude \
+            examples/library.c dist/jb.c -lm -o library
           rc=0
           ./library missing-model 2>err.txt || rc=$?
           cat err.txt
@@ -185,7 +186,7 @@ jobs:
       - name: Build
         run: |
           gcc -O2 -march=skylake-avx512 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror ${{ matrix.flags }} \
-            jb.c -lm -o jb-avx512
+            dist/jb.c -lm -o jb-avx512
 
       # The selftest reports the kernels it tested; fail on a scalar fallback.
       - name: Selftest
@@ -213,7 +214,7 @@ jobs:
       - name: Build
         run: |
           gcc -O2 -mavx2 -mfma -mno-avx512f -DJB_AVX2_ONLY -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror \
-            ${{ matrix.flags }} -fopenmp jb.c -lm -o jb-avx2
+            ${{ matrix.flags }} -fopenmp dist/jb.c -lm -o jb-avx2
 
       - name: Selftest
         run: |
@@ -239,7 +240,7 @@ jobs:
         run: |
           clang -O1 -g -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror ${{ matrix.flags }} \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -fno-omit-frame-pointer jb.c -lm -o jb-asan
+            -fno-omit-frame-pointer dist/jb.c -lm -o jb-asan
 
       - name: Selftest and valid request (leak-checked)
         env:
@@ -262,7 +263,7 @@ jobs:
         run: |
           clang -O1 -g -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror ${{ matrix.flags }} \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -fno-omit-frame-pointer -DJB_NO_MAIN -I. examples/library.c jb.c -lm \
+            -fno-omit-frame-pointer -DJB_NO_MAIN -Iinclude examples/library.c dist/jb.c -lm \
             -o library-asan
           rc=0
           ./library-asan missing-model 2>err.txt || rc=$?
@@ -279,9 +280,9 @@ jobs:
       - name: Verify request fixture and shared-library ABI surface
         run: |
           echo '7eebd20b705f1f644adf6ee56148f753a46f8ceba75cc0f5a3e2d3c8951c76b0  examples/request.json' | sha256sum -c -
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -fPIC -shared -DJB_NO_MAIN -DJB_SHARED -DJB_BUILD_SHARED jb.c -lm -o libjb.so
+          cc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -fPIC -shared -DJB_NO_MAIN -DJB_SHARED -DJB_BUILD_SHARED dist/jb.c -lm -o libjb.so
           nm -D --defined-only libjb.so | grep -q ' jb_api_version$'
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -I. test/library_faults.c \
+          cc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -Iinclude test/library_faults.c \
             -L. -Wl,-rpath,'$ORIGIN' -ljb -lm -o library-faults
           ./library-faults
           test "$(nm -D --defined-only libjb.so | awk '$2 ~ /^[TDBR]$/ {print $3}' | grep -vc '^jb_')" -eq 0
@@ -318,7 +319,7 @@ jobs:
         run: |
           cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror \
             -fstack-protector-strong -D_FORTIFY_SOURCE=3 -fPIE -pie \
-            -Wl,-z,relro,-z,now,-z,noexecstack jb.c -lm -o jb-hardened
+            -Wl,-z,relro,-z,now,-z,noexecstack dist/jb.c -lm -o jb-hardened
           ./jb-hardened --selftest
 
       - name: Verify ELF hardening

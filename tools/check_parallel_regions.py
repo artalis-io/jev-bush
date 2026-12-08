@@ -10,7 +10,7 @@ die() or an allocator, and reports any parallel region that calls one.
 
 Calls through function pointers (the kernel dispatch table) are not
 followed, so dispatched kernels are checked as their own functions.
-Usage: tools/check_parallel_regions.py [jb.c]
+Usage: tools/check_parallel_regions.py [dist/jb.c]
 """
 import re
 import sys
@@ -73,7 +73,7 @@ def calls(text):
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else "jb.c"
+    path = sys.argv[1] if len(sys.argv) > 1 else "dist/jb.c"
     text = strip(open(path, encoding="utf-8").read())
     functions = {}
     for m in re.finditer(r"^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", text, re.M):

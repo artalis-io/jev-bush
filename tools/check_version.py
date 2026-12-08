@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # (path, pattern whose first group must equal VERSION)
 SITES = (
-    ("src/foundation.inc", r'#define JB_VERSION "([^"]+)"'),
+    ("src/core/foundation.h", r'#define JB_VERSION "([^"]+)"'),
     ("test/library_api.c", r'strcmp\(jb_version\(\), "([^"]+)"\)'),
 )
 

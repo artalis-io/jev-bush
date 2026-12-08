@@ -31,8 +31,8 @@ jobs:
           make clean
           make CFLAGS='-O3 -std=c11 -Wall -Wextra -pedantic -Werror' OMPFLAGS=-fopenmp
           cc -O3 -std=c11 -Wall -Wextra -pedantic -Werror -fopenmp \
-            -DJB_CANVAS_SEQUENTIAL jb.c -lm -o jb-sequential
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -I. \
+            -DJB_CANVAS_SEQUENTIAL dist/jb.c -lm -o jb-sequential
+          cc -O2 -std=c11 -Wall -Wextra -pedantic -Werror -Iinclude \
             test/library_model_faults.c libjb.a -fopenmp -lm -o library-model-faults
 
       - name: Verify authenticated golden and strict invariants

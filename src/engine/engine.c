@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
-static DGTensor *dg_layer_tensor(DGModel *m, int l, const char *tail) {
+#include "core/internal.h"
+
+JB_INTERNAL DGTensor *dg_layer_tensor(DGModel *m, int l, const char *tail) {
     char n[192];
     snprintf(n, sizeof n, "model.decoder.layers.%d.%s", l, tail);
     return dg_tensor(m, n);
 }
 
-static void dg_rope(float *x, int heads, int hd, const float *cv, const float *sv) {
+JB_INTERNAL void dg_rope(float *x, int heads, int hd, const float *cv, const float *sv) {
     int half = hd / 2;
     for (int h = 0; h < heads; h++) {
         float *v = x + (size_t)h * hd;
@@ -24,7 +26,7 @@ static void dg_norm_heads(float *x, int heads, int hd, DGTensor *scale) {
 
 enum { DG_CAUSAL, DG_CANVAS, DG_SUFFIX };
 
-static void jb_workspace_plan(size_t *used, size_t count, size_t element_size) {
+JB_INTERNAL void jb_workspace_plan(size_t *used, size_t count, size_t element_size) {
     *used = jb_align_up(*used, 64);
     *used = jb_size_add(*used, jb_size_mul(count, element_size));
 }
@@ -100,28 +102,7 @@ static size_t dg_workspace_bytes(const DGModel *m, int n, int old, int seq, int 
     return jb_size_add(persistent, attention > ff ? attention : ff);
 }
 
-typedef struct {
-    JBArena arena;
-    JBArena kv_arena;
-    JBArena control_arena;
-    size_t capacity, kv_capacity, control_capacity;
-    int active, kv_active, control_active;
-    /* The session's accelerator activations, or 0, and page-locked host
-     * memory for the staged K/V output, both from accel. */
-    const DGAccelOps *accel;
-    DGDevice device;
-    size_t device_bytes;
-    float *pinned;
-    size_t pinned_bytes;
-    /* Device scratch for work outside a forward pass, from accel. */
-    DGDevice scratch;
-    size_t scratch_bytes;
-#ifdef JB_PROFILE
-    JBProfile profile;
-#endif
-} DGWorkspace;
-
-static JBArena *dg_workspace_begin(DGWorkspace *workspace, size_t required) {
+JB_INTERNAL JBArena *dg_workspace_begin(DGWorkspace *workspace, size_t required) {
     if (workspace->active)
         die_status(JB_ERROR_INTERNAL, "inference workspace is already active");
     jb_arena_reserve(&workspace->arena, &workspace->capacity, required);
@@ -129,14 +110,14 @@ static JBArena *dg_workspace_begin(DGWorkspace *workspace, size_t required) {
     return &workspace->arena;
 }
 
-static void dg_workspace_end(DGWorkspace *workspace) {
+JB_INTERNAL void dg_workspace_end(DGWorkspace *workspace) {
     if (!workspace->active || workspace->arena.used ||
         workspace->arena.peak != workspace->arena.size)
         die_status(JB_ERROR_INTERNAL, "inference workspace plan mismatch");
     workspace->active = 0;
 }
 
-static void dg_workspace_destroy(DGWorkspace *workspace) {
+JB_INTERNAL void dg_workspace_destroy(DGWorkspace *workspace) {
     if (workspace->arena.allocation)
         jb_arena_free(&workspace->arena);
     if (workspace->kv_arena.allocation)
@@ -151,8 +132,6 @@ static void dg_workspace_destroy(DGWorkspace *workspace) {
         workspace->accel->free(workspace->scratch);
     memset(workspace, 0, sizeof *workspace);
 }
-
-static int dg_kv_width(int layer);
 
 /* Where layer l's K then V start in the staged K/V output, in floats. */
 static size_t dg_kv_stage_offset(int n, int l) {
@@ -266,7 +245,7 @@ static DGDeviceWork dg_device_begin(DGWorkspace *owner, const DGModel *m, int n,
 /* The session's device scratch, at least bytes, from the accelerator its
  * forward passes use; grown as needed, and 0 when the device is out of
  * memory, for callers that can do the work on the CPU instead. */
-static DGDevice dg_device_scratch(DGWorkspace *owner, size_t bytes) {
+JB_INTERNAL DGDevice dg_device_scratch(DGWorkspace *owner, size_t bytes) {
     if (owner->scratch_bytes < bytes) {
         if (owner->scratch)
             owner->accel->free(owner->scratch);
@@ -301,7 +280,7 @@ static void dg_nvfp4_qdq_accel(const DGModel *m, DGDevice out, DGDevice in, int 
     m->accel->nvfp4_qdq(out, in, tokens, cols, base, flag);
 }
 
-static JBArena *dg_control_begin(DGWorkspace *workspace, size_t required) {
+JB_INTERNAL JBArena *dg_control_begin(DGWorkspace *workspace, size_t required) {
     if (workspace->control_active)
         die_status(JB_ERROR_INTERNAL, "worker control storage is already active");
     jb_arena_reserve(&workspace->control_arena, &workspace->control_capacity, required);
@@ -309,7 +288,7 @@ static JBArena *dg_control_begin(DGWorkspace *workspace, size_t required) {
     return &workspace->control_arena;
 }
 
-static void dg_control_end(DGWorkspace *workspace) {
+JB_INTERNAL void dg_control_end(DGWorkspace *workspace) {
     if (!workspace->control_active ||
         workspace->control_arena.used != workspace->control_arena.size ||
         workspace->control_arena.peak != workspace->control_arena.size)
@@ -325,7 +304,7 @@ static size_t dg_forward_workspace_bytes(const DGModel *m, int n, int old, int s
     return jb_size_add(output, layers > tail ? layers : tail);
 }
 
-static int dg_kv_width(int layer) {
+JB_INTERNAL int dg_kv_width(int layer) {
     int full = layer % DG_FULL_EVERY == DG_FULL_EVERY - 1;
     return (full ? DG_FULL_KV_HEADS : DG_LOCAL_KV_HEADS) *
            (full ? DG_FULL_HEAD_DIM : DG_LOCAL_HEAD_DIM);
@@ -358,7 +337,7 @@ static void dg_kv_bind(JBArena *storage, DGKV *kv, int documents, const int *len
 }
 
 /* Prefix K/V has its own immutable lifetime and therefore owns an exact slab. */
-static void dg_kv_init(JBArena *storage, DGKV *kv, int documents, const int *lengths) {
+JB_INTERNAL void dg_kv_init(JBArena *storage, DGKV *kv, int documents, const int *lengths) {
     if (storage->allocation)
         die("K/V storage initialized twice");
     jb_arena_init(storage, dg_kv_bytes(documents, lengths));
@@ -366,8 +345,8 @@ static void dg_kv_init(JBArena *storage, DGKV *kv, int documents, const int *len
 }
 
 /* Per-request K/V reuses a grow-only worker slab across evaluation rows. */
-static void dg_worker_kv_begin(DGWorkspace *workspace, DGKV *kv, int documents,
-                               const int *lengths) {
+JB_INTERNAL void dg_worker_kv_begin(DGWorkspace *workspace, DGKV *kv, int documents,
+                                    const int *lengths) {
     if (workspace->kv_active)
         die_status(JB_ERROR_INTERNAL, "worker K/V storage is already active");
     size_t required = dg_kv_bytes(documents, lengths);
@@ -376,7 +355,7 @@ static void dg_worker_kv_begin(DGWorkspace *workspace, DGKV *kv, int documents,
     dg_kv_bind(&workspace->kv_arena, kv, documents, lengths);
 }
 
-static void dg_worker_kv_end(DGWorkspace *workspace, DGKV *kv, int documents) {
+JB_INTERNAL void dg_worker_kv_end(DGWorkspace *workspace, DGKV *kv, int documents) {
     JB_TICK(kv_free_start);
     if (!workspace->kv_active || workspace->kv_arena.used != workspace->kv_arena.size ||
         workspace->kv_arena.peak != workspace->kv_arena.size)
@@ -680,7 +659,7 @@ static void dg_attention_segments(DGModel *m, int l, float *x, int segments, int
 /* Routes one token: the top DG_TOPK experts of its router logits rt, and
  * their weights, a softmax over every expert renormalized over the chosen
  * ones and scaled per expert. */
-static void dg_route_token(const float *rt, const DGTensor *re, int *top, float *tw) {
+JB_INTERNAL void dg_route_token(const float *rt, const DGTensor *re, int *top, float *tw) {
     int ix[DG_TOPK];
     float ev[DG_TOPK];
     for (int k = 0; k < DG_TOPK; k++) {
@@ -1110,7 +1089,8 @@ static void dg_final_norm(DGModel *m, float *x, int n) {
         dg_rms(x + (size_t)t * DG_H, x + (size_t)t * DG_H, w, DG_H);
 }
 
-static void dg_prefill(DGModel *m, const int *prompt, int np, DGKV kv[DG_L], DGWorkspace *owner) {
+JB_INTERNAL void dg_prefill(DGModel *m, const int *prompt, int np, DGKV kv[DG_L],
+                            DGWorkspace *owner) {
     JBArena *workspace =
         dg_workspace_begin(owner, dg_forward_workspace_bytes(m, np, 0, np, 1, 0, 0));
     DGDeviceWork work = dg_device_begin(owner, m, np, 0);
@@ -1134,8 +1114,8 @@ static void dg_prefill(DGModel *m, const int *prompt, int np, DGKV kv[DG_L], DGW
     dg_workspace_end(owner);
 }
 
-static void dg_prefill_suffix(DGModel *m, const int *token, int n, const DGKV prefix[DG_L],
-                              DGKV kv[DG_L], DGWorkspace *owner) {
+JB_INTERNAL void dg_prefill_suffix(DGModel *m, const int *token, int n, const DGKV prefix[DG_L],
+                                   DGKV kv[DG_L], DGWorkspace *owner) {
     JBArena *workspace =
         dg_workspace_begin(owner, dg_forward_workspace_bytes(m, n, prefix[0].n, n, 1, 0, 0));
     DGDeviceWork work = dg_device_begin(owner, m, n, prefix[0].n);
@@ -1158,8 +1138,8 @@ static void dg_prefill_suffix(DGModel *m, const int *token, int n, const DGKV pr
     dg_workspace_end(owner);
 }
 
-static float *dg_decode(DGModel *m, DGKV kv[DG_L], int np, const int *canvas, int nc, int batch,
-                        size_t tail, DGWorkspace *owner) {
+JB_INTERNAL float *dg_decode(DGModel *m, DGKV kv[DG_L], int np, const int *canvas, int nc,
+                             int batch, size_t tail, DGWorkspace *owner) {
     JBArena *workspace = dg_workspace_begin(
         owner, dg_forward_workspace_bytes(m, nc * batch, kv[0].n, nc, batch, batch > 1, tail));
     DGDeviceWork work = dg_device_begin(owner, m, nc * batch, kv[0].n);
@@ -1180,9 +1160,9 @@ static float *dg_decode(DGModel *m, DGKV kv[DG_L], int np, const int *canvas, in
     return dec;
 }
 
-static void dg_prefill_suffix_multi(DGModel *m, const int *token, const int *lens, int batch,
-                                    int seq, const DGKV prefix[DG_L], DGKV *kv, const DGKV **cache,
-                                    DGKV *out, DGWorkspace *owner) {
+JB_INTERNAL void dg_prefill_suffix_multi(DGModel *m, const int *token, const int *lens, int batch,
+                                         int seq, const DGKV prefix[DG_L], DGKV *kv,
+                                         const DGKV **cache, DGKV *out, DGWorkspace *owner) {
     JBArena *workspace = dg_workspace_begin(
         owner, dg_forward_workspace_bytes(m, batch * seq, prefix[0].n, seq, batch, 0, 0));
     DGDeviceWork work = dg_device_begin(owner, m, batch * seq, prefix[0].n);
@@ -1212,9 +1192,9 @@ static void dg_prefill_suffix_multi(DGModel *m, const int *token, const int *len
     dg_workspace_end(owner);
 }
 
-static float *dg_decode_multi(DGModel *m, DGKV *kv, const int *doc, int segments, int seq,
-                              const int *canvas, const DGKV **cache, int *lens, size_t tail,
-                              DGWorkspace *owner) {
+JB_INTERNAL float *dg_decode_multi(DGModel *m, DGKV *kv, const int *doc, int segments, int seq,
+                                   const int *canvas, const DGKV **cache, int *lens, size_t tail,
+                                   DGWorkspace *owner) {
     int n = segments * seq;
     for (int s = 0; s < segments; s++)
         lens[s] = seq;
@@ -1246,12 +1226,12 @@ static float *dg_decode_multi(DGModel *m, DGKV *kv, const int *doc, int segments
     return x;
 }
 
-static void dg_decode_end(DGWorkspace *workspace) {
+JB_INTERNAL void dg_decode_end(DGWorkspace *workspace) {
     jb_arena_reset(&workspace->arena, 0);
     dg_workspace_end(workspace);
 }
 
-static void dg_prefix_free(DGPrefixCache *c) {
+JB_INTERNAL void dg_prefix_free(DGPrefixCache *c) {
     if (!c)
         return;
     dg_kv_free(&c->kv_storage);

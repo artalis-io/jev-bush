@@ -84,7 +84,7 @@ static int fuzz_fprintf(FILE *stream, const char *format, ...) {
 #define exit fuzz_exit
 #define fprintf fuzz_fprintf
 #define main jb_main
-#include "../jb.c"
+#include "../dist/jb.c"
 #undef malloc
 #undef calloc
 #undef realloc

@@ -15,7 +15,7 @@
  *   else  the whole input is a JSON request: parsing, canonicalization,
  *         request and question validation, and prompt construction.
  *
- * jb.c is included unchanged, and each input runs under an error frame as
+ * dist/jb.c is included unchanged, and each input runs under an error frame as
  * the library's entry points do, so die() unwinds instead of exiting.
  * Rejection is fine. Memory errors, undefined behavior, broken invariants,
  * and any allocation still live after an input (a leak, including on the
@@ -25,8 +25,8 @@
 #if defined(__MINGW32__) && !defined(__USE_MINGW_SETJMP_NON_SEH)
 #define __USE_MINGW_SETJMP_NON_SEH
 #endif
-/* Every system header jb.c uses, included before the macros below so they
- * rename calls inside jb.c only, never declarations in system headers. */
+/* Every system header dist/jb.c uses, included before the macros below so they
+ * rename calls inside dist/jb.c only, never declarations in system headers. */
 #include <ctype.h>
 #include <float.h>
 #include <locale.h>
@@ -80,7 +80,7 @@ static void fuzz_free(void *p) {
     free(p);
 }
 
-/* jb.c only exits when die() runs without an error frame, and every input
+/* dist/jb.c only exits when die() runs without an error frame, and every input
  * here runs under one. */
 static void fuzz_exit(int code) {
     (void)code;
@@ -100,7 +100,7 @@ static int fuzz_fprintf(FILE *f, const char *fmt, ...) {
 #define exit fuzz_exit
 #define fprintf fuzz_fprintf
 #define main jb_main
-#include "../jb.c"
+#include "../dist/jb.c"
 #undef malloc
 #undef calloc
 #undef realloc

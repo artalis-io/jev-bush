@@ -8,7 +8,7 @@ Inspect the actual headers, modules and build rules before editing.
 Keep changes focused and explain the behavior, validation and remaining limits.
 
 - Public namespace: `jb_` / `JB_`; project: Jev Bush / `jev-bush`; library `libjb`.
-- Edit `src/` modules and regenerate `jb.c`; never hand-edit the amalgamation.
+- Edit `src/` and `cli/`, then regenerate `dist/`; never hand-edit the amalgamation.
 - Strict scalar results are canonical; NEON, exact AVX-512 and strict CUDA must
   match them bit for bit. Never change probabilities as a side effect.
 - Use injected allocators, checked arithmetic and error frames; nothing inside an

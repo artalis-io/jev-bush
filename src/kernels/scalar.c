@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
-static float dg_f8e4m3_round(float x) {
+#include "core/internal.h"
+
+JB_INTERNAL float dg_f8e4m3_round(float x) {
     if (!(x > 0))
         return 0;
     if (x >= 448)
@@ -16,7 +18,7 @@ static float dg_f8e4m3_round(float x) {
     return da < db || (da == db && !(lo & 1)) ? a : b;
 }
 
-static float dg_e2m1_round(float x) {
+JB_INTERNAL float dg_e2m1_round(float x) {
     static const float q[8] = {0, .5f, 1, 1.5f, 2, 3, 4, 6};
     float a = fabsf(x);
     int best = 0;
@@ -32,7 +34,7 @@ static float dg_e2m1_round(float x) {
  * serves as the correctness reference, and an ISA-specific version selected
  * at compile time. The selftest checks both against a double-precision
  * oracle. */
-static void dg_nvfp4_qdq_ref(float *out, const float *in, int tokens, int cols, float base) {
+JB_INTERNAL void dg_nvfp4_qdq_ref(float *out, const float *in, int tokens, int cols, float base) {
     if (!jb_finitef(base) || !(base > 0) || cols % 32)
         die("invalid NVFP4 activation scale");
     for (int t = 0; t < tokens; t++)
@@ -58,7 +60,8 @@ static void dg_nvfp4_qdq_ref(float *out, const float *in, int tokens, int cols, 
 /* The reference quantizer's arithmetic, block for block, spread over the
  * OpenMP team: the vector backends use it, and it matches the reference byte
  * for byte. The scalar build keeps the serial reference as its oracle. */
-static void dg_nvfp4_qdq_parallel(float *out, const float *in, int tokens, int cols, float base) {
+JB_INTERNAL void dg_nvfp4_qdq_parallel(float *out, const float *in, int tokens, int cols,
+                                       float base) {
     if (!jb_finitef(base) || !(base > 0) || cols % 32)
         die("invalid NVFP4 activation scale");
     int nb = cols / 16, blocks = tokens * nb, nonfinite = 0;
@@ -98,13 +101,13 @@ static void dg_nvfp4_qdq_parallel(float *out, const float *in, int tokens, int c
 }
 
 /* Produces the activation layout the selected dg_nvfp4_mm kernel expects. */
-static void dg_nvfp4_qdq(float *out, const float *in, int tokens, int cols, float base) {
+JB_INTERNAL void dg_nvfp4_qdq(float *out, const float *in, int tokens, int cols, float base) {
     dg_kernels()->nvfp4_qdq(out, in, tokens, cols, base);
 }
 
 /* x in the dg_nvfp4_qdq_ref layout. */
-static void dg_nvfp4_mm_ref(const uint8_t *wd, const uint8_t *sd, float global, const float *x,
-                            float *y, int tokens, int rows, int cols) {
+JB_INTERNAL void dg_nvfp4_mm_ref(const uint8_t *wd, const uint8_t *sd, float global, const float *x,
+                                 float *y, int tokens, int rows, int cols) {
     {
         int r;
 #ifdef _OPENMP
@@ -152,7 +155,7 @@ static float dg_float_bits(uint32_t u) {
 /* Rounds x log2(e) half away from zero to n, reduces x by n ln 2 in two
  * parts, the first exact for |n| <= 150, and scales a minimax polynomial by
  * 2^n, in two steps outside the normal exponent range. */
-static float dg_expf(float x) {
+JB_INTERNAL float dg_expf(float x) {
     if (x != x)
         return x;
     if (x > 88.72283935546875f)
@@ -180,7 +183,7 @@ static float dg_expf(float x) {
 /* Odd polynomial below 0.625, 1 - 2 / (e^2|x| + 1) above, and +-1 from 10,
  * where the result rounds to 1. Tiny arguments return themselves, keeping
  * the sign of zero. */
-static float dg_tanhf(float x) {
+JB_INTERNAL float dg_tanhf(float x) {
     float a = x < 0 ? -x : x;
     if (a < 0x1p-12f)
         return x;
@@ -204,7 +207,7 @@ static double dg_double_bits(uint64_t u) {
     return x;
 }
 
-static uint64_t dg_bits_double(double x) {
+JB_INTERNAL uint64_t dg_bits_double(double x) {
     uint64_t u;
     memcpy(&u, &x, sizeof u);
     return u;
@@ -213,7 +216,7 @@ static uint64_t dg_bits_double(double x) {
 /* fdlibm's __ieee754_exp, under 1 ulp: x = k ln 2 + r in two parts, a
  * rational approximation of e^r, and k added to the exponent bits, scaled
  * in two steps below the normal range. The router's softmax uses it. */
-static double dg_exp(double x) {
+JB_INTERNAL double dg_exp(double x) {
     static const double ln2_hi = 6.93147180369123816490e-01, ln2_lo = 1.90821492927058770002e-10,
                         inv_ln2 = 1.44269504088896338700e+00, p1 = 1.66666666666666019037e-01,
                         p2 = -2.77777777770155933842e-03, p3 = 6.61375632143793436117e-05,
@@ -254,25 +257,25 @@ static double dg_exp(double x) {
     return dg_double_bits(dg_bits_double(y) + ((uint64_t)(int64_t)(k + 1000) << 52)) * two_m1000;
 }
 #else
-static float dg_expf(float x) {
+JB_INTERNAL float dg_expf(float x) {
     return expf(x);
 }
 
-static float dg_tanhf(float x) {
+JB_INTERNAL float dg_tanhf(float x) {
     return tanhf(x);
 }
 
-static double dg_exp(double x) {
+JB_INTERNAL double dg_exp(double x) {
     return exp(x);
 }
 #endif
 
-static float dg_gelu(float x) {
+JB_INTERNAL float dg_gelu(float x) {
     return .5f * x * (1.0f + dg_tanhf(.7978845608028654f * (x + .044715f * x * x * x)));
 }
 
-static DGNvMatrix dg_nvfp4_matrix(const DGTensor *w, const DGTensor *s, const DGTensor *g, int rows,
-                                  int cols) {
+JB_INTERNAL DGNvMatrix dg_nvfp4_matrix(const DGTensor *w, const DGTensor *s, const DGTensor *g,
+                                       int rows, int cols) {
     if (w->dtype != DG_U8 || w->nd != 2 || w->shape[0] != (uint64_t)rows ||
         w->shape[1] != (uint64_t)cols / 2 || s->dtype != DG_F8E4M3 || s->nd != 2 ||
         s->shape[0] != (uint64_t)rows || s->shape[1] != (uint64_t)cols / 16 || g->dtype != DG_F32 ||
@@ -284,11 +287,6 @@ static DGNvMatrix dg_nvfp4_matrix(const DGTensor *w, const DGTensor *s, const DG
 }
 
 #if defined(JB_HAVE_AVX512) && JB_STRICT_MATH
-static JB_TARGET_AVX512 void dg_mm_exact_avx512(const uint8_t *data, const float *x, float *y,
-                                                int tokens, int rows, int cols);
-static JB_TARGET_AVX512 void dg_nvfp4_exact_avx512(const uint8_t *wd, const uint8_t *sd,
-                                                   float global, const float *x, float *y,
-                                                   int tokens, int rows, int cols);
 #endif
 
 static void dg_nvfp4_product(const DGNvMatrix *m, const float *x, float *y, int tokens, int rows,
@@ -303,8 +301,8 @@ static void dg_nvfp4_product(const DGNvMatrix *m, const float *x, float *y, int 
 }
 
 /* x comes from dg_nvfp4_qdq, in the layout the selected kernel expects. */
-static void dg_nvfp4_mm(const DGTensor *w, const DGTensor *s, const DGTensor *g, const float *x,
-                        float *y, int tokens, int rows, int cols) {
+JB_INTERNAL void dg_nvfp4_mm(const DGTensor *w, const DGTensor *s, const DGTensor *g,
+                             const float *x, float *y, int tokens, int rows, int cols) {
     DGNvMatrix m = dg_nvfp4_matrix(w, s, g, rows, cols);
     dg_nvfp4_product(&m, x, y, tokens, rows, cols);
 }
@@ -323,23 +321,23 @@ static void dg_gelu_gate(const float *g, float *h, int n) {
 
 /* The gated product as separate steps: two backend matrix products, then
  * GELU, for backends without a fused form. */
-static void dg_nvfp4_gated_each(const DGNvMatrix *gate, const DGNvMatrix *up, const float *x,
-                                float *g, float *h, int tokens, int rows, int cols) {
+JB_INTERNAL void dg_nvfp4_gated_each(const DGNvMatrix *gate, const DGNvMatrix *up, const float *x,
+                                     float *g, float *h, int tokens, int rows, int cols) {
     dg_nvfp4_product(gate, x, g, tokens, rows, cols);
     dg_nvfp4_product(up, x, h, tokens, rows, cols);
     dg_gelu_gate(g, h, tokens * rows);
 }
 
 /* gelu(gate x) * (up x) for one expert; g is scratch. */
-static void dg_nvfp4_gated(const DGNvExpert *v, const float *x, float *g, float *h, int tokens,
-                           int rows, int cols) {
+JB_INTERNAL void dg_nvfp4_gated(const DGNvExpert *v, const float *x, float *g, float *h, int tokens,
+                                int rows, int cols) {
     DGNvMatrix gate = dg_nvfp4_matrix(v->wg, v->sg, v->gg, rows, cols),
                up = dg_nvfp4_matrix(v->wu, v->su, v->gu, rows, cols);
     dg_kernels()->nvfp4_gated(&gate, &up, x, g, h, tokens, rows, cols);
 }
 
-static void dg_mm_data_ref(const uint8_t *data, const float *x, float *y, int tokens, int rows,
-                           int cols) {
+JB_INTERNAL void dg_mm_data_ref(const uint8_t *data, const float *x, float *y, int tokens, int rows,
+                                int cols) {
     {
         int r;
 #ifdef _OPENMP
@@ -361,8 +359,8 @@ static void dg_mm_data_ref(const uint8_t *data, const float *x, float *y, int to
     }
 }
 
-static void dg_mm_data(const uint8_t *data, const float *x, float *y, int tokens, int rows,
-                       int cols) {
+JB_INTERNAL void dg_mm_data(const uint8_t *data, const float *x, float *y, int tokens, int rows,
+                            int cols) {
     if (tokens < 1 || tokens > JB_MAX_CTX)
         die("DiffusionGemma sequence exceeds context limit");
     /* The SIMD kernels tile row pairs; every model matrix has an even row
@@ -372,7 +370,8 @@ static void dg_mm_data(const uint8_t *data, const float *x, float *y, int tokens
     dg_kernels()->bf16_mm(data, x, y, tokens, rows, cols);
 }
 
-static void dg_mm(const DGTensor *w, const float *x, float *y, int tokens, int rows, int cols) {
+JB_INTERNAL void dg_mm(const DGTensor *w, const float *x, float *y, int tokens, int rows,
+                       int cols) {
     if (w->nd != 2 || w->shape[0] != (uint64_t)rows || w->shape[1] != (uint64_t)cols)
         die2("bad matrix shape", w->name);
 #if defined(JB_HAVE_AVX512) && JB_STRICT_MATH
@@ -384,8 +383,8 @@ static void dg_mm(const DGTensor *w, const float *x, float *y, int tokens, int r
     dg_mm_data(w->data, x, y, tokens, rows, cols);
 }
 
-static void dg_mv_slice(const DGTensor *w, uint64_t base, const float *x, float *y, int rows,
-                        int cols) {
+JB_INTERNAL void dg_mv_slice(const DGTensor *w, uint64_t base, const float *x, float *y, int rows,
+                             int cols) {
     {
         int r;
 #ifdef _OPENMP
@@ -409,8 +408,8 @@ static void dg_mv_slice(const DGTensor *w, uint64_t base, const float *x, float 
  * rewrites in place; terms has room for DG_VOCAB doubles. The softcap and
  * the softmax terms are computed in parallel, one value each; the maximum,
  * the top 20 and the sums run in order, as the reference's do. */
-static double dg_slot_logits_entropy(int n, int **label_ids, const int *label_n,
-                                     double **label_score, float *logits, double *terms) {
+JB_INTERNAL double dg_slot_logits_entropy(int n, int **label_ids, const int *label_n,
+                                          double **label_score, float *logits, double *terms) {
     if (n < 1 || n > DG_AUTO_READ_MAX_QUESTIONS)
         die("bad DiffusionGemma answer slot count");
     /* vLLM returns top-20 plus the sorted union of requested label ids at
@@ -511,41 +510,42 @@ static double dg_slot_logits_entropy(int n, int **label_ids, const int *label_n,
 }
 
 /* The reference RMS scale factor: a sequential double sum of squares. */
-static float dg_rms_inverse(const float *x, int n) {
+JB_INTERNAL float dg_rms_inverse(const float *x, int n) {
     double ss = 0.0;
     for (int i = 0; i < n; i++)
         ss += (double)x[i] * x[i];
     return 1.0f / sqrtf((float)(ss / n) + 1e-6f);
 }
 
-static void dg_rms_ref(float *y, const float *x, const DGTensor *scale, int n) {
+JB_INTERNAL void dg_rms_ref(float *y, const float *x, const DGTensor *scale, int n) {
     float q = dg_rms_inverse(x, n);
     for (int i = 0; i < n; i++)
         y[i] = x[i] * q * (scale ? dg_at(scale, i) : 1.0f);
 }
 
-static void dg_rms(float *y, const float *x, const DGTensor *scale, int n) {
+JB_INTERNAL void dg_rms(float *y, const float *x, const DGTensor *scale, int n) {
     dg_kernels()->rms(y, x, scale, n);
 }
 
-static double dg_dot_ref(const float *a, const float *b, int n) {
+JB_INTERNAL double dg_dot_ref(const float *a, const float *b, int n) {
     double s = 0;
     for (int i = 0; i < n; i++)
         s += (double)a[i] * b[i];
     return s;
 }
 
-static double dg_dot(const float *a, const float *b, int n) {
+JB_INTERNAL double dg_dot(const float *a, const float *b, int n) {
     return dg_kernels()->dot(a, b, n);
 }
 
 /* One backend dot per key, for backends without a batched form. */
-static void dg_dots_each(const float *a, const float *b, size_t stride, int keys, int n,
-                         float *out) {
+JB_INTERNAL void dg_dots_each(const float *a, const float *b, size_t stride, int keys, int n,
+                              float *out) {
     for (int j = 0; j < keys; j++)
         out[j] = (float)dg_dot(a, b + (size_t)j * stride, n);
 }
 
-static void dg_dots(const float *a, const float *b, size_t stride, int keys, int n, float *out) {
+JB_INTERNAL void dg_dots(const float *a, const float *b, size_t stride, int keys, int n,
+                         float *out) {
     dg_kernels()->dots(a, b, stride, keys, n, out);
 }

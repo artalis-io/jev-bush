@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
+#include "core/internal.h"
+
 /* AVX2 backend. */
 #if defined(JB_HAVE_AVX2)
 static JB_TARGET_AVX2 __m256 dg_bf16x8(const uint8_t *p) {
@@ -13,8 +15,8 @@ static JB_TARGET_AVX2 float dg_hsum8(__m256 x) {
     return _mm_cvtss_f32(h);
 }
 
-static JB_TARGET_AVX2 void dg_mm_data_avx2(const uint8_t *data, const float *x, float *y,
-                                           int tokens, int rows, int cols) {
+JB_INTERNAL JB_TARGET_AVX2 void dg_mm_data_avx2(const uint8_t *data, const float *x, float *y,
+                                                int tokens, int rows, int cols) {
     if (rows % 2)
         die("AVX2 matrix row count must be even");
     {
@@ -70,9 +72,9 @@ static JB_TARGET_AVX2 void dg_nvfp4_weights16_avx2(const uint8_t *q, float scale
 
 /* Decode each packed 16-weight block entirely in registers, retaining the
  * reference interleaved lane order and reusing it across four tokens. */
-static JB_TARGET_AVX2 void dg_nvfp4_mm_avx2(const uint8_t *wd, const uint8_t *sd, float global,
-                                            const float *x, float *y, int tokens, int rows,
-                                            int cols) {
+JB_INTERNAL JB_TARGET_AVX2 void dg_nvfp4_mm_avx2(const uint8_t *wd, const uint8_t *sd, float global,
+                                                 const float *x, float *y, int tokens, int rows,
+                                                 int cols) {
     {
         int r;
 #ifdef _OPENMP
@@ -108,7 +110,8 @@ static JB_TARGET_AVX2 double dg_hsum4d(__m256d x) {
     return _mm_cvtsd_f64(h);
 }
 
-static JB_TARGET_AVX2 void dg_rms_avx2(float *y, const float *x, const DGTensor *scale, int n) {
+JB_INTERNAL JB_TARGET_AVX2 void dg_rms_avx2(float *y, const float *x, const DGTensor *scale,
+                                            int n) {
     __m256d a = _mm256_setzero_pd(), b = a;
     int i = 0;
     for (; i + 7 < n; i += 8) {
@@ -135,7 +138,7 @@ static JB_TARGET_AVX2 void dg_rms_avx2(float *y, const float *x, const DGTensor 
         y[i] = x[i] * q * (scale ? dg_at(scale, i) : 1.0f);
 }
 
-static JB_TARGET_AVX2 double dg_dot_avx2(const float *a, const float *b, int n) {
+JB_INTERNAL JB_TARGET_AVX2 double dg_dot_avx2(const float *a, const float *b, int n) {
     __m256d s0 = _mm256_setzero_pd(), s1 = s0;
     int i = 0;
     for (; i + 7 < n; i += 8) {
