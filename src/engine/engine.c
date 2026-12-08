@@ -117,6 +117,14 @@ JB_INTERNAL void dg_workspace_end(DGWorkspace *workspace) {
     workspace->active = 0;
 }
 
+/* Ends the call with JB_ERROR_CANCELLED once its cancellation flag is set.
+ * Called between layers and decodes, never inside an OpenMP region; reading
+ * the flag does not affect what an uncancelled call computes. */
+JB_INTERNAL void dg_check_cancel(const DGWorkspace *workspace) {
+    if (workspace->cancel && atomic_load_explicit(workspace->cancel, memory_order_relaxed))
+        die_status(JB_ERROR_CANCELLED, "decision cancelled");
+}
+
 JB_INTERNAL void dg_workspace_destroy(DGWorkspace *workspace) {
     if (workspace->arena.allocation)
         jb_arena_free(&workspace->arena);
@@ -1101,8 +1109,10 @@ JB_INTERNAL void dg_prefill(DGModel *m, const int *prompt, int np, DGKV kv[DG_L]
     JB_TO(embedding, embed_start);
     if (device)
         dg_accel_enter(m, device, enc, np);
-    for (int l = 0; l < DG_L; l++)
+    for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         dg_layer(m, l, enc, np, 0, NULL, &kv[l], DG_CAUSAL, 1, workspace, device);
+    }
     if (device) {
         int zero = 0;
         dg_accel_leave(m, device, enc, np);
@@ -1126,8 +1136,10 @@ JB_INTERNAL void dg_prefill_suffix(DGModel *m, const int *token, int n, const DG
     JB_TO(embedding, embed_start);
     if (device)
         dg_accel_enter(m, device, x, n);
-    for (int l = 0; l < DG_L; l++)
+    for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         dg_layer(m, l, x, n, prefix[l].n, &prefix[l], &kv[l], DG_SUFFIX, 1, workspace, device);
+    }
     if (device) {
         dg_accel_leave(m, device, x, n);
         dg_kv_download(m, device, n);
@@ -1150,8 +1162,10 @@ JB_INTERNAL float *dg_decode(DGModel *m, DGKV kv[DG_L], int np, const int *canva
     JB_TO(embedding, embed_start);
     if (device)
         dg_accel_enter(m, device, dec, nc * batch);
-    for (int l = 0; l < DG_L; l++)
+    for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         dg_layer(m, l, dec, nc * batch, np, &kv[l], NULL, DG_CANVAS, batch, workspace, device);
+    }
     if (device)
         dg_accel_leave(m, device, dec, nc * batch);
     JB_TICK(norm_start);
@@ -1174,6 +1188,7 @@ JB_INTERNAL void dg_prefill_suffix_multi(DGModel *m, const int *token, const int
     if (device)
         dg_accel_enter(m, device, x, batch * seq);
     for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         for (int b = 0; b < batch; b++) {
             cache[b] = &prefix[l];
             out[b] = kv[(size_t)b * DG_L + l];
@@ -1214,6 +1229,7 @@ JB_INTERNAL float *dg_decode_multi(DGModel *m, DGKV *kv, const int *doc, int seg
     if (device)
         dg_accel_enter(m, device, x, n);
     for (int l = 0; l < DG_L; l++) {
+        dg_check_cancel(owner);
         for (int s = 0; s < segments; s++)
             cache[s] = &kv[(size_t)doc[s] * DG_L + l];
         dg_layer_multi(m, l, x, segments, seq, cache, lens, NULL, DG_CANVAS, workspace, device);

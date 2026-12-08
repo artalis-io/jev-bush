@@ -29,8 +29,8 @@ serving machinery. Adopted 8 December 2026.
 | --- | --- | --- |
 | 1 | Governance, license and docs skeleton | **Done** (PR #32) |
 | 2 | Layout move to the Inkleberry structure | **Done** (PR #33) |
-| 3 | Build, install and packaging parity | **Done**, pending review |
-| 4 | Provider v-table, cancellation and artifact verification | Not started |
+| 3 | Build, install and packaging parity | **Done** (PR #34) |
+| 4 | Provider v-table, cancellation and artifact verification | **Done**, pending review |
 | 5 | Serving: copied core, Keel transport, OpenJev HTTP API, `apps/serve`, `deploy/` | Not started |
 | 6 | Formal models, HTTP/service qualification, validation receipts | Not started |
 | 7 | Release v0.4.0 with a qualification record | Not started |
@@ -88,12 +88,26 @@ serving machinery. Adopted 8 December 2026.
 
 ### 4. Provider seam
 
-- `include/jb_infer.h`: `jb_infer_api_v1` (model/session/request lifecycle,
-  capabilities, memory plan, one result event per decision).
-- Cooperative cancellation checked at layer and canvas boundaries. A completed
-  result never changes.
-- SHA-256 verification of `tokenizer.json` and every shard at load.
-- Error frames stay inside the library and never cross the provider boundary.
+Design: [provider ABI](design/provider-abi.md); contract:
+[inference ABI](inference-abi.md).
+
+- `include/jb_infer.h`: `jb_infer_api_v1` 1.0, obtained with
+  `jb_infer_get_api`. Model, session and request handles; one result event per
+  decision; capabilities; memory information; logger and artifact-manifest
+  extensions. Implemented in `src/infer/provider.c` over the public library.
+- Cooperative cancellation: a per-request flag checked before every
+  transformer layer, outside OpenMP regions. Cancelled calls return the new
+  `JB_ERROR_CANCELLED` and leave the session reusable; other failures still
+  poison it.
+- Artifact verification: SHA-256 of the tokenizer bytes parsed and of each
+  mapped shard. SHA-256 moves to `src/core/sha256.c` as a streaming,
+  allocation-free implementation checked against `hashlib`.
+- `src/platform/host_posix.c`, `host_win.c`: monotonic clock and file mapping.
+- `jb.h` keeps every structure and `JB_API_VERSION` 3; the ABI fixture gains
+  the provider records and the new status as additive entries.
+- `test/provider.c` runs the CPU contract in `make check`, and the
+  model-backed checks (verification, run, cancellation before and during a
+  run, identical answers afterwards) in the release workflow.
 
 ### 5. Serving
 
@@ -130,7 +144,8 @@ serving machinery. Adopted 8 December 2026.
 | Provider seam | Add `jb_infer_api_v1` with cooperative in-flight cancellation |
 | Layout | Full split into translation units; amalgamation in `dist/` |
 | License | Apache-2.0 for the whole project |
-| Error model | Keep `setjmp`/`longjmp` frames inside the library for now |
+| Error model | Keep `setjmp`/`longjmp` frames inside the library; the provider never crosses them |
+| Public API version | `jb.h` stays at version 3; provider additions are versioned in `jb_infer.h` |
 | Formal scope | Serving-lifecycle scopes only (see phase 6) |
 | Environment prefix | `JB_`, and `JB_SERVE_*` for the server |
 | Concurrency | One worker per server process. Scale with processes |

@@ -34,7 +34,6 @@ JB_INTERNAL void db_json_string(DGBuf *b, const char *s, int ascii);
 JB_INTERNAL void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at, int sort_keys,
                                int ascii);
 JB_INTERNAL char *dg_text_of(const char *j, JTok *t, int nt, int at);
-JB_INTERNAL void dg_sha256(const uint8_t *p, size_t n, uint8_t out[32]);
 #if (!defined(JB_NO_MAIN))
 JB_INTERNAL char *read_all(const char *path, size_t *nn);
 #endif

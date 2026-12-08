@@ -3,7 +3,11 @@
 """Compare the public ABI layout a probe prints with the recorded fixture.
 
 Usage: test/abi_contract.py PROBE [FIXTURE]
-       test/abi_contract.py --write PROBE [FIXTURE]   (only with an API-version bump)
+       test/abi_contract.py --write PROBE [FIXTURE]
+
+A recorded entry never changes within an API version: changing one needs a new
+JB_API_VERSION and fixture. Additions (new statuses, provider records) are
+compatible and are recorded with --write.
 """
 import json
 import subprocess
@@ -31,10 +35,15 @@ def main() -> None:
     if actual["JB_API_VERSION"] != expected["JB_API_VERSION"]:
         raise SystemExit(f"JB_API_VERSION is {actual['JB_API_VERSION']}; record a new fixture "
                          f"instead of editing {fixture.name}")
-    changed = sorted(k for k in expected.keys() | actual.keys() if expected.get(k) != actual.get(k))
+    changed = sorted(k for k in expected if expected[k] != actual.get(k))
     if changed:
-        lines = [f"  {k}: recorded {expected.get(k)}, built {actual.get(k)}" for k in changed]
+        lines = [f"  {k}: recorded {expected[k]}, built {actual.get(k)}" for k in changed]
         raise SystemExit("public ABI differs from " + fixture.name + ":\n" + "\n".join(lines))
+    # Additions are compatible but deliberate: record them with --write.
+    added = sorted(actual.keys() - expected.keys())
+    if added:
+        raise SystemExit(f"new public ABI entries not in {fixture.name}; record them with "
+                         f"--write: {', '.join(added)}")
     print(f"public ABI matches {fixture.name} ({len(expected)} entries)")
 
 

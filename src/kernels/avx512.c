@@ -65,6 +65,7 @@ JB_INTERNAL void dg_prepare_exact_model(DGModel *m) {
         }
     }
     m->exact_weights = xmalloc(bytes);
+    m->exact_bytes = bytes;
     for (size_t i = 0; i < m->nt; i++)
         if (m->tensor[i].exact_offset)
             m->tensor[i].exact = m->exact_weights + m->tensor[i].exact_offset - 1;

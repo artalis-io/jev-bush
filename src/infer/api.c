@@ -7,8 +7,13 @@ static void jb_call_cleanup(void *context) {
     jb_profile_active = NULL;
 #endif
     jb_session *session = cleanup->session;
-    if (session->workspace.active || session->workspace.kv_active ||
-        session->workspace.control_active)
+    /* A failure inside inference leaves the session unusable, except a
+     * cancellation: every workspace begin reserves its arena afresh and the
+     * prefix cache installs only complete entries, so clearing the active
+     * flags below is enough to reuse the session. */
+    if (jb_failure_status() != JB_ERROR_CANCELLED &&
+        (session->workspace.active || session->workspace.kv_active ||
+         session->workspace.control_active))
         session->poisoned = 1;
     session->workspace.active = 0;
     session->workspace.kv_active = 0;
@@ -49,7 +54,8 @@ const char *jb_status_string(jb_status status) {
                                        "model error",
                                        "request error",
                                        "out of memory",
-                                       "internal error"};
+                                       "internal error",
+                                       "cancelled"};
     return (unsigned)status < sizeof text / sizeof *text ? text[status] : "unknown error";
 }
 
@@ -75,7 +81,8 @@ static void jb_model_load_cleanup(void *context) {
 }
 
 static jb_status jb_model_load_impl(const char *model_directory, jb_model **out_model,
-                                    jb_allocator allocator, void *log_context, jb_log_fn log) {
+                                    jb_allocator allocator, void *log_context, jb_log_fn log,
+                                    const DGArtifactManifest *manifest) {
     const jb_allocator *previous_allocator = jb_active_allocator;
     jb_active_allocator = &allocator;
     jb_model *volatile model = NULL;
@@ -95,7 +102,9 @@ static jb_status jb_model_load_impl(const char *model_directory, jb_model **out_
     atomic_init(&model->references, 1);
     jb_cleanup_push(&frame, jb_model_load_cleanup, model);
     dg_load(&model->model, model_directory);
-    dgt_load(&model->tokenizer, model_directory);
+    if (manifest)
+        dg_verify_shards(&model->model, manifest);
+    dgt_load(&model->tokenizer, model_directory, manifest ? manifest->tokenizer_sha256 : NULL);
     if (model->model.nvfp4)
         (void)dg_accel();
     model->load_context_entered = jb_accel_context_enter(&model->load_context);
@@ -133,7 +142,25 @@ jb_status jb_model_load_ex(const char *model_directory, const jb_model_options *
         log_context = options->log_context;
         log = options->log;
     }
-    return jb_model_load_impl(model_directory, out_model, allocator, log_context, log);
+    return jb_model_load_impl(model_directory, out_model, allocator, log_context, log, NULL);
+}
+
+/* The provider's load: the public options plus an artifact manifest. */
+JB_INTERNAL jb_status jb_model_load_manifest(const char *model_directory, jb_allocator allocator,
+                                             void *log_context, jb_log_fn log,
+                                             const DGArtifactManifest *manifest,
+                                             jb_model **out_model) {
+    if (out_model)
+        *out_model = NULL;
+    if (!model_directory || !out_model)
+        return jb_invalid("model directory and output pointer are required");
+    if (!jb_allocator_valid(&allocator))
+        return jb_invalid("allocator is incomplete");
+    return jb_model_load_impl(model_directory, out_model, allocator, log_context, log, manifest);
+}
+
+JB_INTERNAL void jb_model_memory(const jb_model *model, uint64_t *mapped, uint64_t *owned) {
+    dg_model_memory(&model->model, mapped, owned);
 }
 
 jb_status jb_model_load(const char *model_directory, jb_model **out_model) {
@@ -557,6 +584,11 @@ static jb_status jb_session_release(jb_session *session, jb_status status) {
         return status;
     }
     snprintf(session->error, sizeof session->error, "%s", jb_error_message);
+    if (status == JB_ERROR_CANCELLED) {
+        /* Requested by the caller: not an error worth logging. */
+        atomic_flag_clear_explicit(&session->busy, memory_order_release);
+        return status;
+    }
     char message[sizeof session->error];
     memcpy(message, session->error, sizeof message);
     jb_model *model = session->model;
@@ -580,6 +612,30 @@ static jb_status jb_session_ready(jb_session *session) {
 
 const char *jb_session_last_error(const jb_session *session) {
     return session ? session->error : "";
+}
+
+/* The provider's decision call: a JSON request that the flag, written by
+ * another thread, can cancel between layers. Statistics are copied out on
+ * success. */
+JB_INTERNAL jb_status jb_session_run_json(jb_session *session, const char *request_json,
+                                          size_t request_length, const atomic_uint *cancel,
+                                          char **out_json, size_t *out_length, DGCallStats *stats) {
+    if (out_json)
+        *out_json = NULL;
+    if (out_length)
+        *out_length = 0;
+    if (!jb_session_acquire(session))
+        return jb_invalid("session is already in use by another call");
+    jb_status ready = jb_session_ready(session);
+    if (ready != JB_OK)
+        return jb_session_release(session, ready);
+    session->workspace.cancel = cancel;
+    jb_status status =
+        jb_session_decide_json_call(session, request_json, request_length, out_json, out_length);
+    session->workspace.cancel = NULL;
+    if (status == JB_OK && stats)
+        *stats = session->workspace.last;
+    return jb_session_release(session, status);
 }
 
 jb_status jb_session_decide_json(jb_session *session, const char *request_json,

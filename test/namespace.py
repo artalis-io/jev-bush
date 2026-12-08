@@ -4,7 +4,8 @@
 
 Usage: test/namespace.py LIBRARY...
 
-Checks that include/jb.h declares only jb_ functions/types and JB_ macros, and
+Checks that the public headers (include/*.h) declare only jb_ functions and
+types and JB_ macros, and
 that every defined external symbol in each given static or shared library is
 a jb_ function. Internals are static in the amalgamation that libraries are
 built from, so names such as die or xmalloc must never appear.
@@ -18,29 +19,35 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def header_names() -> set:
-    text = (ROOT / "include/jb.h").read_text()
+    functions = set()
+    for header in sorted((ROOT / "include").glob("*.h")):
+        functions |= header_names_in(header.read_text())
+    return functions
+
+
+def header_names_in(text: str) -> set:
     code = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
     for name in re.findall(r"^#define\s+(\w+)", code, re.M):
-        if name != "JEV_BUSH_H" and not name.startswith("JB_"):
-            raise SystemExit(f"jb.h macro outside JB_: {name}")
+        if name not in ("JEV_BUSH_H", "JEV_BUSH_INFER_H") and not name.startswith("JB_"):
+            raise SystemExit(f"public header macro outside JB_: {name}")
     types = re.findall(r"^\}\s*(\w+)\s*;", code, re.M)
     types += re.findall(r"^typedef [^{;(]*?\b(\w+)\s*;", code, re.M)
-    if len(types) < 10:
-        raise SystemExit(f"jb.h type scan found only {len(types)} types; update the pattern")
+    if len(types) < 5:
+        raise SystemExit(f"public header type scan found only {len(types)} types; update the pattern")
     for name in types:
         if not name.startswith("jb_"):
-            raise SystemExit(f"jb.h type outside jb_: {name}")
-    for name in re.findall(r"\(\s*\*\s*(\w+)\s*\)\s*\(", code):
+            raise SystemExit(f"public header type outside jb_: {name}")
+    for name in re.findall(r"\btypedef\b[^;{]*?\(\s*\*\s*(\w+)\s*\)\s*\(", code):
         if not name.startswith("jb_"):
-            raise SystemExit(f"jb.h callback type outside jb_: {name}")
+            raise SystemExit(f"public header callback type outside jb_: {name}")
     declarations = re.sub(r"^#.*(?:\\\n.*)*$", "", code, flags=re.M)
     functions = set(re.findall(r"\bJB_API\b[^;(]*?\b(\w+)\s*\(", declarations))
     for name in functions:
         if not name.startswith("jb_"):
-            raise SystemExit(f"jb.h function outside jb_: {name}")
+            raise SystemExit(f"public header function outside jb_: {name}")
     for name in re.findall(r"^\s*(\w+)\s*=", code, re.M):
         if not name.startswith("JB_"):
-            raise SystemExit(f"jb.h enumerator outside JB_: {name}")
+            raise SystemExit(f"public header enumerator outside JB_: {name}")
     return functions
 
 

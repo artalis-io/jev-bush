@@ -33,12 +33,12 @@ FORCE:
 all: jb libjb.a $(SHARED_NAME)
 
 # The generated distribution. Shipped binaries and libraries build from it.
-# tools/amalgamate.py writes dist/jb.c, then dist/jb.h.
+# tools/amalgamate.py writes dist/jb.c, then the public header copies.
 dist/jb.c: $(PUBLIC_HEADERS) $(PRIVATE_HEADERS) $(LIBRARY_SOURCES) $(CLI_SOURCES) \
 	config/sources.mk tools/amalgamate.py
 	$(PYTHON) tools/amalgamate.py
 
-dist/jb.h: dist/jb.c
+dist/jb.h dist/jb_infer.h: dist/jb.c
 	@:
 
 check-amalgamation:
@@ -89,15 +89,27 @@ jb-modular: $(MODULAR_OBJECTS)
 test-library-faults: test/library_faults.c libjb.a $(PUBLIC_HEADERS)
 	$(CC) $(CPPFLAGS) $(JB_CFLAGS) -Iinclude test/library_faults.c libjb.a $(LDFLAGS) $(OMPFLAGS) $(LDLIBS) -o $@
 
+# The provider contract; with a checkpoint it also runs model-backed checks
+# (see .github/workflows/model-release.yml).
+test-provider: test/provider.c libjb.a $(PUBLIC_HEADERS)
+	$(CC) $(CPPFLAGS) $(JB_CFLAGS) -Iinclude test/provider.c libjb.a $(LDFLAGS) $(OMPFLAGS) $(LDLIBS) \
+	  $(if $(filter Linux,$(TARGET_OS)),-lpthread,) -o $@
+
+# SHA-256 against hashlib, through the amalgamation.
+.build/sha256: test/sha256.c $(DIST) | .build
+	$(CC) $(CPPFLAGS) $(JB_CFLAGS) test/sha256.c $(LDFLAGS) $(LDLIBS) -o $@
+
 test-library-api: test/library_api.c libjb.a $(PUBLIC_HEADERS)
 	$(CC) $(CPPFLAGS) $(JB_CFLAGS) -Iinclude test/library_api.c libjb.a $(LDFLAGS) $(OMPFLAGS) $(LDLIBS) -o $@
 
 check: generated-check check-amalgamation jb jb-modular test-library-faults test-library-api \
-	abi-contract-check namespace-check cxx-check
+	test-provider .build/sha256 abi-contract-check namespace-check cxx-check
 	./jb --selftest
 	./jb-modular --selftest
 	./test-library-faults
 	./test-library-api
+	./test-provider
+	$(PYTHON) test/sha256.py .build/sha256
 	sh tools/check_requests.sh ./jb
 
 # Generated files and version strings match their sources.
@@ -123,6 +135,7 @@ namespace-check: libjb.a $(SHARED_REAL)
 
 cxx-check: .build/cxx-consumer
 	$(CXX) -std=c++11 -Wall -Wextra -pedantic -Werror -fsyntax-only -x c++ dist/jb.h
+	$(CXX) -std=c++11 -Wall -Wextra -pedantic -Werror -fsyntax-only -Idist -x c++ dist/jb_infer.h
 	./.build/cxx-consumer
 
 # A staged install (the configured PREFIX under .build/stage) builds and runs
@@ -207,16 +220,18 @@ install: jb libjb.a $(SHARED_NAME) $(PUBLIC_HEADERS) .build/jev-bush.pc
 	ln -sf $(SHARED_REAL) $(DESTDIR)$(LIBDIR)/$(SHARED_NAME)
 	@if test "$(TARGET_OS)" != Darwin; then ln -sf $(SHARED_REAL) $(DESTDIR)$(LIBDIR)/libjb.so.0; fi
 	install -m 0644 include/jb.h $(DESTDIR)$(INCLUDEDIR)/jb.h
+	install -m 0644 include/jb_infer.h $(DESTDIR)$(INCLUDEDIR)/jb_infer.h
 	install -m 0644 .build/jev-bush.pc $(DESTDIR)$(PKGCONFIGDIR)/jev-bush.pc
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/jb
 	rm -f $(DESTDIR)$(LIBDIR)/libjb.a $(DESTDIR)$(LIBDIR)/$(SHARED_NAME) \
 	  $(DESTDIR)$(LIBDIR)/$(SHARED_REAL) $(DESTDIR)$(LIBDIR)/libjb.so.0
-	rm -f $(DESTDIR)$(INCLUDEDIR)/jb.h $(DESTDIR)$(PKGCONFIGDIR)/jev-bush.pc
+	rm -f $(DESTDIR)$(INCLUDEDIR)/jb.h $(DESTDIR)$(INCLUDEDIR)/jb_infer.h \
+	  $(DESTDIR)$(PKGCONFIGDIR)/jev-bush.pc
 
 clean:
 	rm -f jb jb-modular jb.o jb.pic.o libjb.a libjb.so libjb.so.0 libjb.so.0.2.0 libjb.so.0.3.0 \
 	  libjb.so.$(VERSION) libjb.dylib libjb.0.2.0.dylib libjb.0.3.0.dylib libjb.$(VERSION).dylib \
-	  test-library-faults test-library-api
+	  test-library-faults test-library-api test-provider
 	rm -rf .build

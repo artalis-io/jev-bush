@@ -303,6 +303,11 @@ JB_INTERNAL void jb_frame_abandon(JBErrorFrame *f) {
 }
 
 /* Called after die() longjmps to the frame. */
+/* The status of the failure being unwound, for cleanup callbacks. */
+JB_INTERNAL jb_status jb_failure_status(void) {
+    return jb_error_status;
+}
+
 JB_INTERNAL jb_status jb_frame_fail(JBErrorFrame *f) {
     jb_status status = jb_error_status;
     jb_frame_abandon(f);
@@ -427,89 +432,17 @@ JB_PRINTF(3, 4) JB_INTERNAL void jb_path(char *out, size_t cap, const char *fmt,
         die("model path too long");
 }
 
-JB_INTERNAL uint64_t now_ns(void) {
-#if defined(_WIN32)
-    LARGE_INTEGER counter, frequency;
-    if (QueryPerformanceCounter(&counter) && QueryPerformanceFrequency(&frequency) &&
-        frequency.QuadPart > 0)
-        return (uint64_t)((long double)counter.QuadPart * 1000000000.0L /
-                          (long double)frequency.QuadPart);
-#else
-    struct timespec t;
-    if (!clock_gettime(CLOCK_MONOTONIC, &t))
-        return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
-#endif
-    die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
-    return 0;
-}
-
-JB_INTERNAL void map_file(FileMap *m, const char *path) {
-#if defined(_WIN32)
-    LARGE_INTEGER z;
-    m->hf = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (m->hf == INVALID_HANDLE_VALUE) {
-        m->hf = NULL;
+/* When mapping is unavailable the file is read into owned memory instead,
+ * and unmap_file releases it. */
+JB_INTERNAL void map_file_read(FileMap *m, const char *path) {
+    m->map = xmalloc((size_t)m->size);
+    FILE *f = fopen(path, "rb");
+    if (!f)
         die2_status(JB_ERROR_IO, "open", path);
-    }
-    if (!GetFileSizeEx(m->hf, &z) || z.QuadPart <= 0)
-        die_status(JB_ERROR_IO, "GetFileSizeEx failed");
-    m->size = (uint64_t)z.QuadPart;
-    if (m->size > SIZE_MAX)
-        die("model is too large for this address space");
-    m->hm = CreateFileMappingA(m->hf, NULL, PAGE_READONLY, 0, 0, NULL);
-    if (m->hm) {
-        m->map = MapViewOfFile(m->hm, FILE_MAP_READ, 0, 0, 0);
-        m->mapped = m->map != NULL;
-    }
-#else
-    int fd = open(path, O_RDONLY);
-    struct stat st;
-    if (fd < 0)
-        die2_status(JB_ERROR_IO, "open", path);
-    if (fstat(fd, &st)) {
-        close(fd);
-        die2_status(JB_ERROR_IO, "open", path);
-    }
-    if (st.st_size <= 0 || (uintmax_t)st.st_size > SIZE_MAX) {
-        close(fd);
-        die_status(JB_ERROR_IO, "invalid model size");
-    }
-    m->size = (uint64_t)st.st_size;
-    m->map = mmap(NULL, (size_t)m->size, PROT_READ, MAP_PRIVATE, fd, 0);
-    close(fd);
-    if (m->map != MAP_FAILED)
-        m->mapped = 1;
-    else
-        m->map = NULL;
-#endif
-    if (!m->map) {
-        m->map = xmalloc((size_t)m->size);
-        FILE *f = fopen(path, "rb");
-        if (!f)
-            die2_status(JB_ERROR_IO, "open", path);
-        size_t got = fread(m->map, 1, (size_t)m->size, f);
-        fclose(f);
-        if (got != (size_t)m->size)
-            die_status(JB_ERROR_IO, "short read");
-    }
-}
-
-JB_INTERNAL void unmap_file(FileMap *m) {
-#if defined(_WIN32)
-    if (m->mapped)
-        UnmapViewOfFile(m->map);
-    else
-        jb_release(m->map);
-    if (m->hm)
-        CloseHandle(m->hm);
-    if (m->hf)
-        CloseHandle(m->hf);
-#else
-    if (m->mapped)
-        munmap(m->map, (size_t)m->size);
-    else
-        jb_release(m->map);
-#endif
+    size_t got = fread(m->map, 1, (size_t)m->size, f);
+    fclose(f);
+    if (got != (size_t)m->size)
+        die_status(JB_ERROR_IO, "short read");
 }
 
 JB_INTERNAL int cmp_vocab(const void *a, const void *b) {

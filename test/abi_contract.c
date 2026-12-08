@@ -3,6 +3,7 @@
  * the recorded fixture. A change is an ABI break unless the fixture, the API
  * version and the release notes change together. */
 #include "jb.h"
+#include "jb_infer.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -44,11 +45,42 @@ int main(void) {
     JB_ABI_VALUE(JB_ERROR_REQUEST);
     JB_ABI_VALUE(JB_ERROR_OUT_OF_MEMORY);
     JB_ABI_VALUE(JB_ERROR_INTERNAL);
+    JB_ABI_VALUE(JB_ERROR_CANCELLED);
     JB_ABI_VALUE(JB_LOG_ERROR);
     JB_ABI_VALUE(JB_LOG_WARNING);
     JB_ABI_VALUE(JB_LOG_INFO);
     JB_ABI_VALUE(JB_DECISION_BOOLEAN);
     JB_ABI_VALUE(JB_DECISION_CHOICE);
+    /* Provider ABI 1.0 */
+    JB_ABI_VALUE(JB_INFER_ABI_MAJOR);
+    JB_ABI_VALUE(JB_INFER_ABI_MISMATCH);
+    JB_ABI_VALUE(JB_INFER_INVALID_STATE);
+    JB_ABI_VALUE(JB_INFER_NOT_READY);
+    JB_ABI_VALUE(JB_INFER_UNSUPPORTED);
+    JB_ABI_VALUE(JB_INFER_EXT_LOGGER);
+    JB_ABI_VALUE(JB_INFER_EXT_ARTIFACT_MANIFEST);
+    JB_ABI_VALUE(JB_REQUEST_CANCELLED);
+    JB_ABI_VALUE(JB_CANCEL_TOO_LATE);
+    JB_ABI_SIZE(jb_infer_bytes);
+    JB_ABI_SIZE(jb_infer_array);
+    JB_ABI_SIZE(jb_infer_error_v1);
+    JB_ABI_SIZE(jb_infer_backend_info_v1);
+    JB_ABI_SIZE(jb_infer_extension_v1);
+    JB_ABI_SIZE(jb_infer_artifact_manifest_v1);
+    JB_ABI_SIZE(jb_infer_model_config_v1);
+    JB_ABI_SIZE(jb_infer_source_v1);
+    JB_ABI_SIZE(jb_infer_model_info_v1);
+    JB_ABI_SIZE(jb_infer_memory_plan_v1);
+    JB_ABI_SIZE(jb_infer_session_config_v1);
+    JB_ABI_SIZE(jb_infer_input_v1);
+    JB_ABI_SIZE(jb_infer_request_config_v1);
+    JB_ABI_SIZE(jb_infer_event_v1);
+    JB_ABI_SIZE(jb_infer_result_v1);
+    JB_ABI_SIZE(jb_infer_api_v1);
+    JB_ABI_OFFSET(jb_infer_api_v1, request_run);
+    JB_ABI_OFFSET(jb_infer_api_v1, request_cancel);
+    JB_ABI_OFFSET(jb_infer_api_v1, query_extension);
+    JB_ABI_OFFSET(jb_infer_error_v1, message);
     /* The library must agree with the header it was built from. */
     jb_abi_info info = {sizeof info, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     if (jb_get_abi_info(&info) != JB_OK)

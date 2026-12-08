@@ -36,7 +36,8 @@
  * units; the amalgamation turns it back into static. */
 
 #ifndef JB_AMALGAMATION
-#if defined(__GNUC__) || defined(__clang__)
+/* PE/COFF has no hidden visibility: symbols are internal unless exported. */
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 #define JB_INTERNAL __attribute__((visibility("hidden")))
 #else
 #define JB_INTERNAL
@@ -311,6 +312,7 @@ JB_INTERNAL void jb_cleanup_push(JBErrorFrame *frame, JBCleanupFn function, void
 JB_INTERNAL void jb_cleanup_disarm(JBErrorFrame *frame, JBCleanupFn function, void *context);
 JB_INTERNAL void jb_frame_leave(JBErrorFrame *f);
 JB_INTERNAL void jb_frame_abandon(JBErrorFrame *f);
+JB_INTERNAL jb_status jb_failure_status(void);
 JB_INTERNAL jb_status jb_frame_fail(JBErrorFrame *f);
 JB_INTERNAL size_t jb_size_add(size_t a, size_t b);
 JB_INTERNAL size_t jb_size_mul(size_t a, size_t b);
@@ -325,9 +327,7 @@ JB_INTERNAL int jb_finitef(float x);
 JB_INTERNAL int jb_finite(double x);
 JB_INTERNAL int jb_threads(void);
 JB_PRINTF(3, 4) JB_INTERNAL void jb_path(char *out, size_t cap, const char *fmt, ...);
-JB_INTERNAL uint64_t now_ns(void);
-JB_INTERNAL void map_file(FileMap *m, const char *path);
-JB_INTERNAL void unmap_file(FileMap *m);
+JB_INTERNAL void map_file_read(FileMap *m, const char *path);
 JB_INTERNAL int cmp_vocab(const void *a, const void *b);
 JB_INTERNAL int cmp_vocab_key(const void *a, const void *b);
 JB_INTERNAL int cmp_merge(const void *a, const void *b);
