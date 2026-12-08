@@ -5,6 +5,8 @@
 | Build, use the CLI or embed the library | [Project README](../README.md) · [`include/jb.h`](../include/jb.h) · [`examples/library.c`](../examples/library.c) |
 | Understand ownership and layout | [Project structure](project-structure.md) · [Naming](naming.md) · [Agent guide](../AGENTS.md) |
 | See what is planned | [Roadmap](roadmap.md) |
+| Package, install or release | [Packages and releases](releases.md) · [Embedding archive](embedding.md) · [Runtime archive](runtime-package.md) |
+| Audit the C code | [Audits](audits/README.md) |
 | Inkleberry parity and serving design | [Inkleberry parity](design/inkleberry-parity.md) · [Shared serving components](design/shared-serving-components.md) |
 | CPU performance research | [CPU performance research plan](design/cpu-performance.md) |
 | Evaluate against OpenJev | [`eval/`](../eval/README.md) |
@@ -18,7 +20,7 @@
 - `docs/validation/` (from roadmap phase 6) will hold dated, immutable result
   receipts as `NAME-YYYY-MM-DD.{md,json}`. A later fix never rewrites an earlier
   failure receipt.
-- `docs/audits/` (from roadmap phase 3) will hold audit reports.
+- `docs/audits/` holds dated audit reports.
 
 Documentation is not executable proof. Claims about numerical equivalence,
 quality or speed must point to a reproducible check or a dated record.

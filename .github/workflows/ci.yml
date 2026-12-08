@@ -69,15 +69,11 @@ jobs:
           ./jb-cuda-fast --selftest | tee cuda-fast.json
           ! grep -q accelerator cuda-fast.json
 
-      - name: Build and consume macOS library
+      - name: Check, install and consume the macOS library and packages
         if: runner.os == 'macOS'
         run: |
           make clean
-          make
-          make install DESTDIR="$PWD/stage" PREFIX=/usr/local
-          cc -O2 -std=c11 -I"$PWD/stage/usr/local/include" test/installed_consumer.c \
-            "$PWD/stage/usr/local/lib/libjb.dylib" -lm -o installed-consumer
-          DYLD_LIBRARY_PATH="$PWD/stage/usr/local/lib" ./installed-consumer
+          make check install-check install-contract-check release-check
 
       - name: Build and test
         if: runner.os == 'Windows'
@@ -287,55 +283,44 @@ jobs:
           ./library-faults
           test "$(nm -D --defined-only libjb.so | awk '$2 ~ /^[TDBR]$/ {print $3}' | grep -vc '^jb_')" -eq 0
 
-      - name: Install and consume the packaged library
-        run: |
-          make clean
-          make CFLAGS='-O2 -std=c11 -Wall -Wextra -pedantic -Werror'
-          make install DESTDIR="$PWD/stage" PREFIX=/usr
-          PKG_CONFIG_PATH="$PWD/stage/usr/lib/pkgconfig" cc -O2 -std=c11 \
-            test/installed_consumer.c $(PKG_CONFIG_PATH="$PWD/stage/usr/lib/pkgconfig" pkg-config --cflags --libs jev-bush) \
-            -Wl,-rpath,"$PWD/stage/usr/lib" -o installed-consumer
-          ./installed-consumer
-
-      - name: Consume the static OpenMP package
-        run: |
-          make clean
-          make OMPFLAGS=-fopenmp
-          make install OMPFLAGS=-fopenmp DESTDIR="$PWD/stage-omp" PREFIX=/usr
-          export PKG_CONFIG_PATH="$PWD/stage-omp/usr/lib/pkgconfig"
-          pkg-config --libs --static jev-bush | grep -q -- '-fopenmp'
-          cc -O2 -std=c11 test/installed_consumer.c "$PWD/stage-omp/usr/lib/libjb.a" \
-            $(pkg-config --cflags --libs --static jev-bush) -o installed-static
-          ./installed-static
-
-  hardening:
-    name: Hardened Linux build
+  install:
+    name: Install, packages and hardening
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build hardened binary
+      - name: Check, install and consume
         run: |
-          cc -O2 -std=c11 -Wall -Wextra -pedantic -Wshadow -Wformat=2 -Werror \
-            -fstack-protector-strong -D_FORTIFY_SOURCE=3 -fPIE -pie \
-            -Wl,-z,relro,-z,now,-z,noexecstack dist/jb.c -lm -o jb-hardened
-          ./jb-hardened --selftest
+          make check install-check install-contract-check
 
-      - name: Verify ELF hardening
+      - name: ELF hardening
+        run: make harden-check
+
+      - name: Static OpenMP package
         run: |
-          readelf -W -h jb-hardened | grep -q 'Type:.*DYN'
-          readelf -W -l jb-hardened | grep 'GNU_STACK' | grep -q ' RW '
-          readelf -W -l jb-hardened | grep -q 'GNU_RELRO'
-          readelf -W -d jb-hardened | grep -q 'BIND_NOW'
-          nm -u jb-hardened | grep -q '__stack_chk_fail'
-          nm -u jb-hardened | grep -q '_chk@'
           make clean
-          make libjb.so
-          readelf -W -l libjb.so | grep 'GNU_STACK' | grep -q ' RW '
-          readelf -W -l libjb.so | grep -q 'GNU_RELRO'
-          readelf -W -d libjb.so | grep -q 'BIND_NOW'
-          nm -u libjb.so | grep -q '__stack_chk_fail'
+          make OMPFLAGS=-fopenmp check install-check
+          pkg-config --libs --static .build/stage/usr/local/lib/pkgconfig/jev-bush.pc | grep -q -- '-fopenmp'
+
+      - name: Deterministic packages from extracted archives
+        run: |
+          make clean
+          make release-check
+          make packages
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: jev-bush-packages
+          path: .build/releases/
+
+  thread-sanitizer:
+    name: ThreadSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Library concurrency under TSan
+        run: make thread-sanitize
 
   fuzz:
     name: Fuzz input readers
@@ -344,31 +329,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build
-        run: |
-          clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-            fuzz/fuzz_json.c -lm -o fuzz_json
-          clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-            fuzz/fuzz_safetensors.c -lm -o fuzz_safetensors
-
-      # New inputs go to the first (scratch) directory; the checked-in seeds
-      # stay read-only.
-      - name: Fuzz JSON
-        run: |
-          mkdir -p corpus artifacts
-          ./fuzz_json -max_total_time=120 -max_len=1048576 -dict=fuzz/json.dict \
-            -artifact_prefix=artifacts/ corpus fuzz/corpus
-
-      - name: Fuzz safetensors metadata
-        run: |
-          mkdir -p safetensors-corpus
-          ./fuzz_safetensors -max_total_time=120 -max_len=1048576 \
-            -dict=fuzz/safetensors.dict -artifact_prefix=artifacts/ \
-            safetensors-corpus fuzz/safetensors-corpus
+      - name: Fuzz JSON and safetensors metadata
+        run: make fuzz-smoke FUZZ_SECONDS=120
 
       - name: Upload crashing inputs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: fuzz-artifacts
-          path: artifacts/
+          path: .build/fuzz-artifacts/

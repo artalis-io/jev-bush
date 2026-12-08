@@ -1,7 +1,7 @@
-prefix=${pcfiledir}/../..
+prefix=@PREFIX@
 exec_prefix=${prefix}
-libdir=${exec_prefix}/lib
-includedir=${prefix}/include
+libdir=@LIBDIR@
+includedir=@INCLUDEDIR@
 
 Name: Jev Bush
 Description: Typed probabilistic decisions for DiffusionGemma
