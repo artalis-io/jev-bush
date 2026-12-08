@@ -121,8 +121,8 @@ Behaviour changes, beyond renaming and deleting Inkleberry-only paths:
 | `serve.c` | Transport cutoff 2 s behind the serving deadline | A running decision is cancelled at its deadline and still answered with 504; with equal deadlines the transport closes first |
 | `serve_options.c` | Per-shard weight digests; no GPU UUID requirement | CPU-first, multi-shard checkpoint |
 
-Fixes to raise upstream (found by the copied formal models in Jev Bush; the same
-structure exists in Inkleberry):
+Fixes raised upstream and merged as artalis-io/inkleberry#120 (found by the
+copied formal models and qualification in Jev Bush):
 
 - `server.c`: `jb_http_fail` had no once-only guard, so a failed response whose
   close was deferred was aborted and re-cancelled on every stall tick, and its

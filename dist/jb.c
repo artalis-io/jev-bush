@@ -986,7 +986,10 @@ static void jb_forbid_parallel(const char *a, const char *b) {
 static void die(const char *s) {
     jb_forbid_parallel(s, NULL);
     if (jb_error_frame) {
-        snprintf(jb_error_message, sizeof jb_error_message, "%s", s);
+        /* s may be jb_error_message itself (die(jb_last_error())); an
+         * overlapping snprintf is undefined and glibc empties it. */
+        if (s != jb_error_message)
+            snprintf(jb_error_message, sizeof jb_error_message, "%s", s);
         longjmp(jb_error_frame->jump, 1);
     }
     fprintf(stderr, "jb: %s\n", s);
@@ -996,7 +999,10 @@ static void die(const char *s) {
 static void die2(const char *a, const char *b) {
     jb_forbid_parallel(a, b);
     if (jb_error_frame) {
-        snprintf(jb_error_message, sizeof jb_error_message, "%s: %s", a, b);
+        /* Either part may alias jb_error_message; format into a copy first. */
+        char message[sizeof jb_error_message];
+        snprintf(message, sizeof message, "%s: %s", a, b);
+        memcpy(jb_error_message, message, sizeof message);
         longjmp(jb_error_frame->jump, 1);
     }
     fprintf(stderr, "jb: %s: %s\n", a, b);

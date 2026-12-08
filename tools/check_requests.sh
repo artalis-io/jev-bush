@@ -108,4 +108,12 @@ expect 0 samples-129.json
 dd if=/dev/zero of="$DIR/oversized.json" bs=1 count=0 seek=67108865 2>/dev/null
 expect 2 oversized.json
 
+# A command that fails after the library recorded its error must print that
+# error: die(jb_last_error()) once printed an empty message under glibc.
+message=$("$JB" "$DIR/missing-model" decide "$DIR/auto-128.json" 2>&1 >/dev/null || true)
+case $message in
+"jb: open: "*) echo "ok   missing model: $message" ;;
+*) echo "FAIL missing model printed: '$message'"; fail=1 ;;
+esac
+
 exit $fail
