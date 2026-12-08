@@ -1,0 +1,45 @@
+# Adapted from inkleberry 23eecb5 .github/workflows/formal-cancellation.yml; shared-component candidate.
+name: Lifecycle models (TLC and Lean)
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch checksum-pinned proof tools into the runner temporary directory
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          pins=json.loads(pathlib.Path('formal/tools.json').read_text())
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          for name,url,checksum in [('tla2tools.jar',pins['tlc']['url'],pins['tlc']['sha256']),
+              ('lean.tar.zst',pins['lean']['linux_url'],pins['lean']['linux_sha256'])]:
+              path=root/name
+              subprocess.run(['curl','--fail','--location','--retry','3','--connect-timeout','15',
+                  '--max-time','240',url,'--output',str(path)],check=True)
+              if hashlib.sha256(path.read_bytes()).hexdigest()!=checksum:raise SystemExit('Proof tool checksum mismatch')
+          subprocess.run(['tar','-xf',str(root/'lean.tar.zst'),'-C',str(root)],check=True)
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              f.write('JB_LEAN='+str(root/('lean-'+pins['lean']['version']+'-linux/bin/lean'))+'\n')
+              f.write('JB_TLA_JAR='+str(root/'tla2tools.jar')+'\n')
+              f.write('JB_JAVA='+os.environ['JAVA_HOME_17_X64']+'/bin/java\n')
+          PY
+      - name: Verify every lifecycle model
+        run: |
+          for scope in $(make -s formal-scopes); do
+            JB_FORMAL_OUTPUT="$RUNNER_TEMP/formal-$scope" make "formal-$scope-check"
+          done
+      - name: Upload proof receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: formal-receipts
+          path: ${{ runner.temp }}/formal-*/summary.json
+          if-no-files-found: ignore

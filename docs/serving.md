@@ -202,4 +202,7 @@ systemd when it listens, keeps the watchdog while ready, and drains on SIGTERM.
 | `make lint` | Transport/library boundaries, dependency pins and the copy register |
 
 These are CPU lifecycle and protocol checks with a fake provider. They do not
-qualify a model, throughput or a deployed service; that is roadmap phase 6.
+qualify a model, throughput or a deployed service; that is
+[serving qualification](serving-qualification.md) (`make qualify-http`,
+`make qualify-service`, `make benchmark-serving`), whose status is in
+[release readiness](release-readiness.md).

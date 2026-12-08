@@ -1,0 +1,50 @@
+[
+  {
+    "name": "one",
+    "expect": "ok"
+  },
+  {
+    "name": "two",
+    "expect": "ok"
+  },
+  {
+    "name": "reuse",
+    "expect": "ok"
+  },
+  {
+    "name": "quotas",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Buggy_Expiry",
+    "expect": "ExpiryGate"
+  },
+  {
+    "name": "MC_Buggy_Count",
+    "expect": "QueueBalance"
+  },
+  {
+    "name": "MC_Buggy_Stale",
+    "expect": "StaleIsolation"
+  },
+  {
+    "name": "MC_Witness_Run",
+    "expect": "SeenRun"
+  },
+  {
+    "name": "MC_Witness_Stale",
+    "expect": "SeenStale"
+  },
+  {
+    "name": "MC_Witness_Reject",
+    "expect": "SeenReject"
+  },
+  {
+    "name": "MC_Witness_Quota",
+    "expect": "SeenQuota"
+  },
+  {
+    "name": "MC_Buggy_Admission",
+    "expect": "NoAdmissionAfterShutdown"
+  }
+]

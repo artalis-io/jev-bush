@@ -265,7 +265,397 @@
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "9c16a7bbcac6ed18f3f5e4c255860d1c019ddeadfab5b5c88bc9bb4b24ee547b",
       "divergence": "Serving rules of the Inkleberry Makefile"
+    },
+    {
+      "path": "test/formal_admission.c",
+      "class": "verbatim",
+      "upstream": "test/formal_admission.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "284ff4aaa52e7341de2690ae7b3b734cbc3d76b1fd9a249e4cad10540eb04c67"
+    },
+    {
+      "path": "test/formal_admission.py",
+      "class": "adapted",
+      "upstream": "test/formal_admission.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "0b0632a309866f6ffd5384a272028941aa2f07f583db2fb3b4f89eb3703faa72"
+    },
+    {
+      "path": "test/formal_logger.c",
+      "class": "verbatim",
+      "upstream": "test/formal_logger.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "4806cc89add26fee9449ba3a04bdc79568770fdc17f7cecf9db38e06179e4979"
+    },
+    {
+      "path": "test/formal_logger.py",
+      "class": "verbatim",
+      "upstream": "test/formal_logger.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "b60282daefb8e18711d8d08f3da4c4aba8833b1a3aedd1f453d788e85a33a9eb"
+    },
+    {
+      "path": "test/formal_notification.py",
+      "class": "adapted",
+      "upstream": "test/formal_notification.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "47e9651d6b080093d539624939e454cb8af03da655d7d368f1126aa1e2c88242"
+    },
+    {
+      "path": "test/formal_notify.c",
+      "class": "adapted",
+      "upstream": "test/formal_notify.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "93c2bd1272eae442362d0772626deb1a9de7eb0d5ce3240ac8a34f992494aae3"
+    },
+    {
+      "path": "test/formal_retirement.c",
+      "class": "verbatim",
+      "upstream": "test/formal_retirement.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "f99183552d8dd1a62c723ba05b5d6fc35049e918b12c8a5c3dba98efd40c5827"
+    },
+    {
+      "path": "test/formal_retirement.py",
+      "class": "adapted",
+      "upstream": "test/formal_retirement.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "b38f886e3f8fc1553db80c9aa89ee23ae3ea43ead7f486a934e50ceaaa2fd8c0"
+    },
+    {
+      "path": "test/formal_ring.c",
+      "class": "adapted",
+      "upstream": "test/formal_ring.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "524f5e9ca1dc4d06afe03a85e3096f148c51a4ae32305201168f5957337a4a49"
+    },
+    {
+      "path": "test/formal_ring.py",
+      "class": "adapted",
+      "upstream": "test/formal_ring.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "6b87d209bca8b0e0b8761ed532a3b165f9d899614040e0d2b3fbbb30b859d08b"
+    },
+    {
+      "path": "tools/formal/admission.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/admission.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "65a8932c703e1b1b2370b29ca2617e0b525f2f7c9d7fa336d9dd5162390f003f"
+    },
+    {
+      "path": "tools/formal/logger.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/logger.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "f6e74c3217bede09d2bb864b4b918cf5507bc5789f4f64228d7399a8796db682"
+    },
+    {
+      "path": "tools/formal/notification.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/notification.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "d97dc773fb5b680eae196d9f6625899c2e8dfe85a198601153f0721444bce2cd"
+    },
+    {
+      "path": "tools/formal/retirement.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/retirement.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "2fa31e2f94a674cb87eecb1c9e6dbcc2334f04bc5b27a6f1f1021b8b2189015c"
+    },
+    {
+      "path": "tools/formal/ring.py",
+      "class": "verbatim",
+      "upstream": "tools/formal/ring.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "1335dd9bd8d843006c8c84ea2a29d9f4bad1776703e5168b873bb03312c19d38"
+    },
+    {
+      "path": "docs/deadline-timer-ordering.md",
+      "class": "adapted",
+      "upstream": "docs/deadline-timer-ordering.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "cfeb6ca155319a3f9d1ffc1ad63fc21daf6e936b0ee707d5a3e8144ee8afe9ec"
+    },
+    {
+      "path": "docs/design/request-observability.md",
+      "class": "adapted",
+      "upstream": "docs/design/request-observability.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "c2a0c8f670cce503b2afb47594c2c5509277d0f9ac09301f22379c49a78038f0"
+    },
+    {
+      "path": "docs/serving-lifecycle.md",
+      "class": "adapted",
+      "upstream": "docs/serving-lifecycle.md",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "2b0004878edb27bc505d2b331f1058523d2f1b3bb9e2cb5df140bedc47e7f5ce"
+    },
+    {
+      "path": "docs/serving-transport.md",
+      "class": "adapted",
+      "upstream": "docs/serving-transport.md",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "352570ac93de0e35454ad865622f4cd3e8e025b072f1be58fde5e4d940de7874"
+    },
+    {
+      "path": ".github/workflows/formal.yml",
+      "class": "adapted",
+      "upstream": ".github/workflows/formal-cancellation.yml",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "110b406a97bf0960b6ed95944c26caf1e82d9382fa5806e276970c60fa84ca2c"
+    },
+    {
+      "path": "mk/formal.mk",
+      "class": "pattern",
+      "upstream": "mk/qualification.mk",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "c1dadc5255484547d0d47877a7c15f29ca89385ca40fb39f71784da22f59246e",
+      "divergence": "Formal rules only, one block per scope"
+    },
+    {
+      "path": "test/formal_cancel.c",
+      "class": "adapted",
+      "upstream": "test/formal_cancel.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "164555494f3dc612699c8fb833156ac55f95ab9b350c9c42f83a495ccf41a9cc"
+    },
+    {
+      "path": "test/formal_cancellation.py",
+      "class": "adapted",
+      "upstream": "test/formal_cancellation.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "ed5436ba1ded22882ab07ac93a72fc38d707d511576a0751ceb54ff6b066b1c6"
+    },
+    {
+      "path": "test/formal_deadlines.c",
+      "class": "adapted",
+      "upstream": "test/formal_deadlines.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "5588ae737c903e6bc2081c3d349ec0bea11b28c27c2c2843bc4f0c18d91046f8"
+    },
+    {
+      "path": "test/formal_deadlines.py",
+      "class": "adapted",
+      "upstream": "test/formal_deadlines.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "bb78f1d6234de54a198f72a13cc510c2778a0b072ead1b58caa79d2a1f233dc0"
+    },
+    {
+      "path": "test/formal_handles.c",
+      "class": "adapted",
+      "upstream": "test/formal_handles.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "45980463974dd93f9251cedd166aa3ae8921b274e5e38e8d546cbb3335f054e2"
+    },
+    {
+      "path": "test/formal_handles.py",
+      "class": "adapted",
+      "upstream": "test/formal_handles.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "71bf44e11b61b653ae2cdaf344d0d24dec333804a69406be1314bb243531214a"
+    },
+    {
+      "path": "test/formal_http_fixture.h",
+      "class": "adapted",
+      "upstream": "test/formal_http_flow.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "c342f43c77d46ea2b8d9ad7500b8b2337f6c252a03246e94384309fd5f4e3114"
+    },
+    {
+      "path": "test/formal_http_flow.c",
+      "class": "adapted",
+      "upstream": "test/formal_http_flow.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "c342f43c77d46ea2b8d9ad7500b8b2337f6c252a03246e94384309fd5f4e3114"
+    },
+    {
+      "path": "test/formal_http_flow.py",
+      "class": "adapted",
+      "upstream": "test/formal_http_flow.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "147b46fb953f0dd00936312cfee9f1cb43f8bc3e1fee982c2cbf2cf431862ca1"
+    },
+    {
+      "path": "test/formal_shutdown.c",
+      "class": "adapted",
+      "upstream": "test/formal_shutdown.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "6bd7068102d3c31d9d2d586143b0ba882cae04e0fac61c4e47b2fede5f417aeb"
+    },
+    {
+      "path": "test/formal_shutdown.py",
+      "class": "adapted",
+      "upstream": "test/formal_shutdown.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "5d36fc4d5e028072962e4b80de47c4811de6ba1586c7afac0fae0d738d7c1130"
+    },
+    {
+      "path": "test/formal_startup.c",
+      "class": "adapted",
+      "upstream": "test/formal_startup.c",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "5677dd33af0f0f3ac423395f084e443e31e323440762afe0457c03fee6b024d3"
+    },
+    {
+      "path": "test/formal_startup.py",
+      "class": "adapted",
+      "upstream": "test/formal_startup.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "efe2018c467e52430f18b9f296cb467b6e4225e02dfefa5c91d38b2c623df85c"
+    },
+    {
+      "path": "tools/formal/cancellation.py",
+      "class": "adapted",
+      "upstream": "tools/formal/cancellation.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "0254e1399d194804a14223db3008021432c6b8d074acbf86e1b7ff0fb824e246"
+    },
+    {
+      "path": "tools/formal/deadlines.py",
+      "class": "adapted",
+      "upstream": "tools/formal/deadlines.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "9d80b3983c169ad5af8591cfb79c8b620c5f5861c42489e79821010d8f9698dc"
+    },
+    {
+      "path": "tools/formal/handles.py",
+      "class": "adapted",
+      "upstream": "tools/formal/handles.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "061cd3c78b99db6c205fe6619fa6750fc76a9a39f07c7efcd333978d49d0b125"
+    },
+    {
+      "path": "tools/formal/http_flow.py",
+      "class": "adapted",
+      "upstream": "tools/formal/http_flow.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "85b8886d427cdeae204b5d0fbc55386e83e865368b8e9f3bbd0b810a1f3f11ba"
+    },
+    {
+      "path": "tools/formal/shutdown.py",
+      "class": "adapted",
+      "upstream": "tools/formal/shutdown.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "30372c876ffb2330547a6a94e7bf135613d0f3b16fd67aca1b41cbf5e7eda641"
+    },
+    {
+      "path": "tools/formal/startup.py",
+      "class": "adapted",
+      "upstream": "tools/formal/startup.py",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "a11222865ecaa13f452443e1aa5934ca93585042daf1d14e7bc1bbe19768bd8d"
+    },
+    {
+      "path": "test/formal_provider.h",
+      "class": "adapted",
+      "upstream": "test/formal_infer_fixture.h",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26",
+      "upstream_sha256": "9cdf830c75f551c280dfa00f2981487e31c2fb7510e8f689d1775f2a96b6c842",
+      "divergence": "Also replaces test/infer_mock.c: a scripted double of the library calls Jev Bush provider.c makes"
+    },
+    {
+      "path": "tools/qualify_http.py",
+      "class": "adapted",
+      "upstream": "tools/qualify_http.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "07d95c308d32f3f788837ebb78fa1beea9467011b2874d11468548d2b3fcd8b2",
+      "divergence": "OpenJev decision routes instead of chat/SSE; answers compared exactly with jb decide on the same request bytes; deadline and drain actions; a dry-run mode against the CPU provider double; no GPU, MTP, tool, cohort or long-run campaign"
+    },
+    {
+      "path": "tools/qualify_service.py",
+      "class": "adapted",
+      "upstream": "tools/qualify_service.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "55fbfc654a9f0257191f5b40f1781ee231662fdef202e09ceff26994e9a3199d",
+      "divergence": "jev-bush@ template and JB_SERVE_* environment; two releases sealed from a staged make install-serving tree; CPU worker with explicit OpenMP placement; explicit --yes-i-own-this-host; no GPU guard, prefix-cache budget or broken-provider drill"
+    },
+    {
+      "path": "tools/benchmark_serving.py",
+      "class": "adapted",
+      "upstream": "tools/benchmark_serving.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "f314e19c58d47a75859f29e35fdc09d124f6e8218732bd70544a18b1a18e1ffc",
+      "divergence": "Rewritten around the same rule (owned servers only): decision latency and throughput per concurrency level and across several processes with disjoint OMP_PLACES; no SSE, time-to-first-token, tool turns, profiles or native companion"
+    },
+    {
+      "path": "mk/qualification.mk",
+      "class": "adapted",
+      "upstream": "mk/qualification.mk",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "e7155187386a5fbe335ddb97e40d57380a1016829e06abf734807bf856432dbb",
+      "divergence": "Pattern only: qualification targets kept out of make check with receipts outside docs/; four targets for the Jev Bush tools instead of the upstream check rules"
+    },
+    {
+      "path": "docs/release-readiness.md",
+      "class": "adapted",
+      "upstream": "docs/release-readiness.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "16c347a9aca6a7000d6cff6e94060b5842f7a608b4995471eab1761e3fb674d1",
+      "divergence": "Structure and status vocabulary kept; one row per Jev Bush claim (library numerics, provider ABI, formal scopes, OpenJev fixtures, HTTP and service qualification, benchmark); no GPU, profile or model-quality rows"
     }
   ],
-  "vendored": "config/serving-dependencies.json"
+  "vendored": "config/serving-dependencies.json",
+  "formal_scopes": [
+    {
+      "scope": "admission",
+      "upstream": "formal/admission",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "logger",
+      "upstream": "formal/logger",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d"
+    },
+    {
+      "scope": "notification",
+      "upstream": "formal/notification",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "retirement",
+      "upstream": "formal/retirement",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "ring",
+      "upstream": "formal/ring",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "cancellation",
+      "upstream": "formal/cancellation",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "deadlines",
+      "upstream": "formal/deadlines",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d"
+    },
+    {
+      "scope": "handles",
+      "upstream": "formal/handles",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "http-flow",
+      "upstream": "formal/http-flow",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "shutdown",
+      "upstream": "formal/shutdown",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    },
+    {
+      "scope": "startup",
+      "upstream": "formal/startup",
+      "commit": "1354ea07695e098a856e7b7fc309e7d281339c26"
+    }
+  ],
+  "native_formal_scopes": [
+    "classification",
+    "prefix-scope"
+  ]
 }

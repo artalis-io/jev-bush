@@ -369,12 +369,18 @@ int main(int argc, char **argv) {
         return 1;
     }
     pthread_t signal_thread;
-    if (pthread_create(&signal_thread, NULL, jb_serve_signals, &host))
+    /* The loop is not running on these exits, so the log producer is quiescent:
+     * flush what it recorded, including the failure, before exiting
+     * (found by formal/logger). */
+    if (pthread_create(&signal_thread, NULL, jb_serve_signals, &host)) {
+        (void)jb_serve_log_stop(&log);
         return 1;
+    }
     status = jb_http_run(host.http);
     if (status != JB_SERVING_OK) {
         fputs("Serving stopped with incomplete/failed lifecycle; process restart required\n",
               stderr);
+        (void)jb_serve_log_stop(&log);
         return 1;
     }
     pthread_kill(signal_thread, SIGTERM);

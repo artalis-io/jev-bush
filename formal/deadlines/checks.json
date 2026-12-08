@@ -1,0 +1,153 @@
+[
+  {
+    "name": "deadline",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "deadline-close",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "cancel",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "cancel-close",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "no-callback",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "attached",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "failure",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "failure-cancel",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "MC_Buggy_First",
+    "expect": "FirstCause",
+    "events": [
+      "CreateChecked",
+      "StopRequested"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Failed",
+    "expect": "FailedCause",
+    "events": [
+      "NativeSealed",
+      "CancelReplied",
+      "CompletionSettled"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Late",
+    "expect": "SettlementValid",
+    "events": [
+      "NativeSealed",
+      "CancelReplied",
+      "CompletionSettled"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Accepted",
+    "expect": "StopNotMasked",
+    "events": [
+      "NativeComputed",
+      "CancelReplied",
+      "NativeSealed",
+      "CompletionSettled"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Drop",
+    "expect": "ResultKept",
+    "events": [
+      "PriorObserved",
+      "ResultEmitted",
+      "CancelReplied",
+      "CompletionSettled"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Release",
+    "expect": "CleanupOwnership",
+    "events": [
+      "TerminalPublished",
+      "EnvelopeReleased"
+    ]
+  },
+  {
+    "name": "MC_Witness_Late",
+    "expect": "SeenLateSuccess",
+    "events": [
+      "ResultEmitted",
+      "NativeSealed",
+      "CancelReplied",
+      "CompletionSettled",
+      "TerminalPublished"
+    ]
+  },
+  {
+    "name": "MC_Witness_Callback",
+    "expect": "SeenCallbackLate",
+    "events": [
+      "PriorObserved",
+      "ResultEmitted",
+      "NativeSealed",
+      "CancelReplied",
+      "TerminalPublished"
+    ]
+  },
+  {
+    "name": "MC_Witness_Close",
+    "expect": "SeenCloseRetention",
+    "events": [
+      "CloseAttempted",
+      "TerminalPublished"
+    ]
+  },
+  {
+    "name": "MC_Witness_Queue",
+    "expect": "SeenQueuedExpiry",
+    "events": [
+      "QueuedEnded"
+    ]
+  },
+  {
+    "name": "MC_Witness_Accepted",
+    "expect": "SeenAcceptedDeadline",
+    "events": [
+      "CancelReplied",
+      "NativeComputed",
+      "NativeSealed",
+      "TerminalPublished"
+    ]
+  },
+  {
+    "name": "MC_Witness_Kept",
+    "expect": "SeenKeptStop",
+    "events": [
+      "ResultEmitted",
+      "CancelReplied",
+      "NativeSealed",
+      "TerminalPublished"
+    ]
+  }
+]

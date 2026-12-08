@@ -1,0 +1,50 @@
+[
+  {
+    "name": "one",
+    "expect": "ok"
+  },
+  {
+    "name": "queued",
+    "expect": "ok"
+  },
+  {
+    "name": "retry",
+    "expect": "ok"
+  },
+  {
+    "name": "hung",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Buggy_Join",
+    "expect": "NoContextBeforeJoin"
+  },
+  {
+    "name": "MC_Buggy_Deadline",
+    "expect": "NoJobFreeBeforeCleanup"
+  },
+  {
+    "name": "MC_Buggy_Admission",
+    "expect": "NoAdmissionAfterDrain"
+  },
+  {
+    "name": "witness-timeout",
+    "expect": "NoTimeoutWitness"
+  },
+  {
+    "name": "witness-retry",
+    "expect": "NoRetryWitness"
+  },
+  {
+    "name": "witness-reject",
+    "expect": "NoRejectWitness"
+  },
+  {
+    "name": "MC_Buggy_Http",
+    "expect": "NoHttpFreeBeforeQuiescence"
+  },
+  {
+    "name": "witness-late",
+    "expect": "NoLateCallbackWitness"
+  }
+]

@@ -46,6 +46,12 @@ model_create(config) -> model_load(source) -> session_create -> request_create(i
 
 Calls on a handle must not overlap, except that `request_cancel` and
 `request_progress` may be called from any thread while `request_run` runs.
+`model_close` must not overlap any call on the model or its sessions, including
+`session_create`. `session_info` must not overlap a run on that session.
+`session_clear_cache` claims the session like a run does: while a request runs
+it returns `JB_INFER_INVALID_STATE`. A run publishes its terminal state last;
+once `request_progress` reports it, the run no longer touches the request or
+the session, and the request may be closed.
 
 ## Running and cancelling
 

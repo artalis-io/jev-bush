@@ -1,0 +1,191 @@
+{
+  "scope": "logger",
+  "date": "2026-12-08",
+  "base_commit": "d0c25e6d670eaa6fdf3eb9030f2259e50caacd09",
+  "working_tree": "phase 6 branch with the fixes in this PR",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "driver_sha256": "5a401c619bfa7e1c8817ad925b339755fda1457a401773590410e7c8921847f8",
+    "runner_sha256": "f496233bf5c1d314074e25d95daca6ea4e59d8fa2ee855ec8bfcb69b8a443df0",
+    "source_mapping": {
+      "scope": "Separate diagnostics SPSC publication, modular counters, wake hints and best-effort write/shutdown dispositions. Not durable persistence or a C11/compiler proof.",
+      "files": {
+        "apps/serve/serve_log.c": "0c25163b6c8272a61547f8a05725c6db16f03136d8ae144d23a62dbb4d169e94",
+        "apps/serve/serve_log.h": "9151d4a8df15758c6cc87a5a02425db86e899ab54cd32def57a700838d6c8b3b",
+        "docs/design/request-observability.md": "ed42b2b1cbd2eea635969c61780223d97d9f1141010c3374ff52fa986bca0141"
+      },
+      "review": "Copied from inkleberry 23eecb5 formal/logger. Jev Bush's serve_log.c keeps the queue protocol unchanged: one serialized loop producer and one writer; the producer's acquire load of read, full guard on the unsigned modular distance, slot copy then release store of written and condition-variable wake hint; the writer's acquire load of written, private copy before the release store of read, 10ms timed recheck, EINTR retry, best-effort write abandonment, 100ms flush, cancel at write, join-before-free and join-failure retention. C write success means descriptor acceptance only. Natural writer exit means queue drained, even if writes failed. A joined cancellation may leave a copied in-flight record and queued records; the pre-free observer classifies these as shutdown discard, not as writes or persisted logs. Changes on copy: the JSONL record fields only (route, native state, input/prefill tokens, result bytes in place of chat finish and output tokens); the driver still tags records by input_tokens. No model, CUDA or Keel source changes."
+    },
+    "inputs": {
+      "returning-four.cfg": "ec9a057bc5e5c4f5fe8be54932fcc7b9d2184b8d0a2a99425e2addf263246fad",
+      "returning-two.cfg": "396dd1e145d62589dab9e5d25aed01409627671209eb629c2f74839a136b62f6",
+      "Logger.lean": "75c04fa66fa912a50e816031e5be1f1af8af4e6fed93a874ff622846f5b1a156",
+      "witness-retain.cfg": "9f5f914581b09682fe7819ec5d405982601d29e310967e5fc2cb613b24f4d5d4",
+      "witness-cancel.cfg": "b66961de71d1218aa6ddea89d244d5d7549ba6f93de9da9436c84d45e283c507",
+      "bug-wake.cfg": "78e07fb7f1660f05dac73ab892a25775986493f91d86a87082b196807b3a5e9c",
+      "bug-destroy.cfg": "db9063c4cabca384df61566d9a6335d3e0e9dbc30fadb2e4956b1463f0049468",
+      "LoggerData.lean": "29acb4687e35f47278826f0dbd71e64a988642f110ddfed4fa0a8491d83468ed",
+      "witness-wrap.cfg": "598e2e7613545dbc80c85d443eb576dcae3bcbaf1a498cf32b24edaba1ef5352",
+      "witness-coalesced.cfg": "0cb1b8e2125cde37b8adc81bca36921e6044bbb8abf89c706b7dde995872c3f0",
+      "checks.json": "03c70e4c8abe0b714e7300dd2adb0a96a454c6bc041ed9f6072353a1d27df9b2",
+      "bug-reclaim.cfg": "7bf9c51630672e0bca8c993d99700d341a85697a3adf83b26022c4963081e984",
+      "witness-lost-wake.cfg": "52ffcdbb75deb91ed173fa109c20db36dc3a294f291490495353780e6a3a1c29",
+      "bug-wrap.cfg": "3c1423e4abb6d2684d4c5cc4b89cfb8c5a5a1da7e6e56518d4031e854f35389b",
+      "retain-unresponsive.cfg": "fc48b6b7e21d95abc7dbb12e68bc3128d7f2028fb77b2ce31a1451a62012e546",
+      "bug-drop.cfg": "84a0e32b3126284b83aa26685e906b419927012e95c02bb82e348d49827ffccd",
+      "healthy-flush.cfg": "967df223c7017d3fa7f816ee33e811582566751a4ff9103c1037069ba0c5fb94",
+      "bug-publish.cfg": "117038ec1bdd1c7ef555040998154194fae15a41fb78b7265917821efb339d30",
+      "bug-full.cfg": "e83d0751b290b6ebcfaf20e98922289a45b16dd635ee9329baab448e5124ce1f",
+      "cancel-stalled.cfg": "f22d4d18adacf58f593189fda905834ce4424300a091544ffec22eb3ef946e28",
+      "source-map.json": "6d080778a7e485c548da7617b9796e9c251f92ed96b239687afe655f6c26fb33",
+      "witness-partial-error.cfg": "73cea8e763d69ef7a6415a0abecca3e4d15a9eed8f46f53f81d6f42f19f53616",
+      "witness-flush-discard.cfg": "cb6f44a764943eb85f8dae13b073ca97cea200c66989957d04a363039da616d1",
+      "Logger.tla": "4354dafa506b97cb8ca0cc402df8ba2b89a71103e9b49167bd0c7b35281fcf0d"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 11,
+        "dependencies": [
+          "does not depend on any axioms",
+          "does not depend on any axioms",
+          "does not depend on any axioms",
+          "does not depend on any axioms",
+          "does not depend on any axioms",
+          "does not depend on any axioms",
+          "depends on axioms: [propext, Quot.sound]",
+          "depends on axioms: [propext]",
+          "depends on axioms: [propext, Quot.sound]",
+          "depends on axioms: [propext]",
+          "depends on axioms: [propext]"
+        ]
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "returning-two",
+        "expected": "ok",
+        "seconds": 1.0263808751478791,
+        "distinct_states": 1652
+      },
+      {
+        "name": "healthy-flush",
+        "expected": "ok",
+        "seconds": 0.8997231256216764,
+        "distinct_states": 406
+      },
+      {
+        "name": "returning-four",
+        "expected": "ok",
+        "seconds": 1.0352136669680476,
+        "distinct_states": 1369
+      },
+      {
+        "name": "cancel-stalled",
+        "expected": "ok",
+        "seconds": 0.8503099167719483,
+        "distinct_states": 142
+      },
+      {
+        "name": "retain-unresponsive",
+        "expected": "ok",
+        "seconds": 0.8163630831986666,
+        "distinct_states": 126
+      },
+      {
+        "name": "bug-publish",
+        "expected": "Published",
+        "seconds": 0.7558564161881804,
+        "distinct_states": 5
+      },
+      {
+        "name": "bug-reclaim",
+        "expected": "NoPrematureReuse",
+        "seconds": 0.761030875146389,
+        "distinct_states": 83
+      },
+      {
+        "name": "bug-full",
+        "expected": "CapacityBound",
+        "seconds": 0.7661285419017076,
+        "distinct_states": 89
+      },
+      {
+        "name": "bug-wrap",
+        "expected": "CapacityBound",
+        "seconds": 0.7542078336700797,
+        "distinct_states": 83
+      },
+      {
+        "name": "bug-drop",
+        "expected": "NoFalseDrop",
+        "seconds": 0.7301321662962437,
+        "distinct_states": 3
+      },
+      {
+        "name": "bug-wake",
+        "expected": "Progress",
+        "seconds": 1.0418951660394669,
+        "distinct_states": 1462
+      },
+      {
+        "name": "bug-destroy",
+        "expected": "DestroySafe",
+        "seconds": 0.7605722500011325,
+        "distinct_states": 87
+      },
+      {
+        "name": "witness-wrap",
+        "expected": "SeenWrap",
+        "seconds": 0.721306124702096,
+        "distinct_states": 8
+      },
+      {
+        "name": "witness-coalesced",
+        "expected": "SeenCoalesced",
+        "seconds": 0.7923033321276307,
+        "distinct_states": 80
+      },
+      {
+        "name": "witness-lost-wake",
+        "expected": "SeenLostWake",
+        "seconds": 0.7574722915887833,
+        "distinct_states": 25
+      },
+      {
+        "name": "witness-flush-discard",
+        "expected": "SeenFlushDiscard",
+        "seconds": 0.7946964576840401,
+        "distinct_states": 339
+      },
+      {
+        "name": "witness-partial-error",
+        "expected": "SeenPartialFailure",
+        "seconds": 0.7633195417001843,
+        "distinct_states": 50
+      },
+      {
+        "name": "witness-cancel",
+        "expected": "SeenCanceled",
+        "seconds": 0.7763231247663498,
+        "distinct_states": 117
+      },
+      {
+        "name": "witness-retain",
+        "expected": "SeenRetained",
+        "seconds": 0.7765198340639472,
+        "distinct_states": 91
+      }
+    ]
+  }
+}

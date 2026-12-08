@@ -1,0 +1,26 @@
+[
+  {
+    "name": "one",
+    "expect": "ok"
+  },
+  {
+    "name": "two",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Buggy_Early",
+    "expect": "CleanupBeforeRelease"
+  },
+  {
+    "name": "MC_Buggy_Stale",
+    "expect": "StaleIsolation"
+  },
+  {
+    "name": "witness-reuse",
+    "expect": "NoReuseWitness"
+  },
+  {
+    "name": "witness-cleanup",
+    "expect": "NoFailureRetirementWitness"
+  }
+]

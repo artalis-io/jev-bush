@@ -1,0 +1,42 @@
+[
+  {
+    "name": "output1",
+    "expect": "ok"
+  },
+  {
+    "name": "output2",
+    "expect": "ok"
+  },
+  {
+    "name": "terminal1",
+    "expect": "ok"
+  },
+  {
+    "name": "cleanup1",
+    "expect": "ok"
+  },
+  {
+    "name": "failure",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Buggy_Acquire",
+    "expect": "NoLostWake"
+  },
+  {
+    "name": "MC_Buggy_Cleanup",
+    "expect": "NoLostWake"
+  },
+  {
+    "name": "witness-coalesced",
+    "expect": "NoCoalescedWitness"
+  },
+  {
+    "name": "witness-after-clear",
+    "expect": "NoAfterClearWitness"
+  },
+  {
+    "name": "witness-failure",
+    "expect": "NoFailureWitness"
+  }
+]

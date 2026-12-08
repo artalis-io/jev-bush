@@ -26,6 +26,13 @@ def verify(root, upstream=None):
         path = root / entry['path']
         listed.add(entry['path'])
         if not path.is_file():
+            # A source archive omits what the package policy excludes (.github/).
+            excluded = json.loads((root / 'config/package.json').read_text())['excluded'] \
+                if (root / 'config/package.json').is_file() else []
+            if not (root / '.git').exists() and any(
+                    entry['path'] == e or (e.endswith('/') and entry['path'].startswith(e))
+                    for e in excluded):
+                continue
             raise ValueError('Registered copy is missing: ' + entry['path'])
         if entry['class'] not in ('verbatim', 'adapted', 'pattern'):
             raise ValueError('Unknown class: ' + entry['path'])
@@ -46,6 +53,16 @@ def verify(root, upstream=None):
                 ['git', '-C', str(upstream), 'show', f"{entry['commit']}:{entry['upstream']}"])
             if hashlib.sha256(blob).hexdigest() != entry['upstream_sha256']:
                 raise ValueError('Upstream hash differs: ' + entry['upstream'])
+    # Copied scopes come from Inkleberry; native ones are Jev Bush's own models.
+    scopes = {entry['scope'] for entry in config.get('formal_scopes', [])}
+    native = set(config.get('native_formal_scopes', []))
+    if scopes & native:
+        raise ValueError('Scope both copied and native: ' + str(sorted(scopes & native)))
+    scopes |= native
+    present = {p.name for p in (root / 'formal').iterdir() if p.is_dir()} \
+        if (root / 'formal').is_dir() else set()
+    if scopes != present:
+        raise ValueError('Formal scopes and register differ: ' + str(sorted(scopes ^ present)))
     for directory in SCANNED:
         for path in sorted((root / directory).rglob('*')):
             if not path.is_file() or '__pycache__' in path.parts or 'fixtures' in path.parts:

@@ -1,0 +1,9 @@
+{
+  "scope": "Separate diagnostics SPSC publication, modular counters, wake hints and best-effort write/shutdown dispositions. Not durable persistence or a C11/compiler proof.",
+  "files": {
+    "apps/serve/serve_log.c": "0c25163b6c8272a61547f8a05725c6db16f03136d8ae144d23a62dbb4d169e94",
+    "apps/serve/serve_log.h": "9151d4a8df15758c6cc87a5a02425db86e899ab54cd32def57a700838d6c8b3b",
+    "docs/design/request-observability.md": "ed42b2b1cbd2eea635969c61780223d97d9f1141010c3374ff52fa986bca0141"
+  },
+  "review": "Copied from inkleberry 23eecb5 formal/logger. Jev Bush's serve_log.c keeps the queue protocol unchanged: one serialized loop producer and one writer; the producer's acquire load of read, full guard on the unsigned modular distance, slot copy then release store of written and condition-variable wake hint; the writer's acquire load of written, private copy before the release store of read, 10ms timed recheck, EINTR retry, best-effort write abandonment, 100ms flush, cancel at write, join-before-free and join-failure retention. C write success means descriptor acceptance only. Natural writer exit means queue drained, even if writes failed. A joined cancellation may leave a copied in-flight record and queued records; the pre-free observer classifies these as shutdown discard, not as writes or persisted logs. Changes on copy: the JSONL record fields only (route, native state, input/prefill tokens, result bytes in place of chat finish and output tokens); the driver still tags records by input_tokens. No model, CUDA or Keel source changes."
+}

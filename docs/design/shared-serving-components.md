@@ -59,7 +59,7 @@ Inkleberry checkout. Vendored dependencies stay pinned per file in
 | Error/auth status mapping | inside `server.c` (`ifn_http_error*`, `ifn_http_status_code`) | Adapted | A per-product error renderer is the natural plug-in point for a shared library | OpenJev codes: 401/403 auth, 413 body, 503 + `retry-after: 2`, 529 + `retry-after: 1` for queue full (Inkleberry uses 429/503) |
 | Observation records | `ifn_http_observation`, `ifn_http_*_name` | Adapted | Field names refer to tokens | `generated_tokens` becomes `decisions` |
 | Server options | `apps/serve/serve_options.{c,h}` | Adapted | Credential/key-file loading, bounded numeric env parsing, connection/queue/deadline/shutdown knobs are generic. Policy/profile/MTP/tools knobs are not | Keep generic knobs under `JB_SERVE_*`. Add `JB_SERVE_MICROBATCH` later |
-| Log sink | `apps/serve/serve_log.{c,h}` | Verbatim | Observation struct name | None |
+| Log sink | `apps/serve/serve_log.{c,h}` | Adapted | Observation struct name | JSONL record fields follow `jb_http_observation` (route, native state, input/prefill tokens, result bytes); the queue protocol is unchanged |
 | Composition root | `apps/serve/serve.c` | Adapted | Worker thread, signal handling, bind/bootstrap order, supervision glue are generic. Provider loading and artifact verification are model-specific | Link `libjb` directly or load the provider table. Verify every safetensors shard + `tokenizer.json` |
 | Tokenizer count route helper | `apps/serve/serve_tokenizer.*` | Not copied | Inkling chat template | Not needed |
 | Model tool adapter | `src/serving/tools/`, `ifn_tools*.h` | Not copied | Inkling tool framing | Not needed |
@@ -89,6 +89,7 @@ Inkleberry checkout. Vendored dependencies stay pinned per file in
 | Serving boundary guard | `tools/check_serving_boundaries.py`, `test/serving_boundaries.py` | Verbatim | Rules for which includes are allowed where |
 | Formal models | `formal/{admission,cancellation,retirement,deadlines,handles,http-flow,shutdown,startup,logger,notification,ring}` + `tools/formal` + `test/formal_*.c/py` | Adapted | Re-pin `source-map.json` to the copied files. Skip `prefix`, `tools`, `stream`, `preparation`, `budget`, `extents` unless their code is copied |
 | Process-tree / worker lifetime | `tools/process_tree.py`, `tools/check_worker_lifetime.py` | Pattern | |
+| Release readiness index | `docs/release-readiness.md` | Adapted | One row per Jev Bush claim; same status vocabulary |
 
 ## Build and governance patterns (copied as templates, not shared code)
 
@@ -120,7 +121,26 @@ Behaviour changes, beyond renaming and deleting Inkleberry-only paths:
 | `serve.c` | Transport cutoff 2 s behind the serving deadline | A running decision is cancelled at its deadline and still answered with 504; with equal deadlines the transport closes first |
 | `serve_options.c` | Per-shard weight digests; no GPU UUID requirement | CPU-first, multi-shard checkpoint |
 
-Fixes to raise upstream: none so far.
+Fixes to raise upstream (found by the copied formal models in Jev Bush; the same
+structure exists in Inkleberry):
+
+- `server.c`: `jb_http_fail` had no once-only guard, so a failed response whose
+  close was deferred was aborted and re-cancelled on every stall tick, and its
+  logged cause was rewritten. Jev Bush adds a `failed` flag (formal/http-flow
+  `FailOnce`). Inkleberry's `ifn_http_fail` has the same shape.
+- `apps/serve/serve.c`: the error exits after the HTTP server exists returned
+  without `serve_log_stop`, so queued observations could be lost. Same in
+  Inkleberry's `serve.c`.
+
+## Formal models
+
+`formal/` holds thirteen scopes (see [verification](verification.md)). Eleven
+are copied: ring, retirement, admission, notification, cancellation, handles,
+startup, shutdown and http-flow from `1354ea0`; logger and deadlines from
+`23eecb5`. They are registered in `config/shared-components.json`
+(`formal_scopes`, plus each copied driver, runner and test). Classification and
+prefix-scope are Jev Bush's own (`native_formal_scopes`). Each copied model
+names its adaptations in its `source-map.json` review note.
 
 ## Future extraction notes
 

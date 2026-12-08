@@ -1,0 +1,132 @@
+{
+  "scope": "admission",
+  "date": "2026-12-08",
+  "base_commit": "d0c25e6d670eaa6fdf3eb9030f2259e50caacd09",
+  "working_tree": "phase 6 branch with the fixes in this PR",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "driver_sha256": "49b9f4843c80bbd5433f93736ffbce514a4617a40cd9e8529548056f7675bc76",
+    "runner_sha256": "fe81e80d92eb7052433aeb00813b0c3bcf445dc25372a6a70134b2f45b5bbcd7",
+    "source_mapping": {
+      "scope": "Serialized loop admission/cancel/tick/dispatch; worker stop checks, active/busy publication and queued ownership. No native numerical or transport claim.",
+      "files": {
+        "src/serving/core.c": "8c51a7f0941c2763eb6c0ce3a481502a7ffe74c4ff8becb6140ac1c9a320964e",
+        "include/serving/jb_serving.h": "88e8a0bf1943ab31e0402213ac018fd6367c0760a63a92ee13b53d1458797f66",
+        "include/jb_infer.h": "098f0f4cbcae02b50d5dc3fc3e63cc91b6002de82951d004f6f1ebfc22111be3",
+        "docs/serving-lifecycle.md": "f133d2974ab035a9e6f7d624c4b9e6d71007711346f3a1a9423036501f081ca1"
+      },
+      "review": "Copied from inkleberry 1354ea0 formal/admission. Jev Bush's core keeps admission, cancellation, tick and dispatch unchanged apart from the rename: the same retained/queued/per-principal charges taken only after every check and allocation succeeds, the shutdown/health/bound gate, FIFO dispatch by generation, queue deadline before dispatch and total deadline after, the active and worker-busy guards, generation-checked cancellation and the queued-charge release on every queued stop. Changes on copy are outside this scope's guards: submit validates one nonempty JSON input instead of chat or raw-token kinds and has no max_event_bytes or cache_scope; bind requires JSON-request and cancel capabilities and a session whose prefix_cache matches the configuration; the worker clears the prefix cache when the principal changes and stores one result event. The exported decision tables are identical to Inkleberry's apart from the namespace. 2026-12-08 review: the core's event_bytes upper bound rose from 64 KiB to 16 MiB to match the HTTP coordinator (jb-serve asks for 1 MiB; found by formal/startup). No guard this scope exports changed; tables regenerate identically. 2026-12-08 review: docs/serving-lifecycle.md now states the deadline checks precisely (before preparation, and after publication before the run) and when the session state is consulted; documentation only."
+    },
+    "inputs": {
+      "MC_Buggy_Admission.cfg": "d7c0425f7e8e98b5295823519cf45ba4c9a3ed71ef51e40d78cd3092536337b8",
+      "MC_Witness_Quota.cfg": "9a7ae0d0480341687116fd9c67b5c06f4a4817fa92eea755a6a671436c52f0f4",
+      "MC_Witness_Stale.cfg": "f2e0f0e626ec7c2a1a3678e552c739b3dd173805e22679b29455d4b02d7d9114",
+      "quotas.cfg": "e4ddffb5dfe2e34435249f1c74923ae37f584f9d30055f20f29434849cda26e3",
+      "two.cfg": "e661002755a1af3824159033f76be18b5e66f2b258ec562e8d885cf4e4f293e3",
+      "Admission.lean": "bee646845ed267027420c3ad4a21ded004f4bd808cad52dd83f4bf8c1e8d1aae",
+      "checks.json": "5f1054894d5bc624c74476a6a42e0e9602cfa165daa6bb0dbd1227a02b9bedab",
+      "reuse.cfg": "e82a952140749342fc6e9e080a0660c396d8412586e2ef6bdedf545606cdb4fd",
+      "MC_Witness_Run.cfg": "21e986a51b0121d3e2c3cd9302896d70b60dcc4566ce6589bfdbc46a4c9bbc5f",
+      "one.cfg": "52a1d1523360c1f5d46c67889cdbe09760f49815ce33a6635683d03ebb9bccff",
+      "MC_Buggy_Expiry.cfg": "0c397bd37064d965072e6c539dacb1b4d1ab4a7fe71723cccde543dd58728b34",
+      "MC_Buggy_Count.cfg": "c33e9b70e5e88338cef3d93e790740fd1ab2eb180867634a9de52ca4b366b45a",
+      "AdmissionData.lean": "c37d23000fae3a62b2c2debb39e098ae1d9ad429c8571cfa9f7f0eab9c3a63db",
+      "MC_Buggy_Stale.cfg": "30b69beb20dc8b77bf5c5cce3345281aa7721277cd1ba8df3f6fed4f4df45e61",
+      "MC_Witness_Reject.cfg": "cfc6aee908195dc74430864f34c37be8b36a23fd4c16a86cb50440eaf21ed4d9",
+      "source-map.json": "4a3ebce3961c2c1523b9dff9e0afdf415903e1efceb4deb2f40e01174c302907",
+      "Admission.tla": "645b07546e6af89d143ab8903b52a30a6f96491b67a76ed5db3ef07b7db38d1b",
+      "AdmissionData.tla": "21c9d75885f5a5be918ea8093d7ff3d06343aa24c4d4ce1af256cfd7c19a7ed2"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 6,
+        "axioms": []
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "one",
+        "expected": "ok",
+        "seconds": 1.1911001652479172,
+        "distinct_states": 2642
+      },
+      {
+        "name": "two",
+        "expected": "ok",
+        "seconds": 7.419461499899626,
+        "distinct_states": 62717
+      },
+      {
+        "name": "reuse",
+        "expected": "ok",
+        "seconds": 17.26410762500018,
+        "distinct_states": 171287
+      },
+      {
+        "name": "quotas",
+        "expected": "ok",
+        "seconds": 3.7699877079576254,
+        "distinct_states": 30420
+      },
+      {
+        "name": "MC_Buggy_Expiry",
+        "expected": "ExpiryGate",
+        "seconds": 0.7894039172679186,
+        "distinct_states": 83
+      },
+      {
+        "name": "MC_Buggy_Count",
+        "expected": "QueueBalance",
+        "seconds": 0.778136083856225,
+        "distinct_states": 8
+      },
+      {
+        "name": "MC_Buggy_Stale",
+        "expected": "StaleIsolation",
+        "seconds": 0.821664915420115,
+        "distinct_states": 126
+      },
+      {
+        "name": "MC_Witness_Run",
+        "expected": "SeenRun",
+        "seconds": 0.9147839164361358,
+        "distinct_states": 683
+      },
+      {
+        "name": "MC_Witness_Stale",
+        "expected": "SeenStale",
+        "seconds": 0.8329441668465734,
+        "distinct_states": 126
+      },
+      {
+        "name": "MC_Witness_Reject",
+        "expected": "SeenReject",
+        "seconds": 0.7555508743971586,
+        "distinct_states": 17
+      },
+      {
+        "name": "MC_Witness_Quota",
+        "expected": "SeenQuota",
+        "seconds": 0.7694567907601595,
+        "distinct_states": 2
+      },
+      {
+        "name": "MC_Buggy_Admission",
+        "expected": "NoAdmissionAfterShutdown",
+        "seconds": 0.7623664997518063,
+        "distinct_states": 16
+      }
+    ]
+  }
+}

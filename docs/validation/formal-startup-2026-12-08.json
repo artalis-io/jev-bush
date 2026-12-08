@@ -1,0 +1,170 @@
+{
+  "scope": "startup",
+  "date": "2026-12-08",
+  "base_commit": "d0c25e6d670eaa6fdf3eb9030f2259e50caacd09",
+  "working_tree": "phase 6 branch with the fixes in this PR",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "driver_sha256": "7ca32b3db29448d47ff0cbc336637808aa93eef16897f50c0156bd98d9abcf2a",
+    "runner_sha256": "372251ebdf503e828334fb01bf29186cf40fbad5189e0fa10584926e6c8b35fb",
+    "source_mapping": {
+      "scope": "Provider startup worker, boot/publication/bind handshake, close ordering and main's join/teardown ownership. The provider is linked (no dlopen, no module retention, no tokenizer). No native engine semantics; join and teardown are explicit caller obligations.",
+      "files": {
+        "apps/serve/serve.c": "b52e41558063dc2afb32fa43bce005c5ec0cdc386b6b2b1c4ec388c4df7b6e0f",
+        "src/serving/core.c": "8c51a7f0941c2763eb6c0ce3a481502a7ffe74c4ff8becb6140ac1c9a320964e",
+        "src/serving/http/server.c": "0dfc1412834edaf2ce88811e96c23cf9e00989922338b994bd6c6f17aa122abd",
+        "include/jb_infer.h": "098f0f4cbcae02b50d5dc3fc3e63cc91b6002de82951d004f6f1ebfc22111be3",
+        "include/serving/jb_serving.h": "88e8a0bf1943ab31e0402213ac018fd6367c0760a63a92ee13b53d1458797f66",
+        "include/serving/jb_http.h": "8a26cddccb850e4555b6861054afa8b641e43ae0d33be59674e7bbcd19ce8c34",
+        "docs/serving-lifecycle.md": "f133d2974ab035a9e6f7d624c4b9e6d71007711346f3a1a9423036501f081ca1",
+        "docs/inference-abi.md": "ba94da96cbf1b6d863272f7e5eb943bb06828e128ec9aba8dd530d7bd33325e7"
+      },
+      "review": "Copied from inkleberry 1354ea0 formal/startup. jb_serve_worker keeps the boot/publication/bind handshake, the stop snapshot, close ordering (session then model, only on a clean status) and main's join before teardown. Changes on copy: five provider stages instead of seven (no request defaults, no session_prepare), so failures are 0..8 (bind 6, session close 7, model close 8) and stops 0..6 (the late stop inside binding is 7); jb-serve links the provider, so the dlopen/dlsym/table-validation/dlclose and tokenizer branches are gone and module Unload became Release: main destroys HTTP and exits 0 only after a clean join. The worker's close calls also test for non-NULL handles, which a successful boot always provides. Known defect, recorded by test/formal_startup.py: main sets serving.event_bytes to 1 MiB but the core accepts at most 65536, so jb_http_create refuses main's configuration; the CLI teardown tests use an opt-in driver seam for that one field. 2026-12-08 review: fixes found by the formal scopes \u2014 the core allows event_bytes up to 16 MiB (jb-serve's 1 MiB request no longer fails creation, so the real main now reaches listening), the coordinator fails a response once, and jb-serve flushes the log on its post-create error exits. Startup and teardown guards and their exported tables are unchanged. 2026-12-08 review: docs/serving-lifecycle.md now states the deadline checks precisely (before preparation, and after publication before the run) and when the session state is consulted; documentation only."
+    },
+    "inputs": {
+      "MC_Failure_1.cfg": "088a95164a5efbe1d42349859a1987313d3a193484878ebe9ce692f668f4c012",
+      "MC_Failure_0.cfg": "3c8b2ea967e22b806f12e7522e06008ae25ba4067584fcacd43978424b039ffe",
+      "MC_Failure_2.cfg": "704c4759b4a08180a079ba18785d990b356b4881d9082810f75f13e9bab58c11",
+      "MC_Buggy_Release.cfg": "1aec86d20a70a756b0e0101be80a0a659d830d7bb3abb3b09bc9477a0fb7fd37",
+      "MC_Failure_3.cfg": "c51f1e47b35bf894b1bde82a551319979d847cc0a3b7dc53dd1eff5891b11a70",
+      "MC_Failure_7.cfg": "fde16dd2555a7c1ed1e8841bab8c673b00c4920b3e13a0aa9053c12b8a80cc80",
+      "MC_Hung.cfg": "f699a19b537c93dff9da3ddd6a1da9203e74eb7feaf5ad692e811089b3f02264",
+      "MC_Failure_6.cfg": "eb8e70dc9bf3e09639a372017f63253a183e6ea94afaff31ac361a300a39c95a",
+      "MC_Failure_4.cfg": "d2fc152eb21f4386549757adc1f5cb989d1ca570035448674b471b670400d558",
+      "StartupData.lean": "3e496547c927c5c807484e27c9521dc23b99792312269fc2519dc7b14f429562",
+      "MC_Failure_5.cfg": "5cebdff2f81a2b9267292475e52c6067e3d19a9380b94371c0bbc2b60b2afc30",
+      "Startup.tla": "eabb36c3869fa7c68891248cd733db3698c93dae99e2b4cf2d11c0e85ab246ff",
+      "MC_Witness_Failure.cfg": "fbf1e5f0aff0d122fdffacfd7351646da6b951a6ead34a66e8969b195e760d55",
+      "checks.json": "d0c43267a6c45e2fe491ef9146d2c3bc7787282fa73ae4648053c97db4d8b58c",
+      "MC_Witness_Stop.cfg": "a42a3bbe480e5a86bc181af8ef8213cd6cd973419fde6769b0dc5b50f5b5ddc8",
+      "MC_Witness_Ready.cfg": "85202f0526a2bf509a4a39515240a06c3d7a691850793a4ff6f036b77c038c99",
+      "MC_Buggy_Close.cfg": "93a46c6b9b138767d767382bff6bf26af78d9c4c93d1ee870702ccf44b2be9fa",
+      "MC_Buggy_EarlyReady.cfg": "71f6dbfddabfe6f3e0b51bf8a10ab6fed043cc4ae1bbd2dbb245a16c0fad4f6b",
+      "MC_Witness_Release.cfg": "b2cb1694196a499ea5f71d4fdd1e669c8bd7f18da02a3c1a8815092be49fe997",
+      "Startup.lean": "6137a473d27b05d161a021a382ff894fc4fb9da89af400c745794f6416e600e5",
+      "MC_Failure_8.cfg": "c85d5e2cd41dcf87b05320979ea41263a323b1d5e9866bd7ab0dcc179cd7c2b6",
+      "source-map.json": "f051d06ff47bce5fa322bd0102895fc029b2cdae833d3ec4ebbc4c6f798bee86"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 5,
+        "axioms": []
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "MC_Failure_0",
+        "expected": "ok",
+        "seconds": 0.8214352913200855,
+        "distinct_states": 50
+      },
+      {
+        "name": "MC_Failure_1",
+        "expected": "ok",
+        "seconds": 0.7315836241468787,
+        "distinct_states": 22
+      },
+      {
+        "name": "MC_Failure_2",
+        "expected": "ok",
+        "seconds": 0.7409219583496451,
+        "distinct_states": 25
+      },
+      {
+        "name": "MC_Failure_3",
+        "expected": "ok",
+        "seconds": 0.7164415000006557,
+        "distinct_states": 28
+      },
+      {
+        "name": "MC_Failure_4",
+        "expected": "ok",
+        "seconds": 0.7336438754573464,
+        "distinct_states": 31
+      },
+      {
+        "name": "MC_Failure_5",
+        "expected": "ok",
+        "seconds": 0.7250295421108603,
+        "distinct_states": 34
+      },
+      {
+        "name": "MC_Failure_6",
+        "expected": "ok",
+        "seconds": 0.7189131677150726,
+        "distinct_states": 45
+      },
+      {
+        "name": "MC_Failure_7",
+        "expected": "ok",
+        "seconds": 0.7468916242942214,
+        "distinct_states": 44
+      },
+      {
+        "name": "MC_Failure_8",
+        "expected": "ok",
+        "seconds": 0.7856111256405711,
+        "distinct_states": 47
+      },
+      {
+        "name": "MC_Hung",
+        "expected": "ok",
+        "seconds": 0.6975357076153159,
+        "distinct_states": 2
+      },
+      {
+        "name": "MC_Buggy_EarlyReady",
+        "expected": "SafeReady",
+        "seconds": 0.7196072908118367,
+        "distinct_states": 25
+      },
+      {
+        "name": "MC_Buggy_Release",
+        "expected": "SafeRelease",
+        "seconds": 0.7130616251379251,
+        "distinct_states": 30
+      },
+      {
+        "name": "MC_Buggy_Close",
+        "expected": "SafeClose",
+        "seconds": 0.7024054583162069,
+        "distinct_states": 34
+      },
+      {
+        "name": "MC_Witness_Ready",
+        "expected": "SeenReady",
+        "seconds": 0.7472287500277162,
+        "distinct_states": 33
+      },
+      {
+        "name": "MC_Witness_Failure",
+        "expected": "SeenFailure",
+        "seconds": 0.7013773750513792,
+        "distinct_states": 10
+      },
+      {
+        "name": "MC_Witness_Stop",
+        "expected": "SeenStop",
+        "seconds": 0.700595791451633,
+        "distinct_states": 3
+      },
+      {
+        "name": "MC_Witness_Release",
+        "expected": "SeenRelease",
+        "seconds": 0.7045569159090519,
+        "distinct_states": 45
+      }
+    ]
+  }
+}

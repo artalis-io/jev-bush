@@ -56,7 +56,8 @@ typedef struct {
     jb_status create_fail, run_fail, result_fail, cancel_fail;
     uint64_t features, create_advance, reused_tokens;
     uint32_t prefix_cache;
-    size_t pad_result; /* extra result bytes, to exceed event buffers */
+    size_t pad_result;   /* extra result bytes, to exceed event buffers */
+    const char *payload; /* fixed event bytes instead of answers (ring tests) */
     size_t allocations, fail_at, live, bytes, owners;
     jb_serving *server;
     struct jb_infer_model model;
@@ -329,6 +330,9 @@ static inline jb_status jb_serving_test_run(jb_infer_request *r, jb_infer_emit_f
         atomic_store(&t->poisoned, true);
         status = JB_ERROR_REQUEST; /* a request error raised after inference began */
         message = "schema prefix consumes complete prompt";
+    } else if (!status && t->payload) {
+        json = strdup(t->payload);
+        assert(json);
     } else if (!status) {
         json = jb_serving_test_answers(r->json, r->json_bytes,
                                        jb_serving_test_state(r, "__huge__") ? 4096 : t->pad_result,

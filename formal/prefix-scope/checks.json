@@ -1,0 +1,11 @@
+[
+  {"name": "prefix", "expect": "ok", "events": []},
+  {"name": "no-prefix", "expect": "ok", "events": []},
+  {"name": "MC_Buggy_SkipClear", "expect": "NoForeignPrefix", "events": ["Bound", "Ran", "Ran"]},
+  {"name": "MC_Buggy_RecordBeforeClear", "expect": "OwnerSound", "events": ["Bound", "ClearFailed"]},
+  {"name": "MC_Buggy_FailedClearRejects", "expect": "FailedClearIsFault", "events": ["Bound", "ClearFailed"]},
+  {"name": "MC_Buggy_SkipBindClear", "expect": "BoundEntryKnown", "events": ["Bound"]},
+  {"name": "witness-reuse", "expect": "NoReuseWitness", "events": ["Bound", "Ran", "Ran"]},
+  {"name": "witness-switch", "expect": "NoSwitchWitness", "events": ["Bound", "Ran", "Ran"]},
+  {"name": "witness-clear-failure", "expect": "NoClearFailureWitness", "events": ["Bound", "ClearFailed"]}
+]

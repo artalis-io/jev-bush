@@ -1,0 +1,131 @@
+[
+  {
+    "name": "one",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "two",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "overlap-close",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "MC_Buggy_Parent",
+    "expect": "SessionParent",
+    "events": [
+      "SessionCharged",
+      "ModelClose",
+      "ModelFreed"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Session",
+    "expect": "RequestParent",
+    "events": [
+      "RequestCharged",
+      "SessionClose",
+      "SessionFreed"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Count",
+    "expect": "ChildConservation",
+    "events": [
+      "RequestCharged",
+      "RequestUncharged"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Running",
+    "expect": "DecisionLive",
+    "events": [
+      "SessionClaimed",
+      "RequestClose",
+      "RequestFreed"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Uncharge",
+    "expect": "SessionParent",
+    "events": [
+      "SessionClose",
+      "SessionUncharged",
+      "ModelClose",
+      "ModelFreed"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Order",
+    "expect": "RunLive",
+    "events": [
+      "SessionClaimed",
+      "TerminalStored",
+      "RequestClose",
+      "RequestFreed"
+    ]
+  },
+  {
+    "name": "MC_Buggy_ClearCheck",
+    "expect": "PrefixExclusive",
+    "events": [
+      "ClearChecked",
+      "RunClaimed",
+      "SessionClaimed"
+    ]
+  },
+  {
+    "name": "MC_Caller_Model",
+    "expect": "SessionParent",
+    "events": [
+      "ModelClose",
+      "SessionAllocated",
+      "ModelFreed"
+    ]
+  },
+  {
+    "name": "MC_Witness_Run",
+    "expect": "SeenRun",
+    "events": [
+      "RunClaimed",
+      "SessionClaimed"
+    ]
+  },
+  {
+    "name": "MC_Witness_Refused",
+    "expect": "SeenRefusal",
+    "events": [
+      "SessionCreateRefused"
+    ]
+  },
+  {
+    "name": "MC_Witness_BusyRestore",
+    "expect": "SeenBusyRestore",
+    "events": [
+      "ClearChecked",
+      "RunClaimed",
+      "SessionBusy"
+    ]
+  },
+  {
+    "name": "MC_Witness_LoadFailed",
+    "expect": "SeenLoadFailed",
+    "events": [
+      "ModelLoaded",
+      "ModelClose",
+      "ModelFreed"
+    ]
+  },
+  {
+    "name": "MC_Witness_ClearRefused",
+    "expect": "SeenClearRefused",
+    "events": [
+      "SessionClaimed",
+      "ClearRefused"
+    ]
+  }
+]

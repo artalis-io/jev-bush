@@ -10419,10 +10419,14 @@ static jb_status jb_infer_session_clear_cache(jb_infer_session *session, jb_infe
     if (!session)
         return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
                              "session handle is required");
-    if (atomic_load(&session->running))
+    /* Claim the session as a run does, so no run can start while the entry is
+     * being freed (found by formal/handles). */
+    unsigned idle = 0;
+    if (!atomic_compare_exchange_strong(&session->running, &idle, 1))
         return jb_infer_fail(error, JB_INFER_INVALID_STATE, JB_STAGE_VALIDATE,
                              "a request is running on this session");
     jb_infer_drop_prefix(session);
+    atomic_store(&session->running, 0);
     return jb_infer_ok(error);
 }
 
@@ -10517,17 +10521,19 @@ static jb_status jb_infer_request_run(jb_infer_request *request, jb_infer_emit_f
         event.json = (jb_infer_bytes){json, bytes};
         (void)emit(context, &event);
         jb_free(json);
-        atomic_store(&request->state, JB_REQUEST_COMPLETED);
         result = jb_infer_ok(error);
     } else {
         const char *message = status == JB_ERROR_CANCELLED
                                   ? "decision cancelled"
                                   : jb_session_last_error(session->session);
-        atomic_store(&request->state,
-                     status == JB_ERROR_CANCELLED ? JB_REQUEST_CANCELLED : JB_REQUEST_FAILED);
         result = jb_infer_fail(error, status, JB_STAGE_RUN, message);
     }
+    /* The terminal state is published last: once a caller observes it, the run
+     * touches neither the request nor the session again (formal/handles). */
     atomic_store(&session->running, 0);
+    atomic_store(&request->state, status == JB_OK                ? JB_REQUEST_COMPLETED
+                                  : status == JB_ERROR_CANCELLED ? JB_REQUEST_CANCELLED
+                                                                 : JB_REQUEST_FAILED);
     return result;
 }
 
