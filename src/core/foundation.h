@@ -41,6 +41,10 @@
 #else
 #define JB_INTERNAL
 #endif
+/* The modular build cannot see that die() and its wrappers never return, as
+ * the single translation unit can; say so. The amalgamation drops the marker,
+ * keeping its codegen identical to the former single-file source. */
+#define JB_NORETURN _Noreturn
 #endif
 
 /* Evaluate floating-point expressions as written, never fusing a multiply
@@ -287,14 +291,14 @@ extern JB_INTERNAL _Thread_local const jb_allocator *jb_active_allocator;
 extern JB_INTERNAL const jb_allocator jb_system_allocator;
 #endif
 
-JB_INTERNAL void die(const char *s);
-JB_INTERNAL void die2(const char *a, const char *b);
-JB_INTERNAL void die_status(jb_status status, const char *message);
-JB_INTERNAL void die2_status(jb_status status, const char *a, const char *b);
+JB_INTERNAL JB_NORETURN void die(const char *s);
+JB_INTERNAL JB_NORETURN void die2(const char *a, const char *b);
+JB_INTERNAL JB_NORETURN void die_status(jb_status status, const char *message);
+JB_INTERNAL JB_NORETURN void die2_status(jb_status status, const char *a, const char *b);
 #if (!defined(JB_NO_MAIN))
 JB_INTERNAL void flush_output(void);
 #endif
-JB_INTERNAL void jb_out_of_memory(void);
+JB_INTERNAL JB_NORETURN void jb_out_of_memory(void);
 JB_INTERNAL void *jb_try_allocate(size_t n, int clear);
 JB_INTERNAL void *xmalloc(size_t n);
 JB_INTERNAL void *xcalloc(size_t n, size_t z);

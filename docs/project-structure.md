@@ -44,8 +44,9 @@ modular build (`make jb-modular`). Internals shared between translation units
 are declared `JB_INTERNAL` in their area header, which gives them hidden
 visibility there. `tools/amalgamate.py` concatenates the area headers, in
 `internal.h` order, then the sources, in `config/sources.mk` order. It turns
-`JB_INTERNAL` back into `static` and drops `#ifndef JB_AMALGAMATION` blocks, the
-modular-only declarations of shared thread-local and constant data.
+`JB_INTERNAL` back into `static`, removes the modular-only `JB_NORETURN`
+marker, and drops `#ifndef JB_AMALGAMATION` blocks, the modular-only
+declarations of shared thread-local and constant data.
 
 Every shipped binary and library builds from `dist/jb.c`, so internal symbols
 never leak from `libjb.a` and codegen matches the former single-file build.

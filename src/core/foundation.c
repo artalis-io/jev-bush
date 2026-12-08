@@ -55,7 +55,7 @@ static void jb_forbid_parallel(const char *a, const char *b) {
     }
 }
 
-JB_INTERNAL void die(const char *s) {
+JB_INTERNAL JB_NORETURN void die(const char *s) {
     jb_forbid_parallel(s, NULL);
     if (jb_error_frame) {
         snprintf(jb_error_message, sizeof jb_error_message, "%s", s);
@@ -65,7 +65,7 @@ JB_INTERNAL void die(const char *s) {
     exit(2);
 }
 
-JB_INTERNAL void die2(const char *a, const char *b) {
+JB_INTERNAL JB_NORETURN void die2(const char *a, const char *b) {
     jb_forbid_parallel(a, b);
     if (jb_error_frame) {
         snprintf(jb_error_message, sizeof jb_error_message, "%s: %s", a, b);
@@ -75,13 +75,13 @@ JB_INTERNAL void die2(const char *a, const char *b) {
     exit(2);
 }
 
-JB_INTERNAL void die_status(jb_status status, const char *message) {
+JB_INTERNAL JB_NORETURN void die_status(jb_status status, const char *message) {
     if (jb_error_frame)
         jb_error_status = status;
     die(message);
 }
 
-JB_INTERNAL void die2_status(jb_status status, const char *a, const char *b) {
+JB_INTERNAL JB_NORETURN void die2_status(jb_status status, const char *a, const char *b) {
     if (jb_error_frame)
         jb_error_status = status;
     die2(a, b);
@@ -111,7 +111,7 @@ static void jb_unlink(JBAllocation *a) {
         a->link.next->link.previous = a->link.previous;
 }
 
-JB_INTERNAL void jb_out_of_memory(void) {
+JB_INTERNAL JB_NORETURN void jb_out_of_memory(void) {
     if (jb_error_frame)
         jb_error_status = JB_ERROR_OUT_OF_MEMORY;
     die("out of memory");

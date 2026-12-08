@@ -6,7 +6,7 @@ dist/jb.c is one translation unit: the private headers in the order
 src/core/internal.h includes them, then every module in SOURCES order
 (config/sources.mk LIBRARY_SOURCES then CLI_SOURCES).
 JB_INTERNAL, which gives shared internals hidden visibility in the modular
-build, becomes static again, and blocks guarded by `#ifndef JB_AMALGAMATION`
+build, becomes static again, the modular-only JB_NORETURN marker is removed, and blocks guarded by `#ifndef JB_AMALGAMATION`
 (declarations only the modular build needs) are dropped. The result keeps the
 single-file build's codegen: every internal function and variable is static.
 """
@@ -86,6 +86,7 @@ def generated() -> str:
         parts.append(LOCAL_INCLUDE.sub("", text))
     text = strip_modular_only("".join(parts), "dist/jb.c")
     text = re.sub(r"\bJB_INTERNAL\b", "static", text)
+    text = re.sub(r"\bJB_NORETURN ", "", text)
     if "JB_AMALGAMATION" in text:
         raise SystemExit("JB_AMALGAMATION remains in dist/jb.c")
     return text

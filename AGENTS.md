@@ -85,6 +85,9 @@ compile-time options use `JB_` (`JB_MICROBATCH`, `JB_CUDA`, `JB_SCALAR`,
   `static` in the amalgamation). Everything else stays `static`. Guard a
   prototype with the same conditions as its definition: an unused `static`
   prototype breaks `-Werror` builds.
+- Functions that never return (`die()` and its wrappers) carry `JB_NORETURN`,
+  so the modular build sees what the single translation unit infers. The
+  amalgamation drops it to keep codegen unchanged.
 - Shipped binaries and libraries build from `dist/jb.c`. `make check` also runs
   `jb-modular`, built from the separate translation units.
 - `VERSION` is the single version source. `tools/check_version.py` verifies the
