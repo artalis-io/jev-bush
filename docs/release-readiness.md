@@ -12,9 +12,8 @@ match those inputs or be qualified again. Phase 7's release record points here.
 **Current position:** the library's numerics, the provider ABI and the serving
 lifecycle have CPU, CI and formal evidence. On 8 December 2026 the model-backed
 release gate and the HTTP qualification passed on `core` with the pinned
-checkpoint ([receipts](validation/README.md)). The systemd service drill is
-still **Pending model-backed run** (manual, [procedure](serving-qualification.md));
-the serving benchmark is optional.
+checkpoint ([receipts](validation/README.md)). The systemd service drill passed
+the same day on `core`. The serving benchmark is optional.
 
 ## Claims
 
@@ -25,7 +24,7 @@ the serving benchmark is optional.
 | **Serving lifecycle formal models.** Admission, cancellation, retirement, deadlines, handles, HTTP flow, shutdown, startup, logger, notification, ring, classification | `formal/` with `make formal-*-check` locally and in `formal.yml`; actual-C data checks in `make check`; [verification design](design/verification.md) | Done for the scopes present in `formal/`; prefix-scope pending (design §6 step 4) | Bounded models; no proof of arithmetic, the Keel event loop, the kernel or OpenMP |
 | **OpenJev compatibility fixtures.** 50 exchanges recorded from OpenJev 1.1.0 replayed over real sockets; documented divergences tested on their own | `make serving-check` (`test/serving_http.py`, `test/fixtures/openjev/fixtures.json`), also under ASan/UBSan and TSan; [serving](serving.md#compatibility-evidence) | Done (CPU provider double) | OpenJev's engine behaviour; answers from the model (next row) |
 | **HTTP qualification.** Every `/v1/systemone` and `/v1/decisions` answer from `jb-serve` on the checkpoint equals `jb decide` on the same request bytes; concurrency, rejection, auth, disconnects, deadline and drain behave as documented | `make qualify-http MODEL=… THREADS=…` (`tools/qualify_http.py`). The tool's dry run against the fake (`make qualify-http-dry-run`) passes every lifecycle action | Done: [http-qualification-2026-12-08](validation/http-qualification-2026-12-08.md), 13 of 13 actions on `core`, 32 threads | Model quality; other thread placements or hosts than the receipt's; non-ASCII `/v1/decisions` translation; long-run stability |
-| **Service qualification.** The `jev-bush@` user service installs, passes `--check-config`, notifies READY/STATUS, restarts after a crash, activates a second release and rolls back through `deploy/activate.sh` | `make qualify-service …` (`tools/qualify_service.py`), run by hand on a Linux host with a user systemd manager | **Pending model-backed run** | Reboot and boot-time start, the hardening drop-in, watchdog expiry, failed-start rollback |
+| **Service qualification.** The `jev-bush@` user service installs, passes `--check-config`, notifies READY/STATUS, restarts after a crash, activates a second release and rolls back through `deploy/activate.sh` | `make qualify-service …` (`tools/qualify_service.py`), run by hand on a Linux host with a user systemd manager | Done: [service-qualification-2026-12-08](validation/service-qualification-2026-12-08.md) on `core` | Reboot and boot-time start, the hardening drop-in, watchdog expiry, failed-start rollback |
 | **Benchmark.** Decision latency and throughput per process and for several processes with explicit `OMP_*` placement | `make benchmark-serving …` (`tools/benchmark_serving.py`) | Not claimed (tooling ships; a receipt is optional for v0.4.0) | Any throughput or latency figure until a dated receipt exists |
 
 ## Status meanings

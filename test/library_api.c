@@ -16,7 +16,7 @@ static int expect(jb_status got, jb_status wanted, const char *what) {
 int main(void) {
     int ok = 1;
     jb_abi_info abi = {.struct_size = sizeof abi};
-    ok &= !strcmp(jb_version(), "0.3.0");
+    ok &= !strcmp(jb_version(), "0.4.0");
     ok &= jb_api_version() == JB_API_VERSION;
     ok &= expect(jb_get_abi_info(&abi), JB_OK, "ABI info");
     ok &= abi.string_size == sizeof(jb_string) && abi.result_size == sizeof(jb_result) &&

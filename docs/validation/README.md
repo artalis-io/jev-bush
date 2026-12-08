@@ -39,5 +39,9 @@ NVFP4 checkpoint:
   authentication, disconnects, metrics, drain and deadline. 13 of 13 actions
   passed.
 
-Pending: service qualification (`tools/qualify_service.py`, manual on a Linux
-host with a user systemd session). The serving benchmark is optional.
+- [Service qualification](service-qualification-2026-12-08.md): a throwaway
+  `jev-bush@` user unit installed from `make install-serving`, `--check-config`,
+  READY/STATUS, crash restart, activation of a second release and rollback
+  through `deploy/activate.sh`, clean stop and full cleanup. Passed.
+
+The serving benchmark is optional and has no receipt.

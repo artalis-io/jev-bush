@@ -1,0 +1,110 @@
+{
+  "format_version": 1,
+  "tool": "tools/qualify_service.py",
+  "date": "2026-12-08",
+  "instance": "qual-119610172b",
+  "unit": "jev-bush@qual-119610172b.service",
+  "model": {
+    "directory": "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+    "shards": [
+      "model-00001-of-00002.safetensors",
+      "model-00002-of-00002.safetensors"
+    ],
+    "golden_fixture_checkpoint": "nvidia/DiffusionGemma-26B-A4B-IT-NVFP4",
+    "tokenizer_sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
+    "weights_sha256": [
+      "24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554",
+      "5015731988fbfc21042032ed9ea4c9af335bfe70bcd7529d09b8f2438d5fdd0e"
+    ]
+  },
+  "events": [
+    {
+      "step": "check-config",
+      "result": {
+        "status": "valid",
+        "port": 32903,
+        "model": "diffusiongemma-26b",
+        "shards": 2,
+        "prefix_cache": 0
+      }
+    },
+    {
+      "step": "initial",
+      "MainPID": "2844634",
+      "StatusText": "Serving 127.0.0.1:32903",
+      "NRestarts": "0",
+      "MemoryCurrent": "18887159808",
+      "CPUUsageNSec": "58007142000",
+      "ActiveState": "active",
+      "http_unready_observed": false,
+      "seconds": 0.017,
+      "release": "a"
+    },
+    {
+      "step": "crash-restart",
+      "MainPID": "2844971",
+      "StatusText": "Serving 127.0.0.1:32903",
+      "NRestarts": "1",
+      "MemoryCurrent": "18886443008",
+      "CPUUsageNSec": "58008401000",
+      "ActiveState": "active",
+      "http_unready_observed": true,
+      "seconds": 52.95,
+      "release": "a"
+    },
+    {
+      "step": "activate-second",
+      "MainPID": "2845404",
+      "StatusText": "Serving 127.0.0.1:32903",
+      "NRestarts": "0",
+      "MemoryCurrent": "18886615040",
+      "CPUUsageNSec": "57321363000",
+      "ActiveState": "active",
+      "http_unready_observed": false,
+      "seconds": 0.012,
+      "release": "b"
+    },
+    {
+      "step": "rollback",
+      "MainPID": "2845736",
+      "StatusText": "Serving 127.0.0.1:32903",
+      "NRestarts": "0",
+      "MemoryCurrent": "18887778304",
+      "CPUUsageNSec": "57581991000",
+      "ActiveState": "active",
+      "http_unready_observed": false,
+      "seconds": 0.011,
+      "release": "a"
+    },
+    {
+      "step": "clean-stop"
+    }
+  ],
+  "passed": true,
+  "placement": {
+    "OMP_NUM_THREADS": "32",
+    "OMP_PLACES": "cores",
+    "OMP_PROC_BIND": "close"
+  },
+  "build": null,
+  "reboot_executed": false,
+  "port": 32903,
+  "stage": {
+    "source": "make install-serving",
+    "command": "make install-serving DESTDIR=/tmp/jb-qualify-service-_az0_hll/stage PREFIX=/release"
+  },
+  "releases": {
+    "a": {
+      "sums_sha256": "e59b2ec8bfa13a2a45f058f836c6b7b56bc0de153bd5726460e4389cead2e221",
+      "jb_serve_sha256": "b2f110678659455aa030440f88c4c312dfb77806f84b9601ec86946939396f9c"
+    },
+    "b": {
+      "sums_sha256": "4917f648e82e0ab1ff2ee93cad284e64d079288e99f11733121114e1528a54f6",
+      "jb_serve_sha256": "b2f110678659455aa030440f88c4c312dfb77806f84b9601ec86946939396f9c"
+    }
+  },
+  "probe_sha256": "c8d2f25df7fd53130b1818e6909296e77b6347fb79d78782ddb5fd2628b6024a",
+  "cleanup_worker_stopped": true,
+  "cleanup_removed": true,
+  "layout_adjustments": []
+}
