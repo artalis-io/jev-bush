@@ -1,0 +1,75 @@
+[
+  {
+    "name": "capacity-two",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "capacity-four",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "reuse",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "MC_Buggy_Publish",
+    "expect": "PublishedPayload",
+    "events": [
+      "HeaderWritten",
+      "Published",
+      "Observed"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Reclaim",
+    "expect": "NoOverwrite",
+    "events": [
+      "Observed",
+      "HeaderWritten"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Full",
+    "expect": "CapacityBound",
+    "events": [
+      "Published",
+      "Reserved",
+      "Published"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Empty",
+    "expect": "PublishedPayload",
+    "events": [
+      "TerminalAvailable",
+      "Observed"
+    ]
+  },
+  {
+    "name": "MC_Witness_Wrap",
+    "expect": "SeenWrap",
+    "events": [
+      "Reclaimed",
+      "Published"
+    ]
+  },
+  {
+    "name": "MC_Witness_Full",
+    "expect": "SeenFullTerminal",
+    "events": [
+      "Published",
+      "TerminalAvailable"
+    ]
+  },
+  {
+    "name": "MC_Witness_Reuse",
+    "expect": "SeenReuse",
+    "events": [
+      "TerminalAvailable",
+      "QuiescentReuse"
+    ]
+  }
+]
