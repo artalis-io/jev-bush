@@ -1,0 +1,10 @@
+prefix=@PREFIX@
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: keel
+Description: Minimal event-driven HTTP server library for C
+Version: @VERSION@
+Cflags: -I${includedir}
+Libs: -L${libdir} -lkeel
+Libs.private: @LIBS_PRIVATE@

@@ -65,7 +65,10 @@ next check.
 
 A cancelled run leaves its session reusable, with K/V and prefix state
 unchanged or empty, never partial. Other inference failures poison the
-session as in the library: later requests fail with `JB_ERROR_INTERNAL`.
+session as in the library: later requests fail with `JB_ERROR_INTERNAL`, and
+`session_info` reports `JB_HANDLE_FAILED`. A request error raised before
+inference began (`JB_ERROR_REQUEST` with the session still `JB_HANDLE_READY`)
+is the caller's and leaves the session usable.
 A run that is not cancelled computes exactly what the library computes;
 strict results are unchanged.
 

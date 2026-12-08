@@ -403,7 +403,10 @@ static jb_status jb_infer_session_info(jb_infer_session *session, jb_infer_sessi
         return jb_infer_fail(error, JB_ERROR_INVALID_ARGUMENT, JB_STAGE_VALIDATE,
                              "session handle and a complete info record are required");
     jb_infer_out_init(info, sizeof *info);
-    info->state = JB_HANDLE_READY;
+    /* An inference failure other than a cancellation leaves the session
+     * unusable; report it so a caller can tell a rejected request from a
+     * broken session. Not read while a request runs on another thread. */
+    info->state = session->session->poisoned ? JB_HANDLE_FAILED : JB_HANDLE_READY;
     info->max_active_runs = 1;
     info->prefix_cache = session->prefix_cache;
     return jb_infer_ok(error);

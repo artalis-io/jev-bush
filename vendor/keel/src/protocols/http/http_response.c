@@ -1,0 +1,1176 @@
+#include <keel/http_response.h>
+#include <keel/tls.h>
+#include <keel/event_ctx.h>
+#include "socket.h"
+#include "http_response_internal.h"
+#include "platform.h"
+#include "kl_cstr.h"          /* kl_ascii_strncasecmp: an existing Connection header */
+#include "../../allocator_validate.h"   /* kl_allocator_ops_valid: valid-allocator gate */
+#include <string.h>
+/* Would-block / EINTR classified via the kl_sock_io_status seam (KlIoStatus), not
+ * raw errno, so this TU carries no errno symbol into the freestanding archive. */
+#include <stdint.h>
+/* KlIoVec + the socket seam come from socket.h; sockaddr/TCP_NODELAY via
+ * socket.h -> sockcompat.h. No raw net headers, and no platform iovec here;
+ * scatter-gather uses the Keel-owned KlIoVec, translated to struct iovec/WSABUF
+ * only inside the provider TUs. */
+
+#define KL_HDR_INIT_CAP 512
+#define KL_FILE_BUF_SIZE 8192   /* stack buffer for pread+write fallback */
+#define KL_WRITE_SPIN_MAX 256  /* max retries on EAGAIN/WANT_WRITE before giving up */
+#define KL_STREAM_WRITE_BUF_SIZE 4096
+/* Default backpressure bound for streaming responses (SSE / chunked): the outbound stream
+ * buffer holds unsent bytes when the client can't keep up. Bounded so a slow reader applies
+ * backpressure to the producer instead of growing memory unboundedly. */
+#define KL_STREAM_DRAIN_MAX (1u << 20)   /* 1 MiB */
+
+/* ── Pre-built status lines: no snprintf in the hot path ─────────── */
+
+typedef struct { const char *str; size_t len; } KlStatusLine;
+
+#define SL(s) { (s), sizeof(s) - 1 }
+
+/* "HTTP/1.1 NNN \r\n" for every code 100-599, built at compile time: the status line of a code
+ * with no registered reason phrase. Static storage, since the line is sent by reference. */
+#define KL_STATUS_LINE_BARE_LEN 15
+#define SLB(h, t, u) "HTTP/1.1 " #h #t #u " \r\n"
+#define SLB_TENS(h, t) SLB(h, t, 0), SLB(h, t, 1), SLB(h, t, 2), SLB(h, t, 3), SLB(h, t, 4), \
+                       SLB(h, t, 5), SLB(h, t, 6), SLB(h, t, 7), SLB(h, t, 8), SLB(h, t, 9)
+#define SLB_HUNDREDS(h) SLB_TENS(h, 0), SLB_TENS(h, 1), SLB_TENS(h, 2), SLB_TENS(h, 3), \
+                        SLB_TENS(h, 4), SLB_TENS(h, 5), SLB_TENS(h, 6), SLB_TENS(h, 7), \
+                        SLB_TENS(h, 8), SLB_TENS(h, 9)
+static const char status_line_bare[500][KL_STATUS_LINE_BARE_LEN + 1] = {
+    SLB_HUNDREDS(1), SLB_HUNDREDS(2), SLB_HUNDREDS(3), SLB_HUNDREDS(4), SLB_HUNDREDS(5)
+};
+
+static KlStatusLine status_line_for(int code) {
+    switch (code) {
+        case 200: return (KlStatusLine)SL("HTTP/1.1 200 OK\r\n");
+        case 201: return (KlStatusLine)SL("HTTP/1.1 201 Created\r\n");
+        case 202: return (KlStatusLine)SL("HTTP/1.1 202 Accepted\r\n");
+        case 204: return (KlStatusLine)SL("HTTP/1.1 204 No Content\r\n");
+        case 206: return (KlStatusLine)SL("HTTP/1.1 206 Partial Content\r\n");
+        case 301: return (KlStatusLine)SL("HTTP/1.1 301 Moved Permanently\r\n");
+        case 302: return (KlStatusLine)SL("HTTP/1.1 302 Found\r\n");
+        case 303: return (KlStatusLine)SL("HTTP/1.1 303 See Other\r\n");
+        case 304: return (KlStatusLine)SL("HTTP/1.1 304 Not Modified\r\n");
+        case 307: return (KlStatusLine)SL("HTTP/1.1 307 Temporary Redirect\r\n");
+        case 308: return (KlStatusLine)SL("HTTP/1.1 308 Permanent Redirect\r\n");
+        case 400: return (KlStatusLine)SL("HTTP/1.1 400 Bad Request\r\n");
+        case 401: return (KlStatusLine)SL("HTTP/1.1 401 Unauthorized\r\n");
+        case 403: return (KlStatusLine)SL("HTTP/1.1 403 Forbidden\r\n");
+        case 404: return (KlStatusLine)SL("HTTP/1.1 404 Not Found\r\n");
+        case 405: return (KlStatusLine)SL("HTTP/1.1 405 Method Not Allowed\r\n");
+        case 409: return (KlStatusLine)SL("HTTP/1.1 409 Conflict\r\n");
+        case 410: return (KlStatusLine)SL("HTTP/1.1 410 Gone\r\n");
+        case 413: return (KlStatusLine)SL("HTTP/1.1 413 Payload Too Large\r\n");
+        case 415: return (KlStatusLine)SL("HTTP/1.1 415 Unsupported Media Type\r\n");
+        case 422: return (KlStatusLine)SL("HTTP/1.1 422 Unprocessable Entity\r\n");
+        case 429: return (KlStatusLine)SL("HTTP/1.1 429 Too Many Requests\r\n");
+        case 500: return (KlStatusLine)SL("HTTP/1.1 500 Internal Server Error\r\n");
+        case 502: return (KlStatusLine)SL("HTTP/1.1 502 Bad Gateway\r\n");
+        case 503: return (KlStatusLine)SL("HTTP/1.1 503 Service Unavailable\r\n");
+        case 504: return (KlStatusLine)SL("HTTP/1.1 504 Gateway Timeout\r\n");
+        case 203: return (KlStatusLine)SL("HTTP/1.1 203 Non-Authoritative Information\r\n");
+        case 205: return (KlStatusLine)SL("HTTP/1.1 205 Reset Content\r\n");
+        case 207: return (KlStatusLine)SL("HTTP/1.1 207 Multi-Status\r\n");
+        case 208: return (KlStatusLine)SL("HTTP/1.1 208 Already Reported\r\n");
+        case 226: return (KlStatusLine)SL("HTTP/1.1 226 IM Used\r\n");
+        case 300: return (KlStatusLine)SL("HTTP/1.1 300 Multiple Choices\r\n");
+        case 305: return (KlStatusLine)SL("HTTP/1.1 305 Use Proxy\r\n");
+        case 402: return (KlStatusLine)SL("HTTP/1.1 402 Payment Required\r\n");
+        case 406: return (KlStatusLine)SL("HTTP/1.1 406 Not Acceptable\r\n");
+        case 407: return (KlStatusLine)SL("HTTP/1.1 407 Proxy Authentication Required\r\n");
+        case 408: return (KlStatusLine)SL("HTTP/1.1 408 Request Timeout\r\n");
+        case 411: return (KlStatusLine)SL("HTTP/1.1 411 Length Required\r\n");
+        case 412: return (KlStatusLine)SL("HTTP/1.1 412 Precondition Failed\r\n");
+        case 414: return (KlStatusLine)SL("HTTP/1.1 414 URI Too Long\r\n");
+        case 416: return (KlStatusLine)SL("HTTP/1.1 416 Range Not Satisfiable\r\n");
+        case 417: return (KlStatusLine)SL("HTTP/1.1 417 Expectation Failed\r\n");
+        case 421: return (KlStatusLine)SL("HTTP/1.1 421 Misdirected Request\r\n");
+        case 423: return (KlStatusLine)SL("HTTP/1.1 423 Locked\r\n");
+        case 424: return (KlStatusLine)SL("HTTP/1.1 424 Failed Dependency\r\n");
+        case 425: return (KlStatusLine)SL("HTTP/1.1 425 Too Early\r\n");
+        case 426: return (KlStatusLine)SL("HTTP/1.1 426 Upgrade Required\r\n");
+        case 428: return (KlStatusLine)SL("HTTP/1.1 428 Precondition Required\r\n");
+        case 431: return (KlStatusLine)SL("HTTP/1.1 431 Request Header Fields Too Large\r\n");
+        case 451: return (KlStatusLine)SL("HTTP/1.1 451 Unavailable For Legal Reasons\r\n");
+        case 501: return (KlStatusLine)SL("HTTP/1.1 501 Not Implemented\r\n");
+        case 505: return (KlStatusLine)SL("HTTP/1.1 505 HTTP Version Not Supported\r\n");
+        case 506: return (KlStatusLine)SL("HTTP/1.1 506 Variant Also Negotiates\r\n");
+        case 507: return (KlStatusLine)SL("HTTP/1.1 507 Insufficient Storage\r\n");
+        case 508: return (KlStatusLine)SL("HTTP/1.1 508 Loop Detected\r\n");
+        case 510: return (KlStatusLine)SL("HTTP/1.1 510 Not Extended\r\n");
+        case 511: return (KlStatusLine)SL("HTTP/1.1 511 Network Authentication Required\r\n");
+        default:  break;
+    }
+    /* Any other final code goes out as itself with an empty reason phrase, which HTTP/1.1 allows
+     * (status-line = HTTP-version SP status-code SP [ reason-phrase ]). A 1xx is interim and can
+     * never be the final response this builder frames (100 Continue and 101 Switching Protocols
+     * are written by their own paths), so it is sent as 500, as is a value that is not a status
+     * code at all. */
+    if (code >= 200 && code <= 599)
+        return (KlStatusLine){ status_line_bare[code - 100], KL_STATUS_LINE_BARE_LEN };
+    return (KlStatusLine)SL("HTTP/1.1 500 Internal Server Error\r\n");
+}
+
+/* ── Fast integer formatting: replaces snprintf for Content-Length ── */
+
+static int format_uint(char *p, size_t n) {
+    char tmp[21];  /* 20 digits max for 64-bit + safety margin */
+    int ndigits = 0;
+    if (n == 0) {
+        *p = '0';
+        return 1;
+    }
+    while (n > 0) {
+        tmp[ndigits++] = '0' + (char)(n % 10);
+        n /= 10;
+    }
+    for (int i = ndigits - 1; i >= 0; i--)
+        *p++ = tmp[i];
+    return ndigits;
+}
+
+/* "Content-Length: <n>\r\n" into buf, returns total length */
+static int format_content_length(char *buf, size_t n) {
+    memcpy(buf, "Content-Length: ", 16);
+    int dlen = format_uint(buf + 16, n);
+    buf[16 + dlen] = '\r';
+    buf[17 + dlen] = '\n';
+    return 18 + dlen;
+}
+
+/* "<hex>\r\n" into buf, returns total length */
+static int format_chunk_hdr(char *buf, size_t n) {
+    static const char hex[] = "0123456789abcdef";
+    char tmp[16];
+    int ndigits = 0;
+    size_t v = n;
+    do {
+        tmp[ndigits++] = hex[v & 0xf];
+        v >>= 4;
+    } while (v > 0);
+    char *p = buf;
+    for (int i = ndigits - 1; i >= 0; i--)
+        *p++ = tmp[i];
+    *p++ = '\r';
+    *p++ = '\n';
+    return ndigits + 2;
+}
+
+/* ── Header buffer management ────────────────────────────────────── */
+
+static int hdr_append(KlHttpResponse *res, const char *data, size_t len) {
+    if (len > SIZE_MAX - res->hdr_len) return -1;
+    while (res->hdr_len + len > res->hdr_cap) {
+        size_t new_cap;
+        if (res->hdr_cap > SIZE_MAX / 2)
+            return -1;
+        new_cap = res->hdr_cap * 2;
+        char *new_buf = kl_realloc(res->alloc, res->hdr_buf,
+                                   res->hdr_cap, new_cap);
+        if (!new_buf) return -1;
+        res->hdr_buf = new_buf;
+        res->hdr_cap = new_cap;
+    }
+    memcpy(res->hdr_buf + res->hdr_len, data, len);
+    res->hdr_len += len;
+    return 0;
+}
+
+/* ── Init / Reset / Free ─────────────────────────────────────────── */
+
+int kl_http_response_init(KlHttpResponse *res, KlAllocator *alloc) {
+    memset(res, 0, sizeof(*res));
+    /* A NULL/malformed allocator is invalid here (no documented default). Reject after
+     * zeroing res (its deterministic failure state) and before the first allocation. */
+    if (!kl_allocator_ops_valid(alloc)) return -1;
+    res->alloc = alloc;
+    res->status = 200;
+    res->file_fd = -1;
+    res->hdr_buf = kl_malloc(alloc, KL_HDR_INIT_CAP);
+    if (!res->hdr_buf) return -1;
+    res->hdr_cap = KL_HDR_INIT_CAP;
+    return 0;
+}
+
+void kl_http_response_reset(KlHttpResponse *res) {
+    /* Close file descriptor if one was set for sendfile */
+    if (res->file_fd >= 0) {
+        kl_plat_file_close(res->file_fd);
+    }
+    /* Free owned body copy if any */
+    if (res->body_owned) {
+        kl_free(res->alloc, res->body_owned, res->body_owned_size);
+    }
+    /* Free drain buffer if enabled */
+    if (res->drain_enabled) {
+        kl_drain_free(&res->drain);
+    }
+
+    /* Fast reinit for keep-alive: reuses header buffer, no alloc */
+    char *buf = res->hdr_buf;
+    size_t cap = res->hdr_cap;
+    KlAllocator *alloc = res->alloc;
+    KlSocketHandle conn_fd = res->conn_fd;   /* pointer-width: a Windows SOCKET does not fit an int */
+    KlTls *tls = res->tls;
+    struct KlEventCtx *ctx = res->ctx;
+    int own = res->stream_inflight;          /* the pooled-connection mark, like the bindings */
+
+    memset(res, 0, sizeof(*res));
+    res->alloc = alloc;
+    res->conn_fd = conn_fd;
+    res->tls = tls;
+    res->ctx = ctx;
+    res->stream_inflight = own;
+    res->status = 200;
+    res->file_fd = -1;
+    res->hdr_buf = buf;
+    res->hdr_cap = cap;
+}
+
+void kl_http_response_free(KlHttpResponse *res) {
+    if (res->file_fd >= 0) {
+        kl_plat_file_close(res->file_fd);
+        res->file_fd = -1;
+    }
+    if (res->body_owned) {
+        kl_free(res->alloc, res->body_owned, res->body_owned_size);
+        res->body_owned = NULL;
+        res->body_owned_size = 0;
+    }
+    if (res->drain_enabled) {
+        kl_drain_free(&res->drain);
+        res->drain_enabled = 0;
+    }
+    if (res->hdr_buf) {
+        kl_free(res->alloc, res->hdr_buf, res->hdr_cap);
+        res->hdr_buf = NULL;
+    }
+    /* A released response has no stream and no write target: every stream call on it answers
+     * CLOSED (or -1) and writes nothing, rather than reading a stream state that outlived its
+     * buffers (a released stream used to answer ERROR, and the legacy writer spun on a socket
+     * handle that was no longer this response's). Only the allocator is kept: a pooled connection
+     * initializes the response again with it before its next request. */
+    KlAllocator *alloc = res->alloc;
+    memset(res, 0, sizeof(*res));
+    res->alloc = alloc;
+    res->conn_fd = KL_INVALID_SOCKET;
+    res->file_fd = -1;
+    res->status = 200;
+    res->stream_ended = 1;   /* sealed: a stale begin_stream is refused before it changes anything */
+}
+
+/* ── Public API ──────────────────────────────────────────────────── */
+
+void kl_http_response_status(KlHttpResponse *res, int code) {
+    res->status = code;
+}
+
+/* Reject strings containing \r or \n to prevent header injection */
+static int contains_crlf(const char *s, size_t len) {
+    for (size_t i = 0; i < len; i++)
+        if (s[i] == '\r' || s[i] == '\n') return 1;
+    return 0;
+}
+
+int kl_http_response_header(KlHttpResponse *res, const char *name, const char *value) {
+    if (!name || !value) return -1;
+    size_t name_len = strlen(name);
+    size_t value_len = strlen(value);
+    if (contains_crlf(name, name_len) || contains_crlf(value, value_len))
+        return -1;
+    size_t saved_len = res->hdr_len;
+    if (hdr_append(res, name, name_len) < 0 ||
+        hdr_append(res, ": ", 2) < 0 ||
+        hdr_append(res, value, value_len) < 0 ||
+        hdr_append(res, "\r\n", 2) < 0) {
+        res->hdr_len = saved_len;  /* rollback partial append */
+        return -1;
+    }
+    return 0;
+}
+
+void kl_http_response_body_borrow(KlHttpResponse *res, const char *data, size_t len) {
+    if (len > 0 && !data) return;
+    res->body_mode = KL_HTTP_BODY_BUFFER;
+    res->body = data;
+    res->body_len = len;
+}
+
+int kl_http_response_body_copy(KlHttpResponse *res, const char *data, size_t len) {
+    if (len > 0 && !data) return -1;
+
+    /* Free previous owned body if any */
+    if (res->body_owned) {
+        kl_free(res->alloc, res->body_owned, res->body_owned_size);
+        res->body_owned = NULL;
+        res->body_owned_size = 0;
+    }
+
+    if (len == 0) {
+        res->body_mode = KL_HTTP_BODY_BUFFER;
+        res->body = "";
+        res->body_len = 0;
+        return 0;
+    }
+
+    res->body_owned = kl_malloc(res->alloc, len);
+    if (!res->body_owned) return -1;
+    res->body_owned_size = len;
+    memcpy(res->body_owned, data, len);
+
+    res->body_mode = KL_HTTP_BODY_BUFFER;
+    res->body = res->body_owned;
+    res->body_len = len;
+    return 0;
+}
+
+void kl_http_response_file(KlHttpResponse *res, int fd, uint64_t size) {
+    res->body_mode = KL_HTTP_BODY_FILE;
+    res->file_fd = fd;
+    res->file_size = size;
+    res->file_offset = 0;
+}
+
+int kl_http_response_json(KlHttpResponse *res, int code, const char *json, size_t len) {
+    kl_http_response_status(res, code);
+    if (kl_http_response_header(res, "Content-Type", "application/json") < 0)
+        return -1;
+    kl_http_response_body_borrow(res, json, len);
+    return 0;
+}
+
+int kl_http_response_error(KlHttpResponse *res, int code, const char *message) {
+    kl_http_response_status(res, code);
+    if (kl_http_response_header(res, "Content-Type", "text/plain") < 0)
+        return -1;
+    if (!message) message = "";
+    kl_http_response_body_borrow(res, message, strlen(message));
+    return 0;
+}
+
+/* The socket provider for a response (ctx->sockets; NULL = POSIX). */
+static inline const KlSocketProvider *res_provider(const KlHttpResponse *res) {
+    return res->ctx ? res->ctx->sockets : NULL;
+}
+
+/* Whether this response has anything an HTTP/1.1 response can be written to: a raw socket, or a TLS
+ * session to encrypt into. The entry points below that emit HTTP/1.1 framing *as they are called*
+ * (begin_stream, end_stream, enable_drain, send) refuse when it is false, so a response that was
+ * never bound to an HTTP/1.1 transport cannot put one on some other transport's wire. That is the
+ * state of an HTTP/2 stream's response (http2_server.c gives it no target, because there the session
+ * owns the connection and frames it) and of any response the caller never connected to a socket. It
+ * mirrors the policy the completion axis already applies to a streamed response that is not a pooled
+ * connection's own: kl_http_comp_stream_write() refuses it rather than treat it as some connection
+ * it is not part of. Validity is kl_handle_valid(), never `< 0`: the handle is pointer-width and the
+ * invalid sentinel is not negative on every platform. */
+static inline int res_has_wire(const KlHttpResponse *res) {
+    return res->tls || kl_handle_valid(res->conn_fd);
+}
+
+/* Vectored write through the socket provider: the raw writev() when the provider
+ * supports vectored I/O (POSIX / NULL), else a serialized kl_sock_send over the
+ * iov. Same return contract as writev (bytes written, -1 on error, errno set). */
+static kl_ssize_t seam_writev(const KlSocketProvider *p, KlSocketHandle fd,
+                           const KlIoVec *iov, int iovcnt) {
+    if (!p || p->ops->writev)                     /* NULL=POSIX, or a writev op */
+        return kl_sock_writev(p, fd, iov, iovcnt);
+    kl_ssize_t total = 0;                            /* no writev op → serialize */
+    for (int i = 0; i < iovcnt; i++) {
+        size_t off = 0;
+        while (off < iov[i].len) {
+            kl_ssize_t nw = kl_sock_send(p, fd, (char *)iov[i].base + off,
+                                      iov[i].len - off);
+            if (nw < 0) return total > 0 ? total : -1;   /* errno from send */
+            if (nw == 0) return total;
+            off += (size_t)nw;
+            total += nw;
+        }
+    }
+    return total;
+}
+
+/* ── try_writev: single attempt, returns bytes written ──────────── */
+
+static kl_ssize_t try_writev(const KlSocketProvider *p, KlSocketHandle fd, KlTls *tls,
+                          KlIoVec *iov, int iovcnt) {
+    if (!tls) {
+        kl_ssize_t nw = seam_writev(p, fd, iov, iovcnt);
+        if (nw < 0) {
+            KlIoStatus st = kl_sock_io_status(p);
+            if (st == KL_IO_WOULD_BLOCK || st == KL_IO_INTERRUPTED) return 0;
+        }
+        return nw;
+    }
+    /* TLS: write first non-empty segment */
+    for (int i = 0; i < iovcnt; i++) {
+        if (iov[i].len == 0) continue;
+        kl_ssize_t nw = tls->write(tls, fd, iov[i].base, iov[i].len);
+        if (nw < 0) return -1;
+        return nw;  /* 0 = WANT_WRITE, >0 = bytes written */
+    }
+    return 0;
+}
+
+/* ── stream_writev_all: spin-write for streaming (small chunks) ── */
+
+/* `*sent` (when non-NULL) counts the bytes that went out, also on failure: a write cut off part way
+ * has put some of them on the wire. */
+static int stream_writev_sent(const KlSocketProvider *p, KlSocketHandle fd, KlTls *tls,
+                              KlIoVec *iov, int iovcnt, size_t *sent) {
+    int spins = 0;
+    size_t total = 0;
+    if (sent) *sent = 0;
+
+    if (!tls) {
+        while (iovcnt > 0) {
+            kl_ssize_t nw = seam_writev(p, fd, iov, iovcnt);
+            if (nw < 0) {
+                KlIoStatus st = kl_sock_io_status(p);
+                if (st == KL_IO_INTERRUPTED) continue;
+                if (st == KL_IO_WOULD_BLOCK) {
+                    if (++spins > KL_WRITE_SPIN_MAX) return -1;
+                    continue;
+                }
+                return -1;
+            }
+            spins = 0;
+            size_t written = (size_t)nw;
+            total += written;
+            if (sent) *sent = total;
+            while (iovcnt > 0 && written >= iov[0].len) {
+                written -= iov[0].len;
+                iov++;
+                iovcnt--;
+            }
+            if (iovcnt > 0 && written > 0) {
+                iov[0].base = (char *)iov[0].base + written;
+                iov[0].len -= written;
+            }
+        }
+        return 0;
+    }
+
+    /* TLS: linearize segments through tls->write */
+    for (int i = 0; i < iovcnt; i++) {
+        const char *seg = iov[i].base;
+        size_t remaining = iov[i].len;
+        while (remaining > 0) {
+            kl_ssize_t nw = tls->write(tls, fd, seg, remaining);
+            if (nw < 0) return -1;
+            if (nw == 0) {
+                if (++spins > KL_WRITE_SPIN_MAX) return -1;
+                continue;
+            }
+            spins = 0;
+            seg += nw;
+            remaining -= (size_t)nw;
+            total += (size_t)nw;
+            if (sent) *sent = total;
+        }
+    }
+    return 0;
+}
+
+static int stream_writev_all(const KlSocketProvider *p, KlSocketHandle fd, KlTls *tls,
+                             KlIoVec *iov, int iovcnt) {
+    return stream_writev_sent(p, fd, tls, iov, iovcnt, NULL);
+}
+
+/* ── Send: headers + body with partial-send resume ───────────────── */
+
+static const char kl_keepalive_hdr[] = "Connection: keep-alive\r\n";
+static const char kl_close_hdr[] = "Connection: close\r\n";
+
+/* The handler (or middleware) set a Connection header itself. */
+static int res_has_connection_header(const KlHttpResponse *res) {
+    static const char name[] = "connection:";
+    const size_t n = sizeof(name) - 1;
+    size_t i = 0;
+    while (i + n <= res->hdr_len) {   /* each header line starts at 0 or after a '\n' */
+        if (kl_ascii_strncasecmp(res->hdr_buf + i, name, n) == 0) return 1;
+        while (i < res->hdr_len && res->hdr_buf[i] != '\n') i++;
+        i++;
+    }
+    return 0;
+}
+
+/* Say Connection: close in the head: the server closes after this response for its own reason (a
+ * graceful drain) and the handler did not already say what happens to the connection. */
+static int res_close_notice(const KlHttpResponse *res) {
+    return res->close_notice && !res->keep_alive && !res_has_connection_header(res);
+}
+
+/* Assemble the buffered-response wire bytes into iov: the single source of truth
+ * for the byte layout, shared by kl_http_response_send (synchronous seam writev) and the
+ * IOCP completion driver (overlapped WSASend). See http_response_internal.h. */
+int kl_http_response_build_iovec(KlHttpResponse *res, KlIoVec *iov, int cap,
+                            char *cl_buf, size_t cl_buf_cap, size_t *total_out) {
+    (void)cl_buf_cap;   /* caller guarantees >= 48 (Content-Length line) */
+    /* FILE mode assembles the HEAD only (Content-Length = file_size, no body iov);
+     * the caller sends the file bytes separately (TransmitFile / sendfile). */
+    int is_file = (res->body_mode == KL_HTTP_BODY_FILE);
+    if (res->body_mode != KL_HTTP_BODY_BUFFER && res->body_mode != KL_HTTP_BODY_NONE && !is_file)
+        return -1;
+    if (cap < 7)
+        return -1;
+
+    KlStatusLine sl = status_line_for(res->status);
+    size_t clen = is_file ? (size_t)res->file_size : res->body_len;
+    int cl_len = format_content_length(cl_buf, clen);
+
+    int n = 0;
+    size_t total = 0;
+
+    iov[n].base = (void *)sl.str;  iov[n].len = sl.len;  total += sl.len;  n++;
+
+    if (res->hdr_len > 0) {
+        iov[n].base = res->hdr_buf; iov[n].len = res->hdr_len;
+        total += res->hdr_len; n++;
+    }
+    if (cl_len > 0) {
+        iov[n].base = cl_buf; iov[n].len = (size_t)cl_len;
+        total += (size_t)cl_len; n++;
+    }
+    if (res->keep_alive) {
+        iov[n].base = (void *)kl_keepalive_hdr;
+        iov[n].len = sizeof(kl_keepalive_hdr) - 1;
+        total += sizeof(kl_keepalive_hdr) - 1; n++;
+    } else if (res_close_notice(res)) {
+        iov[n].base = (void *)kl_close_hdr;
+        iov[n].len = sizeof(kl_close_hdr) - 1;
+        total += sizeof(kl_close_hdr) - 1; n++;
+    }
+    iov[n].base = (void *)"\r\n"; iov[n].len = 2; total += 2; n++;
+
+    if (!is_file && res->body_len > 0 && !res->head_request) {
+        iov[n].base = (void *)res->body; iov[n].len = res->body_len;
+        total += res->body_len; n++;
+    }
+
+    *total_out = total;
+    return n;
+}
+
+/* A response has exactly one output driver. On a completion loop the server's completion machinery
+ * owns the transmission of a pooled connection's response: once the handler returns (or the async op
+ * resumes) it builds the response's bytes from kl_http_response_build_iovec() and posts them itself,
+ * from the start. A direct send by the application as well put the response on the wire twice. So the
+ * public entry point refuses there, before anything is written: no byte, no send_offset, no
+ * headers_sent, no stream_error, so what the driver sends later is exactly what it would have sent
+ * without the call. A streamed response with an outbound buffer is the exception: flushing it moves
+ * the buffer onto that same connection's output queue, which the driver sends, so it stays one
+ * output driver. Decided from the response's own state (the pooled-connection mark and its
+ * connection's drive model), never from the backend's identity. */
+int kl_http_response_send(KlHttpResponse *res) {
+    if (kl_http_comp_owns_output(res) &&
+        !(res->body_mode == KL_HTTP_BODY_STREAM && res->drain_enabled))
+        return -1;
+    return kl_http_response_send_driven(res);
+}
+
+int kl_http_response_send_driven(KlHttpResponse *res) {
+    /* No HTTP/1.1 transport: refuse before a status line is built, rather than write one to a
+     * handle that is not this response's to write (an HTTP/2 stream's, or an unbound one). */
+    if (!res_has_wire(res)) return -1;
+    /* Buffer body path: single-attempt writev with send_offset tracking */
+    if (res->body_mode == KL_HTTP_BODY_BUFFER || res->body_mode == KL_HTTP_BODY_NONE) {
+        char cl_buf[48];
+        KlIoVec iov[7];
+        size_t total = 0;
+        int iovcnt = kl_http_response_build_iovec(res, iov, 7, cl_buf,
+                                             sizeof(cl_buf), &total);
+        if (iovcnt < 0) return -1;
+
+        /* Skip past already-sent bytes (send_offset) */
+        size_t skip = res->send_offset;
+        int first = 0;
+        while (first < iovcnt && skip >= iov[first].len) {
+            skip -= iov[first].len;
+            first++;
+        }
+        if (first >= iovcnt)
+            return 0;  /* already done */
+
+        /* Adjust first iovec segment */
+        iov[first].base = (char *)iov[first].base + skip;
+        iov[first].len -= skip;
+
+        kl_ssize_t nw = try_writev(res_provider(res), res->conn_fd, res->tls,
+                                &iov[first], iovcnt - first);
+        if (nw < 0) return -1;
+        res->send_offset += (size_t)nw;
+        res->headers_sent = 1;
+
+        if (res->send_offset >= total)
+            return 0;  /* done */
+        return 1;  /* partial: yield to event loop */
+    }
+
+    /* A head cut off part way (below) failed the response: nothing more of it may be sent. */
+    if (res->body_mode == KL_HTTP_BODY_FILE && res->stream_error) return -1;
+
+    if (!res->headers_sent) {
+        KlStatusLine sl = status_line_for(res->status);
+
+        char cl_buf[48];
+        int cl_len = 0;
+        if (res->body_mode == KL_HTTP_BODY_FILE) {
+            cl_len = format_content_length(cl_buf, (size_t)res->file_size);
+        }
+
+        KlIoVec iov[5];
+        int iovcnt = 0;
+
+        iov[iovcnt].base = (void *)sl.str;
+        iov[iovcnt].len = sl.len;
+        iovcnt++;
+
+        if (res->hdr_len > 0) {
+            iov[iovcnt].base = res->hdr_buf;
+            iov[iovcnt].len = res->hdr_len;
+            iovcnt++;
+        }
+
+        if (cl_len > 0) {
+            iov[iovcnt].base = cl_buf;
+            iov[iovcnt].len = (size_t)cl_len;
+            iovcnt++;
+        }
+
+        if (res->keep_alive) {
+            iov[iovcnt].base = (void *)kl_keepalive_hdr;
+            iov[iovcnt].len = sizeof(kl_keepalive_hdr) - 1;
+            iovcnt++;
+        } else if (res_close_notice(res)) {
+            iov[iovcnt].base = (void *)kl_close_hdr;
+            iov[iovcnt].len = sizeof(kl_close_hdr) - 1;
+            iovcnt++;
+        }
+
+        iov[iovcnt].base = (void *)"\r\n";
+        iov[iovcnt].len = 2;
+        iovcnt++;
+
+        size_t head_sent = 0;
+        if (stream_writev_sent(res_provider(res), res->conn_fd, res->tls, iov, iovcnt,
+                               &head_sent) < 0) {
+            /* Once any response head byte has been transmitted, nothing may be injected after it
+             * and its layout is immutable. A head cut off part way (the spin gave up on a full
+             * socket) is on the wire in part: mark the response committed (headers_sent) and failed
+             * (stream_error), so no rejection is written into it, its layout is not changed, and
+             * the connection closes rather than resume it. Nothing sent: still uncommitted. */
+            if (head_sent > 0) {
+                res->headers_sent = 1;
+                res->stream_error = 1;
+            }
+            return -1;
+        }
+        res->headers_sent = 1;
+
+        if (res->head_request)
+            return 0;
+    }
+
+    /* Drain-based stream flush (backpressure path) */
+    if (res->body_mode == KL_HTTP_BODY_STREAM && res->drain_enabled) {
+        int r = kl_drain_flush(&res->drain);
+        if (r < 0) return -1;
+        if (r == 1) return 1;  /* more pending */
+        /* kl_drain_flush decides "drained" before it calls the drain's on_drain, which may write
+         * more (and end the stream) into the drain it just emptied. Those bytes are this response's:
+         * it is not finished, and its connection must not be reused, until they are out too. The
+         * response outlives the callback (it is the connection's, or the caller's), so re-check it. */
+        if (res->stream_error) return -1;
+        if (kl_drain_pending(&res->drain)) return 1;
+        /* Fully drained; if stream ended, we're done */
+        if (res->stream_ended) return 0;
+        /* Not ended: a producer may write more. The server's driver knows whether one can (a
+         * connection that is SENDING has none left) and ends the response itself. */
+        return 1;
+    }
+
+    /* Send file body (already skipped above for HEAD) */
+    if (res->body_mode == KL_HTTP_BODY_FILE) {
+        if (res->tls) {
+            /* TLS: sendfile bypasses userspace, incompatible with encryption.
+             * Fall back to pread + tls->write, one chunk per event tick
+             * to avoid head-of-line blocking on slow connections. */
+            if (res->file_offset >= res->file_size) return 0;
+            size_t remaining = (size_t)(res->file_size - res->file_offset);
+            char buf[KL_FILE_BUF_SIZE];
+            size_t to_read = remaining < sizeof(buf) ? remaining : sizeof(buf);
+            kl_ssize_t nr = kl_plat_file_pread(res->file_fd, buf, to_read, (long long)res->file_offset);
+            if (nr <= 0) return -1;
+            const char *p = buf;
+            size_t left = (size_t)nr;
+            while (left > 0) {
+                kl_ssize_t nw = res->tls->write(res->tls, res->conn_fd, p, left);
+                if (nw < 0) return -1;
+                if (nw == 0) break;  /* WANT_WRITE: yield to event loop */
+                p += nw;
+                left -= (size_t)nw;
+            }
+            res->file_offset += (uint64_t)((size_t)nr - left);
+            return (res->file_offset < res->file_size) ? 1 : 0;
+        }
+
+        /* Provider without sendfile support (e.g. a mock, or a stack whose fds
+         * aren't sendfile-able): pread + provider send, one chunk per tick,
+         * same shape as the TLS branch. */
+        const KlSocketProvider *sp = res_provider(res);
+        if (sp && !sp->ops->sendfile) {
+            if (res->file_offset >= res->file_size) return 0;
+            size_t remaining = (size_t)(res->file_size - res->file_offset);
+            char buf[KL_FILE_BUF_SIZE];
+            size_t to_read = remaining < sizeof(buf) ? remaining : sizeof(buf);
+            kl_ssize_t nr = kl_plat_file_pread(res->file_fd, buf, to_read, (long long)res->file_offset);
+            if (nr <= 0) return -1;
+            const char *p = buf;
+            size_t left = (size_t)nr;
+            while (left > 0) {
+                kl_ssize_t nw = kl_sock_send(sp, res->conn_fd, p, left);
+                if (nw < 0) {
+                    if (kl_sock_io_status(sp) == KL_IO_WOULD_BLOCK) break;
+                    return -1;
+                }
+                if (nw == 0) break;
+                p += nw;
+                left -= (size_t)nw;
+            }
+            res->file_offset += (uint64_t)((size_t)nr - left);
+            return (res->file_offset < res->file_size) ? 1 : 0;
+        }
+
+        /* Cork: coalesce headers + file data into fewer segments (best-effort). */
+        (void)kl_sock_set_cork(sp, res->conn_fd, 1);
+        size_t remaining = (size_t)(res->file_size - res->file_offset);
+        while (remaining > 0) {
+            /* file_offset is uint64_t end to end, matching the sendfile seam op;
+             * the kernel advances it in place, no off_t conversion needed. */
+            kl_ssize_t sent = kl_sock_sendfile(sp, res->conn_fd, res->file_fd,
+                                            &res->file_offset, remaining);
+            if (sent < 0) {
+                KlIoStatus st = kl_sock_io_status(sp);
+                if (st == KL_IO_WOULD_BLOCK) return 1;
+                if (st == KL_IO_INTERRUPTED) continue;   /* a signal before any byte moved */
+                return -1;
+            }
+            if (sent == 0)      /* end of file before file_size: it shrank after sizing, so */
+                return -1;      /* the body cannot reach its length; close, never keep-alive */
+            remaining = (size_t)(res->file_size - res->file_offset);
+        }
+        (void)kl_sock_set_cork(sp, res->conn_fd, 0);   /* uncork -> flush */
+        return 0;
+    }
+
+    return 0;
+}
+
+/* ── Drain writer: wraps raw write/TLS for KlDrainWriteFn ───────── */
+
+static kl_ssize_t response_drain_writer(const char *data, size_t len, void *ctx) {
+    KlHttpResponse *res = ctx;
+    kl_ssize_t nw;
+    if (res->tls) {
+        if (kl_http_comp_stream_tls_full(res)) return 0;      /* completion: backpressure */
+        nw = res->tls->write(res->tls, res->conn_fd, data, len);
+        if (nw < 0) return -1;
+        if (kl_http_comp_stream_tls_flush(res) < 0) return -1;   /* completion: send it now */
+        return nw;  /* 0 = WANT_WRITE (would-block) */
+    }
+    /* A completion loop: the connection's output queue sends it, in order with everything else the
+     * connection sends; a synchronous send here would block the loop (io_uring accepted sockets are
+     * blocking) or overtake a send already posted. Chosen by the loop's drive model, not by what
+     * the socket provider advertises. */
+    if (kl_http_comp_stream_driven(res))
+        return kl_http_comp_stream_write(res, data, len);
+    const KlSocketProvider *sp = res_provider(res);
+    nw = kl_sock_send(sp, res->conn_fd, data, len);
+    if (nw < 0) {
+        KlIoStatus st = kl_sock_io_status(res_provider(res));
+        if (st == KL_IO_WOULD_BLOCK || st == KL_IO_INTERRUPTED)
+            return 0;
+        return -1;
+    }
+    return nw;
+}
+
+int kl_http_response_enable_drain(KlHttpResponse *res, KlAllocator *alloc,
+                              size_t max_size) {
+    /* The drain's writer flushes HTTP/1.1 bytes to the response's write target; with none, refuse
+     * rather than install an emitter that cannot emit. */
+    if (!res || !kl_allocator_ops_valid(alloc) || !res_has_wire(res)) return -1;
+    kl_drain_init(&res->drain, response_drain_writer, res, alloc);
+    if (max_size > 0)
+        kl_drain_set_max_size(&res->drain, max_size);
+    res->drain_enabled = 1;
+    return 0;
+}
+
+/* ── Chunked streaming ───────────────────────────────────────────── */
+
+int kl_http_response_stream_open(const KlHttpResponse *res) {
+    return res && res->body_mode == KL_HTTP_BODY_STREAM && res->headers_sent && !res->stream_ended;
+}
+
+/* ── Stream capacity: one bound over everything Keel holds for the response ───────────────────── */
+
+size_t kl_http_response_stream_capacity(const KlHttpResponse *res) {
+    if (!res) return 0;
+    size_t cap = res->stream_capacity ? res->stream_capacity : KL_STREAM_DRAIN_MAX;
+    /* A drain a caller enabled with a smaller hard cap (kl_http_response_enable_drain) bounds it
+     * too: admission must never let the drain refuse part of an admitted chunk. */
+    if (res->drain_enabled && res->drain.max_size > 0 && res->drain.max_size < cap)
+        cap = res->drain.max_size;
+    return cap;
+}
+
+size_t kl_http_response_stream_pending(const KlHttpResponse *res) {
+    if (!res) return 0;
+    size_t p = res->drain_enabled ? kl_drain_buffered(&res->drain) : 0;
+    size_t q = kl_http_comp_stream_queued(res);
+    return q > SIZE_MAX - p ? SIZE_MAX : p + q;
+}
+
+/* The framed size of a chunk of `len` payload bytes: hex size line, payload, CRLF. 0 on overflow. */
+static size_t chunk_framed_len(size_t len, size_t *hdr_len_out, char hdr[24]) {
+    int hl = format_chunk_hdr(hdr, len);
+    if (hl <= 0) return 0;
+    *hdr_len_out = (size_t)hl;
+    if (len > SIZE_MAX / 2 - (size_t)hl - 2) return 0;
+    return (size_t)hl + len + 2;
+}
+
+/* 1 when a framed chunk of `framed` bytes fits the room left under the capacity now. */
+static int stream_room_for(const KlHttpResponse *res, size_t framed) {
+    size_t cap = kl_http_response_stream_capacity(res);
+    if (framed > cap) return 0;
+    return kl_http_response_stream_pending(res) <= cap - framed;
+}
+
+int kl_http_response_stream_on_writable(KlHttpResponse *res, KlHttpStreamWritableFn fn, void *ctx) {
+    if (!res) return -1;
+    res->stream_writable_fn = fn;
+    res->stream_writable_ctx = fn ? ctx : NULL;
+    if (!fn) res->stream_writable_armed = 0;
+    return 0;
+}
+
+void kl_http_response_stream_progress(KlHttpResponse *res) {
+    if (!res || !res->stream_writable_armed || !res->stream_writable_fn) return;
+    if (res->stream_error || res->stream_ended || res->body_mode != KL_HTTP_BODY_STREAM) {
+        res->stream_writable_armed = 0;
+        return;
+    }
+    if (kl_http_response_stream_pending(res) >= kl_http_response_stream_capacity(res)) return;
+    res->stream_writable_armed = 0;              /* firing disarms, whether or not it retries */
+    res->stream_writable_fn(res->stream_writable_ctx);
+}
+
+static int drain_writev_coalesced(KlDrain *drain, const KlIoVec *iov, int iovcnt) {
+    char buf[KL_STREAM_WRITE_BUF_SIZE];
+    size_t used = 0;
+
+    for (int i = 0; i < iovcnt; i++) {
+        const char *data = iov[i].base;
+        size_t left = iov[i].len;
+        while (left > 0) {
+            if (used == 0 && left >= sizeof(buf)) {
+                if (kl_drain_write(drain, data, left) < 0) return -1;
+                break;
+            }
+            size_t avail = sizeof(buf) - used;
+            size_t copy_len = left < avail ? left : avail;
+            memcpy(buf + used, data, copy_len);
+            used += copy_len;
+            data += copy_len;
+            left -= copy_len;
+            if (used == sizeof(buf)) {
+                if (kl_drain_write(drain, buf, used) < 0) return -1;
+                used = 0;
+            }
+        }
+    }
+    if (used > 0 && kl_drain_write(drain, buf, used) < 0) return -1;
+    return 0;
+}
+
+int kl_http_response_stream_writev(KlHttpResponse *res, const KlIoVec *iov, int iovcnt) {
+    if (!res) return -1;
+    if (res->stream_error) return -1;
+    /* Only an open stream takes body bytes: one that was begun, has not been ended, and whose
+     * response was not reset or released since. A chunk after the terminating chunk is not part of
+     * this body at all: the client reads it as the start of whatever comes next on the connection.
+     * Refused before anything is written, and not sticky: the ended response stays intact. */
+    if (!kl_http_response_stream_open(res)) return -1;
+    if (res->head_request) return 0;
+    if (iovcnt < 0 || iovcnt > KL_HTTP_STREAM_IOV_MAX || (iovcnt > 0 && !iov)) {
+        res->stream_error = 1;
+        return -1;
+    }
+
+    size_t len = 0;
+    for (int i = 0; i < iovcnt; i++) {
+        if (iov[i].len > SIZE_MAX - len) {
+            res->stream_error = 1;
+            return -1;
+        }
+        len += iov[i].len;
+    }
+    if (len == 0) return 0;
+
+    char hdr[24];
+    int hdr_len = format_chunk_hdr(hdr, len);
+
+    if (res->drain_enabled) {
+        KlIoVec wire_iov[KL_HTTP_STREAM_IOV_MAX + 2];
+        wire_iov[0] = (KlIoVec){ .base = hdr, .len = (size_t)hdr_len };
+        for (int i = 0; i < iovcnt; i++)
+            wire_iov[i + 1] = iov[i];
+        wire_iov[iovcnt + 1] = (KlIoVec){ .base = (void *)"\r\n", .len = 2 };
+        if (drain_writev_coalesced(&res->drain, wire_iov, iovcnt + 2) < 0) {
+            res->stream_error = 1;
+            return -1;
+        }
+        return 0;
+    }
+
+    KlIoVec wire_iov[KL_HTTP_STREAM_IOV_MAX + 2];
+    wire_iov[0] = (KlIoVec){ .base = hdr, .len = (size_t)hdr_len };
+    for (int i = 0; i < iovcnt; i++)
+        wire_iov[i + 1] = iov[i];
+    wire_iov[iovcnt + 1] = (KlIoVec){ .base = (void *)"\r\n", .len = 2 };
+
+    int wire_count = iovcnt + 2;
+    for (int first = 0; first < wire_count; first += KL_SOCK_IOV_MAX) {
+        int count = wire_count - first;
+        if (count > KL_SOCK_IOV_MAX) count = KL_SOCK_IOV_MAX;
+        if (stream_writev_all(res_provider(res), res->conn_fd, res->tls,
+                              wire_iov + first, count) < 0) {
+            res->stream_error = 1;
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int kl_http_response_stream_write(void *ctx, const char *data, size_t len) {
+    KlIoVec iov = { .base = (void *)data, .len = len };
+    return kl_http_response_stream_writev(ctx, &iov, 1);
+}
+
+KlHttpStreamStatus kl_http_response_stream_try_writev(KlHttpResponse *res, const KlIoVec *iov,
+                                                      int iovcnt) {
+    if (!res) return KL_HTTP_STREAM_ERROR;
+    if (res->stream_error) return KL_HTTP_STREAM_ERROR;
+    if (!kl_http_response_stream_open(res)) return KL_HTTP_STREAM_CLOSED;
+    if (iovcnt < 0 || iovcnt > KL_HTTP_STREAM_IOV_MAX || (iovcnt > 0 && !iov)) {
+        res->stream_error = 1;
+        return KL_HTTP_STREAM_ERROR;
+    }
+    size_t len = 0;
+    for (int i = 0; i < iovcnt; i++) {
+        if (iov[i].len > 0 && !iov[i].base) {
+            res->stream_error = 1;
+            return KL_HTTP_STREAM_ERROR;
+        }
+        if (iov[i].len > SIZE_MAX / 2 - len) return KL_HTTP_STREAM_TOO_LARGE;
+        len += iov[i].len;
+    }
+    if (len == 0 || res->head_request) {
+        res->stream_writable_armed = 0;
+        return KL_HTTP_STREAM_ACCEPTED;
+    }
+    /* Without an outbound buffer (no allocator) a write could only block: not this API. */
+    if (!res->drain_enabled) {
+        res->stream_error = 1;
+        return KL_HTTP_STREAM_ERROR;
+    }
+    char hdr[24];
+    size_t hdr_len = 0;
+    size_t framed = chunk_framed_len(len, &hdr_len, hdr);
+    if (framed == 0 || framed > kl_http_response_stream_capacity(res))
+        return KL_HTTP_STREAM_TOO_LARGE;
+    if (!stream_room_for(res, framed)) {
+        res->stream_writable_armed = 1;          /* the next progress point below capacity fires */
+        return KL_HTTP_STREAM_WOULD_BLOCK;
+    }
+    /* Admitted whole: the room check covers everything below (the drain's own cap is at least the
+     * capacity), so no piece of this chunk can be refused for room. Only an allocation or transport
+     * failure can stop it part way, and that ends the stream (ERROR, the connection closes). */
+    KlIoVec wire_iov[KL_HTTP_STREAM_IOV_MAX + 2];
+    wire_iov[0] = (KlIoVec){ .base = hdr, .len = hdr_len };
+    for (int i = 0; i < iovcnt; i++)
+        wire_iov[i + 1] = iov[i];
+    wire_iov[iovcnt + 1] = (KlIoVec){ .base = (void *)"\r\n", .len = 2 };
+    if (drain_writev_coalesced(&res->drain, wire_iov, iovcnt + 2) < 0) {
+        res->stream_error = 1;
+        return KL_HTTP_STREAM_ERROR;
+    }
+    res->stream_writable_armed = 0;
+    return KL_HTTP_STREAM_ACCEPTED;
+}
+
+KlHttpStreamStatus kl_http_response_stream_try_write(KlHttpResponse *res, const void *data,
+                                                     size_t len) {
+    KlIoVec iov = { .base = (void *)data, .len = len };
+    return kl_http_response_stream_try_writev(res, &iov, 1);
+}
+
+KlHttpStreamStatus kl_http_response_stream_admit(KlHttpResponse *res, size_t len) {
+    if (!res) return KL_HTTP_STREAM_ERROR;
+    if (res->stream_error) return KL_HTTP_STREAM_ERROR;
+    if (!kl_http_response_stream_open(res)) return KL_HTTP_STREAM_CLOSED;
+    if (len == 0 || res->head_request) return KL_HTTP_STREAM_ACCEPTED;
+    if (!res->drain_enabled) {
+        res->stream_error = 1;
+        return KL_HTTP_STREAM_ERROR;
+    }
+    char hdr[24];
+    size_t hdr_len = 0;
+    size_t framed = chunk_framed_len(len, &hdr_len, hdr);
+    if (framed == 0 || framed > kl_http_response_stream_capacity(res))
+        return KL_HTTP_STREAM_TOO_LARGE;
+    if (!stream_room_for(res, framed)) {
+        res->stream_writable_armed = 1;
+        return KL_HTTP_STREAM_WOULD_BLOCK;
+    }
+    return KL_HTTP_STREAM_ACCEPTED;
+}
+
+int kl_http_response_stream_can_begin(const KlHttpResponse *res) {
+    return res && !res->headers_sent && !res->stream_ended && res->body_mode != KL_HTTP_BODY_STREAM;
+}
+
+int kl_http_response_begin_stream(KlHttpResponse *res, int status,
+                             KlHttpResponseWriteFn *out_write, void **out_ctx) {
+    /* One stream per response. A second begin (after the first, or after its end) wrote a second
+     * head after the terminating chunk, and left a response that could never be ended (stream_ended
+     * was already set): the connection was then kept alive behind it. A response that was reset
+     * between requests is sealed the same way until its next request initializes it. Refused before
+     * anything changes. */
+    if (!kl_http_response_stream_can_begin(res)) return -1;
+    res->body_mode = KL_HTTP_BODY_STREAM;
+    /* Refuse before the status line, the headers and the first chunk are written: this function
+     * emits as it is called, so the check has to precede the first write rather than follow it.
+     * body_mode is left as STREAM, so an HTTP/2 stream still gets the 500 that
+     * h2_submit_response() already reserves for a streaming body, and the caller sees the failure
+     * in the return value it already checks. */
+    if (!res_has_wire(res)) return -1;
+    kl_http_response_status(res, status);
+    if (kl_http_response_header(res, "Transfer-Encoding", "chunked") < 0)
+        return -1;
+
+    /* Wire the transport-neutral outbound stream buffer by default: stream writes
+     * go through KlDrain: a non-blocking inline send with the would-block remainder
+     * buffered (bounded, backpressure), flushed by the transport (readiness:
+     * kl_http_conn_on_writable; completion: kl_http_response_send_driven in comp_send_stream, and the
+     * overlapped drive). This replaces the busy-spin-then-drop behavior of stream_writev_all
+     * on a slow client. If no allocator is available, fall back to the spin-write path. */
+    if (!res->drain_enabled && res->alloc)
+        (void)kl_http_response_enable_drain(res, res->alloc, kl_http_response_stream_capacity(res));
+
+    KlStatusLine sl = status_line_for(res->status);
+
+    KlIoVec iov[4];
+    int iovcnt = 0;
+
+    iov[iovcnt].base = (void *)sl.str;
+    iov[iovcnt].len = sl.len;
+    iovcnt++;
+
+    if (res->hdr_len > 0) {
+        iov[iovcnt].base = res->hdr_buf;
+        iov[iovcnt].len = res->hdr_len;
+        iovcnt++;
+    }
+
+    if (res_close_notice(res)) {
+        iov[iovcnt].base = (void *)kl_close_hdr;
+        iov[iovcnt].len = sizeof(kl_close_hdr) - 1;
+        iovcnt++;
+    }
+
+    iov[iovcnt].base = (void *)"\r\n";
+    iov[iovcnt].len = 2;
+    iovcnt++;
+
+    if (res->drain_enabled) {
+        for (int i = 0; i < iovcnt; i++) {
+            if (kl_drain_write(&res->drain, iov[i].base, iov[i].len) < 0) {
+                res->stream_error = 1;
+                return -1;
+            }
+        }
+    } else if (stream_writev_all(res_provider(res), res->conn_fd, res->tls, iov, iovcnt) < 0) {
+        return -1;
+    }
+
+    res->headers_sent = 1;
+    *out_write = kl_http_response_stream_write;
+    *out_ctx = res;
+    return 0;
+}
+
+int kl_http_response_end_stream(KlHttpResponse *res) {
+    if (res->stream_error) return -1;
+    if (!res_has_wire(res)) return -1;   /* nothing to write the terminating chunk to */
+    /* No stream to end: never begun, or the response was reset (a kept-alive connection's next
+     * request) or released since. A terminating chunk there would be framing on a connection
+     * whose current response is not a stream, or not this caller's. */
+    if (res->body_mode != KL_HTTP_BODY_STREAM) return -1;
+    if (res->head_request) {          /* no body to end, but the stream is over all the same */
+        res->stream_ended = 1;
+        return 0;
+    }
+    if (!res->headers_sent) return -1;   /* its head never went out: no body was begun */
+
+    /* Already ended: there is nothing left to do, and nothing to emit. The terminating chunk is what
+     * *ends* a chunked body, so writing a second one does not repeat a harmless step -- it puts
+     * framing where the next response on the connection has to start, and because stream_ended is then
+     * set the "a stream that was never ended is never kept alive" rule does not fire, so on a stream
+     * the driver does keep (docs/contracts/streaming.md bounds the unended stream and the size of the
+     * buffered remainder, KlDrain.max_size) the stray bytes go out behind the client. Whether a given
+     * streamed response is kept is the driver's existing decision, not this guard's, and it varies with
+     * the path taken (scope note, tests/protocols/http/test_completion_output.c).
+     * A handler that ends its own stream and a helper that also ends it (kl_http_sse_end, a compression
+     * wrapper) is the ordinary way to get here, so the second call reports the success it has always
+     * reported and writes nothing: the caller's request -- "this stream is finished" -- is satisfied.
+     * Returning -1 instead would be the larger change: it would send a caller that checks the return
+     * value down an error path for a state that is exactly what it asked for.
+     * Tested against failure, not against the call: stream_ended is set only once the terminator has
+     * been accepted for sending -- written inline, or admitted to the drain when one is enabled -- so a
+     * termination that failed still returns -1 and is not swallowed here. Acceptance is not delivery:
+     * with a drain the terminating bytes can still be queued when this returns 0, which is the
+     * documented contract of this function, not a defect of the guard. */
+    if (res->stream_ended) return 0;
+
+    if (res->drain_enabled) {
+        /* The terminating chunk is never refused by the stream's bound: a producer that filled its
+         * buffer to the cap must still be able to end the response. Exactly these 5 bytes get a
+         * reserved allowance past max_size (restored at once), behind everything already accepted;
+         * a real failure (allocation, transport) is still reported. */
+        const size_t cap = res->drain.max_size;
+        if (cap > 0 && cap <= SIZE_MAX - 5) res->drain.max_size = cap + 5;
+        int wr = kl_drain_write(&res->drain, "0\r\n\r\n", 5);
+        res->drain.max_size = cap;
+        if (wr < 0) {
+            res->stream_error = 1;
+            return -1;
+        }
+        res->stream_ended = 1;
+        res->stream_writable_armed = 0;          /* an ended stream has no writable edge */
+        return 0;
+    }
+
+    KlIoVec iov = { .base = (void *)"0\r\n\r\n", .len = 5 };
+    if (stream_writev_all(res_provider(res), res->conn_fd, res->tls, &iov, 1) < 0) {
+        res->stream_error = 1;
+        return -1;
+    }
+    res->stream_ended = 1;
+    return 0;
+}

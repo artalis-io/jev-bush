@@ -1,0 +1,42 @@
+# Copied from inkleberry 23eecb5 deploy/inkleberry@.service; shared-component candidate.
+# Adapted: CPU worker (no CUDA cache), OpenMP placement from the environment file.
+# User service: install deliberately; no host provisioning or automatic activation.
+[Unit]
+Description=Jev Bush decision server (%i)
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=notify
+NotifyAccess=main
+EnvironmentFile=%E/jev-bush/%i.env
+LoadCredential=api-key:%E/jev-bush/%i.key
+Environment=XDG_CACHE_HOME=%t/jev-bush-%i
+ExecStartPre=%h/.local/share/jev-bush/%i/current/bin/jb-serve --check-config
+ExecStart=%h/.local/share/jev-bush/%i/current/bin/jb-serve --serve
+Restart=on-failure
+RestartSec=5s
+RestartPreventExitStatus=2
+TimeoutStartSec=600s
+TimeoutStopSec=75s
+WatchdogSec=30s
+WatchdogSignal=SIGTERM
+KillMode=control-group
+SendSIGKILL=yes
+RuntimeDirectory=jev-bush-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+LimitCORE=0
+CPUAccounting=yes
+MemoryAccounting=yes
+TasksAccounting=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,3345 @@
+{
+  "cases": [
+    {
+      "name": "systemone_example",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "department": {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": {
+                "billing": 0.7,
+                "sales": 0.15,
+                "technical": 0.15
+              },
+              "type": "choice"
+            },
+            "frustration": {
+              "confidence": 0.5,
+              "legend": {
+                "0": "Calm, just stating facts",
+                "1": "Frustrated but civil",
+                "2": "Very angry, strong language"
+              },
+              "probabilities": {
+                "0": 0.7,
+                "1": 0.15,
+                "2": 0.15
+              },
+              "score": 0.44999999999999996,
+              "type": "score"
+            },
+            "is_urgent": {
+              "noul": 0.7,
+              "type": "noul"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_object_state",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": {
+            "customer": "Ana",
+            "message": "Stripe keeps returning 403",
+            "tier": "pro"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "department": {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": {
+                "billing": 0.7,
+                "sales": 0.15,
+                "technical": 0.15
+              },
+              "type": "choice"
+            },
+            "frustration": {
+              "confidence": 0.5,
+              "legend": {
+                "0": "Calm, just stating facts",
+                "1": "Frustrated but civil",
+                "2": "Very angry, strong language"
+              },
+              "probabilities": {
+                "0": 0.7,
+                "1": 0.15,
+                "2": 0.15
+              },
+              "score": 0.44999999999999996,
+              "type": "score"
+            },
+            "is_urgent": {
+              "noul": 0.7,
+              "type": "noul"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_single_option_and_level",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "level": {
+              "criteria": [
+                "The only level"
+              ],
+              "type": "score"
+            },
+            "only": {
+              "criteria": {
+                "yes": "The only option"
+              },
+              "type": "choice"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "level": {
+              "confidence": 1.0,
+              "legend": {
+                "0": "The only level"
+              },
+              "probabilities": {
+                "0": 1.0
+              },
+              "score": 0.0,
+              "type": "score"
+            },
+            "only": {
+              "choice": "yes",
+              "confidence": 1.0,
+              "probabilities": {
+                "yes": 1.0
+              },
+              "type": "choice"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_samples_4",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "samples": 4,
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "department": {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": {
+                "billing": 0.7,
+                "sales": 0.15,
+                "technical": 0.15
+              },
+              "type": "choice"
+            },
+            "frustration": {
+              "confidence": 0.5,
+              "legend": {
+                "0": "Calm, just stating facts",
+                "1": "Frustrated but civil",
+                "2": "Very angry, strong language"
+              },
+              "probabilities": {
+                "0": 0.7,
+                "1": 0.15,
+                "2": 0.15
+              },
+              "score": 0.44999999999999996,
+              "type": "score"
+            },
+            "is_urgent": {
+              "noul": 0.7,
+              "type": "noul"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_model_openjev_latest",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "openjev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "department": {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": {
+                "billing": 0.7,
+                "sales": 0.15,
+                "technical": 0.15
+              },
+              "type": "choice"
+            },
+            "frustration": {
+              "confidence": 0.5,
+              "legend": {
+                "0": "Calm, just stating facts",
+                "1": "Frustrated but civil",
+                "2": "Very angry, strong language"
+              },
+              "probabilities": {
+                "0": 0.7,
+                "1": 0.15,
+                "2": 0.15
+              },
+              "score": 0.44999999999999996,
+              "type": "score"
+            },
+            "is_urgent": {
+              "noul": 0.7,
+              "type": "noul"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_model_diffusiongemma_26b",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "diffusiongemma-26b",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "department": {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": {
+                "billing": 0.7,
+                "sales": 0.15,
+                "technical": 0.15
+              },
+              "type": "choice"
+            },
+            "frustration": {
+              "confidence": 0.5,
+              "legend": {
+                "0": "Calm, just stating facts",
+                "1": "Frustrated but civil",
+                "2": "Very angry, strong language"
+              },
+              "probabilities": {
+                "0": 0.7,
+                "1": 0.15,
+                "2": 0.15
+              },
+              "score": 0.44999999999999996,
+              "type": "score"
+            },
+            "is_urgent": {
+              "noul": 0.7,
+              "type": "noul"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_model_openjev_0_1",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "openjev-0.1",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "department": {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": {
+                "billing": 0.7,
+                "sales": 0.15,
+                "technical": 0.15
+              },
+              "type": "choice"
+            },
+            "frustration": {
+              "confidence": 0.5,
+              "legend": {
+                "0": "Calm, just stating facts",
+                "1": "Frustrated but civil",
+                "2": "Very angry, strong language"
+              },
+              "probabilities": {
+                "0": 0.7,
+                "1": 0.15,
+                "2": 0.15
+              },
+              "score": 0.44999999999999996,
+              "type": "score"
+            },
+            "is_urgent": {
+              "noul": 0.7,
+              "type": "noul"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_model_jev_preview",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-preview",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "department": {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": {
+                "billing": 0.7,
+                "sales": 0.15,
+                "technical": 0.15
+              },
+              "type": "choice"
+            },
+            "frustration": {
+              "confidence": 0.5,
+              "legend": {
+                "0": "Calm, just stating facts",
+                "1": "Frustrated but civil",
+                "2": "Very angry, strong language"
+              },
+              "probabilities": {
+                "0": 0.7,
+                "1": 0.15,
+                "2": 0.15
+              },
+              "score": 0.44999999999999996,
+              "type": "score"
+            },
+            "is_urgent": {
+              "noul": 0.7,
+              "type": "noul"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_unknown_model",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "nope",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": {
+            "error_type": "api_usage_error",
+            "message": "Unknown model: nope"
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_missing_questions",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "input": {
+                "model": "jev-latest",
+                "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+              },
+              "loc": [
+                "body",
+                "questions"
+              ],
+              "msg": "Field required",
+              "type": "missing"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_empty_questions",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {},
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "ctx": {
+                "actual_length": 0,
+                "field_type": "Dictionary",
+                "min_length": 1
+              },
+              "input": {},
+              "loc": [
+                "body",
+                "questions"
+              ],
+              "msg": "Dictionary should have at least 1 item after validation, not 0",
+              "type": "too_short"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_unknown_question_type",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "order": {
+              "criteria": [
+                "a",
+                "b"
+              ],
+              "type": "rank"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": {
+            "error_type": "api_usage_error",
+            "message": "Invalid request."
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_choice_without_criteria",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "pick": {
+              "instructions": "Pick one",
+              "type": "choice"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "input": {
+                "instructions": "Pick one",
+                "type": "choice"
+              },
+              "loc": [
+                "body",
+                "questions",
+                "pick",
+                "choice",
+                "criteria"
+              ],
+              "msg": "Field required",
+              "type": "missing"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_score_empty_criteria",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "rate": {
+              "criteria": [],
+              "type": "score"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "ctx": {
+                "actual_length": 0,
+                "field_type": "List",
+                "min_length": 1
+              },
+              "input": [],
+              "loc": [
+                "body",
+                "questions",
+                "rate",
+                "score",
+                "criteria"
+              ],
+              "msg": "List should have at least 1 item after validation, not 0",
+              "type": "too_short"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_samples_0",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "samples": 0,
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "ctx": {
+                "ge": 1
+              },
+              "input": 0,
+              "loc": [
+                "body",
+                "samples"
+              ],
+              "msg": "Input should be greater than or equal to 1",
+              "type": "greater_than_equal"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_samples_33",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "samples": 33,
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "ctx": {
+                "le": 32
+              },
+              "input": 33,
+              "loc": [
+                "body",
+                "samples"
+              ],
+              "msg": "Input should be less than or equal to 32",
+              "type": "less_than_equal"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_steps_0",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "steps": 0
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "ctx": {
+                "ge": 1
+              },
+              "input": 0,
+              "loc": [
+                "body",
+                "steps"
+              ],
+              "msg": "Input should be greater than or equal to 1",
+              "type": "greater_than_equal"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_steps_9",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "steps": 9
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "ctx": {
+                "le": 8
+              },
+              "input": 9,
+              "loc": [
+                "body",
+                "steps"
+              ],
+              "msg": "Input should be less than or equal to 8",
+              "type": "less_than_equal"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_think_negative",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "think": -1
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "ctx": {
+                "ge": 0
+              },
+              "input": -1,
+              "loc": [
+                "body",
+                "think"
+              ],
+              "msg": "Input should be greater than or equal to 0",
+              "type": "greater_than_equal"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_state_number",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": 5
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "input": 5,
+              "loc": [
+                "body",
+                "state",
+                "str"
+              ],
+              "msg": "Input should be a valid string",
+              "type": "string_type"
+            },
+            {
+              "input": 5,
+              "loc": [
+                "body",
+                "state",
+                "dict[str,any]"
+              ],
+              "msg": "Input should be a valid dictionary",
+              "type": "dict_type"
+            },
+            {
+              "input": 5,
+              "loc": [
+                "body",
+                "state",
+                "list[any]"
+              ],
+              "msg": "Input should be a valid list",
+              "type": "list_type"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_model_number",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": 5,
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "input": 5,
+              "loc": [
+                "body",
+                "model"
+              ],
+              "msg": "Input should be a valid string",
+              "type": "string_type"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_malformed_json",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/systemone",
+        "raw": "{"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "ctx": {
+                "error": "Expecting property name enclosed in double quotes"
+              },
+              "input": {},
+              "loc": [
+                "body",
+                1
+              ],
+              "msg": "JSON decode error",
+              "type": "json_invalid"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_body_array",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": [],
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "input": [],
+              "loc": [
+                "body"
+              ],
+              "msg": "Input should be a valid dictionary or object to extract fields from",
+              "type": "model_attributes_type"
+            }
+          ]
+        },
+        "status": 422
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_too_many_questions",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "a": {
+              "type": "noul"
+            },
+            "b": {
+              "type": "noul"
+            },
+            "c": {
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "at most 2 questions per request"
+        },
+        "status": 400
+      },
+      "settings": {
+        "max_questions": 2
+      }
+    },
+    {
+      "name": "systemone_overloaded",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "__overloaded__"
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "retry-after",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "1"
+        },
+        "json": {
+          "detail": {
+            "error_type": "overloaded_error",
+            "message": "OpenJev is at capacity. Retry shortly."
+          }
+        },
+        "status": 529
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_unavailable",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "__unavailable__"
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "retry-after",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "2"
+        },
+        "json": {
+          "detail": {
+            "error_type": "api_error",
+            "message": "inference backend unavailable: ConnectError"
+          }
+        },
+        "status": 503
+      },
+      "settings": {}
+    },
+    {
+      "name": "systemone_auth_missing",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": {
+            "error_type": "authentication_error",
+            "message": "Must supply an API key! Check your request and try again."
+          }
+        },
+        "status": 403
+      },
+      "settings": {
+        "api_key": "test-key"
+      }
+    },
+    {
+      "name": "systemone_auth_wrong",
+      "request": {
+        "headers": {
+          "authorization": "Bearer wrong",
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": {
+            "error_type": "authentication_error",
+            "message": "Cannot authenticate with the server. Please check your API key and try again."
+          }
+        },
+        "status": 401
+      },
+      "settings": {
+        "api_key": "test-key"
+      }
+    },
+    {
+      "name": "systemone_auth_ok",
+      "request": {
+        "headers": {
+          "authorization": "Bearer test-key",
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error."
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": {
+            "department": {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": {
+                "billing": 0.7,
+                "sales": 0.15,
+                "technical": 0.15
+              },
+              "type": "choice"
+            },
+            "frustration": {
+              "confidence": 0.5,
+              "legend": {
+                "0": "Calm, just stating facts",
+                "1": "Frustrated but civil",
+                "2": "Very angry, strong language"
+              },
+              "probabilities": {
+                "0": 0.7,
+                "1": 0.15,
+                "2": 0.15
+              },
+              "score": 0.44999999999999996,
+              "type": "score"
+            },
+            "is_urgent": {
+              "noul": 0.7,
+              "type": "noul"
+            }
+          },
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "output_tokens": 0
+          }
+        },
+        "status": 200
+      },
+      "settings": {
+        "api_key": "test-key"
+      }
+    },
+    {
+      "name": "models_auth_missing",
+      "request": {
+        "headers": {},
+        "method": "GET",
+        "path": "/v1/models"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": {
+            "error_type": "authentication_error",
+            "message": "Must supply an API key! Check your request and try again."
+          }
+        },
+        "status": 403
+      },
+      "settings": {
+        "api_key": "test-key"
+      }
+    },
+    {
+      "name": "models_auth_ok",
+      "request": {
+        "headers": {
+          "authorization": "Bearer test-key"
+        },
+        "method": "GET",
+        "path": "/v1/models"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "models": [
+            {
+              "description": "This server's default model. Currently diffusiongemma-26b.",
+              "name": "openjev-latest",
+              "release_date": "2026-09-18"
+            },
+            {
+              "description": "DiffusionGemma 26B-A4B by Google (Apache-2.0), NVFP4 weights (huggingface.co/nvidia/diffusiongemma-26B-A4B-it-NVFP4): typed reads through vLLM's structured reads, and text generation at POST /v1/chat/completions. Text and images, 65,536 tokens.",
+              "name": "diffusiongemma-26b",
+              "release_date": "2026-09-18"
+            }
+          ]
+        },
+        "status": 200
+      },
+      "settings": {
+        "api_key": "test-key"
+      }
+    },
+    {
+      "name": "health_auth_missing",
+      "request": {
+        "headers": {},
+        "method": "GET",
+        "path": "/health"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok"
+        },
+        "status": 200
+      },
+      "settings": {
+        "api_key": "test-key"
+      }
+    },
+    {
+      "name": "systemone_body_too_large",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "jev-latest",
+          "questions": {
+            "department": {
+              "criteria": {
+                "billing": "Payment or subscription issues",
+                "sales": "Pricing or account questions",
+                "technical": "Bugs or integration problems"
+              },
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            "frustration": {
+              "criteria": [
+                "Calm, just stating facts",
+                "Frustrated but civil",
+                "Very angry, strong language"
+              ],
+              "instructions": "How frustrated the customer appears",
+              "type": "score"
+            },
+            "is_urgent": {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "noul"
+            }
+          },
+          "state": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "method": "POST",
+        "path": "/v1/systemone"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": {
+            "error_type": "api_usage_error",
+            "message": "request body is larger than 256 bytes"
+          }
+        },
+        "status": 413
+      },
+      "settings": {
+        "max_body_bytes": 256
+      }
+    },
+    {
+      "name": "decisions_named",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "jev-latest",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "name": "is_urgent",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "name": "department",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "name": "frustration",
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": [
+            {
+              "name": "is_urgent",
+              "probability": 0.7,
+              "type": "predicate"
+            },
+            {
+              "choice": "billing",
+              "confidence": 0.5,
+              "name": "department",
+              "probabilities": [
+                {
+                  "probability": 0.7,
+                  "value": "billing"
+                },
+                {
+                  "probability": 0.15,
+                  "value": "technical"
+                },
+                {
+                  "probability": 0.15,
+                  "value": "sales"
+                }
+              ],
+              "type": "choice"
+            },
+            {
+              "confidence": 0.5,
+              "name": "frustration",
+              "probabilities": [
+                {
+                  "label": "calm",
+                  "probability": 0.7,
+                  "value": 0
+                },
+                {
+                  "label": "frustrated",
+                  "probability": 0.15,
+                  "value": 1
+                },
+                {
+                  "label": "angry",
+                  "probability": 0.15,
+                  "value": 2
+                }
+              ],
+              "score": 0.44999999999999996,
+              "type": "score"
+            }
+          ],
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 0
+            },
+            "output_tokens": 0,
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "total_tokens": 42
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_unnamed",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "jev-latest",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": [
+            {
+              "probability": 0.7,
+              "type": "predicate"
+            },
+            {
+              "choice": "billing",
+              "confidence": 0.5,
+              "probabilities": [
+                {
+                  "probability": 0.7,
+                  "value": "billing"
+                },
+                {
+                  "probability": 0.15,
+                  "value": "technical"
+                },
+                {
+                  "probability": 0.15,
+                  "value": "sales"
+                }
+              ],
+              "type": "choice"
+            },
+            {
+              "confidence": 0.5,
+              "probabilities": [
+                {
+                  "label": "calm",
+                  "probability": 0.7,
+                  "value": 0
+                },
+                {
+                  "label": "frustrated",
+                  "probability": 0.15,
+                  "value": 1
+                },
+                {
+                  "label": "angry",
+                  "probability": 0.15,
+                  "value": 2
+                }
+              ],
+              "score": 0.44999999999999996,
+              "type": "score"
+            }
+          ],
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 0
+            },
+            "output_tokens": 0,
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "total_tokens": 42
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_message_input",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": [
+            {
+              "content": [
+                {
+                  "text": "Hi, my Stripe connection fails.",
+                  "type": "input_text"
+                },
+                {
+                  "text": "It returns 403 every time.",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": "Please help soon.",
+              "role": "user",
+              "type": "message"
+            }
+          ],
+          "model": "jev-latest",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "name": "is_urgent",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "name": "department",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "name": "frustration",
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": [
+            {
+              "name": "is_urgent",
+              "probability": 0.7,
+              "type": "predicate"
+            },
+            {
+              "choice": "billing",
+              "confidence": 0.5,
+              "name": "department",
+              "probabilities": [
+                {
+                  "probability": 0.7,
+                  "value": "billing"
+                },
+                {
+                  "probability": 0.15,
+                  "value": "technical"
+                },
+                {
+                  "probability": 0.15,
+                  "value": "sales"
+                }
+              ],
+              "type": "choice"
+            },
+            {
+              "confidence": 0.5,
+              "name": "frustration",
+              "probabilities": [
+                {
+                  "label": "calm",
+                  "probability": 0.7,
+                  "value": 0
+                },
+                {
+                  "label": "frustrated",
+                  "probability": 0.15,
+                  "value": 1
+                },
+                {
+                  "label": "angry",
+                  "probability": 0.15,
+                  "value": 2
+                }
+              ],
+              "score": 0.44999999999999996,
+              "type": "score"
+            }
+          ],
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 0
+            },
+            "output_tokens": 0,
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "total_tokens": 42
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_boolean_collision",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "jev-latest",
+          "questions": [
+            {
+              "choices": [
+                {
+                  "value": true
+                },
+                {
+                  "description": "The text true",
+                  "value": "true"
+                },
+                {
+                  "value": false
+                }
+              ],
+              "name": "flag",
+              "type": "choice"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "answers": [
+            {
+              "choice": true,
+              "confidence": 0.5,
+              "name": "flag",
+              "probabilities": [
+                {
+                  "probability": 0.7,
+                  "value": true
+                },
+                {
+                  "probability": 0.15,
+                  "value": "true"
+                },
+                {
+                  "probability": 0.15,
+                  "value": false
+                }
+              ],
+              "type": "choice"
+            }
+          ],
+          "model": "diffusiongemma-26b",
+          "usage": {
+            "input_tokens": 42,
+            "input_tokens_details": {
+              "cache_write_tokens": 0,
+              "cached_tokens": 0
+            },
+            "output_tokens": 0,
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "total_tokens": 42
+          }
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_duplicate_choice_values",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "jev-latest",
+          "questions": [
+            {
+              "choices": [
+                {
+                  "value": "a"
+                },
+                {
+                  "value": "a"
+                }
+              ],
+              "name": "dup",
+              "type": "choice"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "error": {
+            "code": null,
+            "message": "choice values must be unique in question 'dup'",
+            "param": "questions.0.choices",
+            "type": "invalid_request_error"
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_duplicate_names",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "jev-latest",
+          "questions": [
+            {
+              "name": "same",
+              "type": "predicate"
+            },
+            {
+              "name": "same",
+              "type": "predicate"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "error": {
+            "code": null,
+            "message": "question names must be unique: 'same'",
+            "param": "questions.1.name",
+            "type": "invalid_request_error"
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_assistant_role",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": [
+            {
+              "content": "I can help with that.",
+              "role": "assistant"
+            }
+          ],
+          "model": "jev-latest",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "name": "is_urgent",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "name": "department",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "name": "frustration",
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "error": {
+            "code": null,
+            "message": "input messages must have role 'user', not 'assistant'",
+            "param": "input.0.role",
+            "type": "invalid_request_error"
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_empty_questions",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "jev-latest",
+          "questions": []
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "error": {
+            "code": null,
+            "message": "List should have at least 1 item after validation, not 0",
+            "param": "questions",
+            "type": "invalid_request_error"
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_unknown_model",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "nope",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "name": "is_urgent",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "name": "department",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "name": "frustration",
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "error": {
+            "code": "api_usage_error",
+            "message": "Unknown model: nope",
+            "param": null,
+            "type": "invalid_request_error"
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_overloaded",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "__overloaded__",
+          "model": "jev-latest",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "name": "is_urgent",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "name": "department",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "name": "frustration",
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "retry-after",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "1"
+        },
+        "json": {
+          "error": {
+            "code": "overloaded_error",
+            "message": "OpenJev is at capacity. Retry shortly.",
+            "param": null,
+            "type": "server_error"
+          }
+        },
+        "status": 529
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_hosted_image",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": [
+            {
+              "content": [
+                {
+                  "text": "What is in this picture?",
+                  "type": "input_text"
+                },
+                {
+                  "image_url": "https://example.com/cat.png",
+                  "type": "input_image"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "jev-latest",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "name": "is_urgent",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "name": "department",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "name": "frustration",
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "error": {
+            "code": null,
+            "message": "an input_image must be a base64 data URL; hosted URLs and file_id are not supported",
+            "param": "input.0.content.1",
+            "type": "invalid_request_error"
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "decisions_auth_missing",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "jev-latest",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "name": "is_urgent",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "name": "department",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "name": "frustration",
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": {
+            "error_type": "authentication_error",
+            "message": "Must supply an API key! Check your request and try again."
+          }
+        },
+        "status": 403
+      },
+      "settings": {
+        "api_key": "test-key"
+      }
+    },
+    {
+      "name": "decisions_auth_wrong",
+      "request": {
+        "headers": {
+          "authorization": "Bearer wrong",
+          "content-type": "application/json"
+        },
+        "json": {
+          "input": "Hi, I've been trying to connect my Stripe account but keep getting a 403 error.",
+          "model": "jev-latest",
+          "questions": [
+            {
+              "instructions": "The message conveys urgency or time-sensitivity",
+              "name": "is_urgent",
+              "type": "predicate"
+            },
+            {
+              "choices": [
+                {
+                  "description": "Payment or subscription issues",
+                  "value": "billing"
+                },
+                {
+                  "description": "Bugs or integration problems",
+                  "value": "technical"
+                },
+                {
+                  "description": "Pricing or account questions",
+                  "value": "sales"
+                }
+              ],
+              "instructions": "Which team should handle this",
+              "name": "department",
+              "type": "choice"
+            },
+            {
+              "instructions": "How frustrated the customer appears",
+              "levels": [
+                {
+                  "description": "Calm, just stating facts",
+                  "label": "calm"
+                },
+                {
+                  "description": "Frustrated but civil",
+                  "label": "frustrated"
+                },
+                {
+                  "description": "Very angry, strong language",
+                  "label": "angry"
+                }
+              ],
+              "name": "frustration",
+              "type": "score"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/decisions"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": {
+            "error_type": "authentication_error",
+            "message": "Cannot authenticate with the server. Please check your API key and try again."
+          }
+        },
+        "status": 401
+      },
+      "settings": {
+        "api_key": "test-key"
+      }
+    },
+    {
+      "name": "decisions_malformed_json",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/decisions",
+        "raw": "{"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "error": {
+            "code": null,
+            "message": "The request body is not valid JSON.",
+            "param": null,
+            "type": "invalid_request_error"
+          }
+        },
+        "status": 400
+      },
+      "settings": {}
+    },
+    {
+      "name": "models",
+      "request": {
+        "headers": {},
+        "method": "GET",
+        "path": "/v1/models"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "models": [
+            {
+              "description": "This server's default model. Currently diffusiongemma-26b.",
+              "name": "openjev-latest",
+              "release_date": "2026-09-18"
+            },
+            {
+              "description": "DiffusionGemma 26B-A4B by Google (Apache-2.0), NVFP4 weights (huggingface.co/nvidia/diffusiongemma-26B-A4B-it-NVFP4): typed reads through vLLM's structured reads, and text generation at POST /v1/chat/completions. Text and images, 65,536 tokens.",
+              "name": "diffusiongemma-26b",
+              "release_date": "2026-09-18"
+            }
+          ]
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "health",
+      "request": {
+        "headers": {},
+        "method": "GET",
+        "path": "/health"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok"
+        },
+        "status": 200
+      },
+      "settings": {}
+    },
+    {
+      "name": "not_found",
+      "request": {
+        "headers": {},
+        "method": "GET",
+        "path": "/nope"
+      },
+      "response": {
+        "header_names": [
+          "content-type",
+          "server-timing",
+          "x-request-id",
+          "x-typesafe-request-id"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Not Found"
+        },
+        "status": 404
+      },
+      "settings": {}
+    }
+  ],
+  "environment": {
+    "fastapi": "0.165.2",
+    "httpx": "0.29.0",
+    "pydantic": "2.14.4",
+    "python": "3.12",
+    "starlette": "1.10.0"
+  },
+  "openjev": {
+    "commit": "779a8040f4591382cf61472078d14015479c7b37",
+    "repository": "https://github.com/razorback16/openjev",
+    "version": "1.1.0"
+  },
+  "stub": "The model engine is replaced by a stub whose decide(questions, state, seed, images, options) returns (answers, 42, 0), so usage is input_tokens 42 and output_tokens 0. Questions are answered in request order. noul: {type: noul, noul: 0.7}. choice with criteria keys k_1..k_n (request order): n == 1 gives {type: choice, choice: k_1, probabilities: {k_1: 1.0}, confidence: 1.0}; otherwise probabilities {k_1: 0.7, k_i: 0.3/(n-1) for i > 1}, choice k_1, confidence 0.5. score with n criteria levels: n == 1 gives {type: score, score: 0.0, legend: {\"0\": criteria[0]}, probabilities: {\"0\": 1.0}, confidence: 1.0}; otherwise p_0 = 0.7, p_i = 0.3/(n-1) for i > 0, score = sum(i*p_i) accumulated left to right over i = 0..n-1 in IEEE double precision starting from integer 0, legend {str(i): criteria[i]}, probabilities {str(i): p_i}, confidence 0.5. Key order inside each answer is as listed (type first). A state equal to \"__overloaded__\" raises openjev.engine.Overloaded(\"OpenJev is at capacity. Retry shortly.\"); a state equal to \"__unavailable__\" raises httpx.ConnectError(\"down\"). Seed, images and options are ignored."
+}

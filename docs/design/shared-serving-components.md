@@ -1,13 +1,27 @@
 # Shared serving components register
 
-Status: **adopted**, nothing copied yet (copying starts in roadmap phase 5). This register lists every component Jev Bush copies from
-Inkleberry Finn. Each one is a candidate for a future shared serving library.
-Until that library exists, copies are kept as close to the source as possible so
-they can be re-diffed and merged later.
+Status: **copied** in roadmap phase 5 (runtime, deployment and serving tests);
+the formal models follow in phase 6. This register lists every component Jev
+Bush copies from Inkleberry Finn. Each one is a candidate for a future shared
+serving library. Until that library exists, copies are kept as close to the
+source as possible so they can be re-diffed and merged later.
 
-Source of copies: `artalis-io/inkleberry` `origin/main` at `23eecb5`. Record the
-exact source commit and file SHA-256 next to each copied file when it lands
-(proposed: `config/shared-components.json`, checked by a small tool).
+Source of copies: `artalis-io/inkleberry` `origin/main` at `23eecb5`, except the
+lifecycle core and its tests, which come from `19a84b5`: the last revision
+before throughput cohorts, refill and bounded prefill were added. Deleting
+those paths from `23eecb5` would have rewritten most of `core.c`; starting
+from the revision without them keeps the copy a near-verbatim subset. The
+changes after `19a84b5` that touch the single-worker path (table-extent checks
+before extension fields) only guard the batch extensions Jev Bush does not
+use.
+
+`config/shared-components.json` records, for each copied file, its upstream
+path, commit, class and the upstream file's SHA-256, plus the divergence.
+`tools/check_shared_components.py` (in `make generated-check`) requires every
+copy to name its source in its header and every file claiming to be a copy to
+be registered; `--upstream PATH` re-checks the upstream hashes against an
+Inkleberry checkout. Vendored dependencies stay pinned per file in
+`config/serving-dependencies.json` (byte-identical to Inkleberry's).
 
 ## Copy rules
 
@@ -90,6 +104,23 @@ exact source commit and file SHA-256 next to each copied file when it lands
 | Agent guides | `AGENTS.md`, `CLAUDE.md`, per-directory `AGENTS.md` |
 | Docs layout | `docs/README.md`, `docs/project-structure.md`, `docs/{design,validation,audits}/` |
 | CI structure | `.github/workflows/ci.yml` jobs (GCC, Clang, ASan/UBSan+fuzz, TSan, lint, formal), `.github/branch-protection.json` |
+
+## Divergences introduced on copy
+
+Behaviour changes, beyond renaming and deleting Inkleberry-only paths:
+
+| Where | Change | Why |
+| --- | --- | --- |
+| `core.c` emit | A decision emits one result event. It is kept even when a stop reason was recorded during the callback; the final reason decides | A cancel that loses the race to completion (`TOO_LATE`) must not lose the finished answer. Inkleberry's token stream can drop an event instead |
+| `core.c` emit | A result larger than `event_bytes` is `BACKPRESSURE`, not `PROVIDER` | The provider makes no promise about result size, so it is the request's limit, not a provider fault |
+| `core.c` run | `JB_ERROR_REQUEST` is a rejection only if `session_info` still reports the session ready | Jev Bush validates during the run; a request error after inference began leaves the session unusable |
+| `core.c` prefix | The worker clears the session's prefix entry whenever the principal changes, instead of passing a cache scope | `jb_infer_api_v1` has one prefix entry per session and no scopes |
+| `core.c` bind | Requires `JSON_REQUEST` and `CANCEL`, and a session whose prefix policy matches the core's | Jev Bush capabilities |
+| `server.c` | OpenJev routes, auth semantics (403 missing, 401 wrong; Authorization ignored without a key), 529 for a full queue, `X-TypeSafe-Request-ID` and `Server-Timing`; no 415 | OpenJev compatibility |
+| `serve.c` | Transport cutoff 2 s behind the serving deadline | A running decision is cancelled at its deadline and still answered with 504; with equal deadlines the transport closes first |
+| `serve_options.c` | Per-shard weight digests; no GPU UUID requirement | CPU-first, multi-shard checkpoint |
+
+Fixes to raise upstream: none so far.
 
 ## Future extraction notes
 

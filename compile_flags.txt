@@ -1,2 +1,4 @@
 -Iinclude
 -Isrc
+-Ivendor/yyjson
+-Ivendor/keel/include

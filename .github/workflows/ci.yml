@@ -245,6 +245,11 @@ jobs:
           ./jb-asan --selftest
           ./jb-asan --check-request examples/request.json
 
+      # Serving lifecycle core and OpenJev HTTP coordinator over real sockets.
+      - name: Serving under ASan + UBSan
+        if: matrix.math == 'strict'
+        run: make serving-sanitize
+
       # The CLI root frame releases tracked allocations on rejected requests.
       - name: Malformed requests (leak-checked)
         env:

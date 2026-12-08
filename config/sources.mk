@@ -19,3 +19,17 @@ CLI_SOURCES = cli/main.c
 # shipped binary and library builds from it, so internal functions stay static
 # in one translation unit.
 DIST = dist/jb.c dist/jb.h dist/jb_infer.h
+
+# Optional POSIX serving stack (mk/serving.mk). Never part of libjb or the
+# amalgamation. Copied components are registered in
+# docs/design/shared-serving-components.md and config/shared-components.json.
+SERVING = src/serving/core.c
+SERVING_HEADERS = include/serving/jb_serving_common.h include/serving/jb_serving.h
+SERVING_HTTP = src/serving/http/server.c src/serving/http/openjev.c
+SERVING_HTTP_PRIVATE = src/serving/http/openjev.h
+SERVING_HTTP_HEADERS = include/serving/jb_http.h include/serving/jb_transport.h
+SERVING_KEEL = src/serving/transports/keel/transport.c
+SERVING_KEEL_PRIVATE = src/serving/transports/keel/deadline.h
+SERVING_KEEL_HEADERS = include/serving/jb_transport_keel.h
+SERVE_SOURCES = apps/serve/serve.c apps/serve/serve_options.c apps/serve/serve_log.c
+SERVE_HEADERS = apps/serve/serve_options.h apps/serve/serve_log.h

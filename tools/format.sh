@@ -21,7 +21,9 @@ if [ -z "$major" ] || [ "$major" -lt 18 ]; then
     exit 1
 fi
 
-set -- include/jb.h src/*/*.h src/*/*.c cli/*.c examples/*.c test/*.c test/*.cc fuzz/*.c
+set -- include/jb.h include/serving/*.h src/*/*.h src/*/*.c src/serving/http/*.[ch] \
+    src/serving/transports/keel/*.[ch] apps/serve/*.[ch] cli/*.c examples/*.c test/*.c test/*.h \
+    test/*.cc fuzz/*.c
 if [ "$mode" = --check ]; then
     "$formatter" --dry-run --Werror "$@"
 elif [ "$mode" = write ]; then

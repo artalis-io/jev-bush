@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
+ * Copied from inkleberry 23eecb5 apps/serve/serve_options.h; shared-component candidate.
+ * Adapted: JB_SERVE_* knobs, per-shard weight hashes, no GPU/profile/policy knobs.
+ * Composition-root policy only; no native engine or concrete transport types. */
+#ifndef JB_SERVE_OPTIONS_H
+#define JB_SERVE_OPTIONS_H
+#include <stddef.h>
+#include <stdint.h>
+
+#define JB_SERVE_MAX_SHARDS 64
+
+typedef struct {
+    const char *model, *model_name, *key, *build_id;
+    char credential[257];
+    const char *tokenizer_sha256;
+    /* JB_WEIGHTS_SHA256: comma-separated, one per shard in shard order. */
+    const char *shard_sha256[JB_SERVE_MAX_SHARDS];
+    uint32_t shards, prefix_cache, max_questions;
+    uint32_t port, connections, retained, queued, per_principal;
+    uint32_t queue_ms, deadline_ms, stall_ms, shutdown_ms;
+    uint64_t watchdog_ns, notified_at;
+    char hashes[JB_SERVE_MAX_SHARDS * 65];
+} jb_serve_options;
+
+void jb_serve_options_defaults(jb_serve_options *);
+/* Optional in development mode, required for --serve. */
+int jb_serve_options_hashes(jb_serve_options *, int required);
+/* Packaged service mode: every setting from the environment. Loads nothing. */
+int jb_serve_options_environment(jb_serve_options *);
+/* Nonblocking datagram, no libsystemd dependency. Missing NOTIFY_SOCKET is a no-op. */
+int jb_serve_notify(const char *message);
+#endif
