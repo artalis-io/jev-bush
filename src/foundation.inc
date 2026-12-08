@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 /*
  * Jev Bush -- bounded decisions with DiffusionGemma, on CPUs and, bit for
  * bit the same, on CUDA.

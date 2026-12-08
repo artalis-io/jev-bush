@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 #ifndef JB_NO_MAIN
 /* Says on stderr when the accelerator was built and a device found, but its
  * kernels failed, so the CPU kernels run instead. */

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 static DGTensor *dg_layer_tensor(DGModel *m, int l, const char *tail) {
     char n[192];
     snprintf(n, sizeof n, "model.decoder.layers.%d.%s", l, tail);

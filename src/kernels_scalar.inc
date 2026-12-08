@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 static float dg_f8e4m3_round(float x) {
     if (!(x > 0))
         return 0;

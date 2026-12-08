@@ -1,0 +1,17 @@
+Jev Bush
+Copyright (c) 2026 Artalis
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Releases and commits up to and including version 0.3.0 (commit 85fd51f) were
+also published under the BSD Zero Clause License; that grant remains valid for
+those revisions.
+
+Decision semantics (question types, answer-label assignment, prompt and answer
+templates, canvas seeding and the automatic re-read rule) reproduce the
+behavior of OpenJev (https://github.com/razorback16/openjev), licensed under
+the Apache License, Version 2.0. No OpenJev source code is included.
+
+Model weights and tokenizer files are not included. They are supplied by the
+operator and remain subject to their own licenses.
+
+See THIRD_PARTY.md for source and dependency provenance.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 """Compare two Jev Bush result files row by row, for backend parity checks.
 
 Rows are compared in file order. For every decision the tool reports whether

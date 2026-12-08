@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 /* CUDA accelerator for the transformer layers. The driver API and NVRTC are
  * loaded at run time and the kernels are compiled from the source below on
  * first use, so builds need neither CUDA headers nor nvcc. Without a driver,

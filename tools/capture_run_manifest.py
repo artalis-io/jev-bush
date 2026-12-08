@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 """Print reproducibility metadata for a Jev Bush benchmark or accuracy run."""
 
 import argparse, hashlib, json, os, pathlib, platform, subprocess

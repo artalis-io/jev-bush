@@ -1,0 +1,8 @@
+# Generated and provenance files must have identical bytes on every checkout.
+* text=auto eol=lf
+*.png binary
+fuzz/safetensors-corpus/** -text
+fuzz/corpus/** -text
+
+# Generated single-file distribution; edit src/ and regenerate.
+jb.c linguist-generated

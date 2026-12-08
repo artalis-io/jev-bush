@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 """Aggregate Jev Bush timing and throughput fields from prediction JSONL."""
 
 import argparse

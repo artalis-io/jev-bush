@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 /* NEON backend (AArch64). Each vector lane computes one output row (or one
  * attention key), and each lane accumulates in the reference kernels' order
  * with a separate multiply and add. Strict builds therefore match the
