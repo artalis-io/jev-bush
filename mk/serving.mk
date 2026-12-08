@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
+# Adapted from inkleberry 23eecb5 Makefile (serving rules); shared-component candidate.
+# Optional POSIX serving stack: lifecycle core, OpenJev HTTP coordinator, Keel
+# transport and the jb-serve composition root. Copied from Inkleberry Finn's
+# serving rules (shared-component candidate). libjb and dist/ never link it.
+
+SERVING_DIR = .build/serving
+# Position independent like the executables that link them.
+SERVING_CFLAGS = $(CFLAGS) $(WARNFLAGS) $(HARDEN_CFLAGS) $(HARDEN_EXE_CFLAGS) -Iinclude
+THREAD_LIBS = -pthread
+
+.PHONY: serving serving-check serving-dependency-check serving-boundary-check \
+	serving-sanitize serving-thread-sanitize serving-options-check
+
+serving-dependency-check:
+	$(PYTHON) tools/check_serving_dependencies.py
+	$(PYTHON) tools/check_shared_components.py
+
+serving-boundary-check:
+	$(PYTHON) tools/check_serving_boundaries.py
+	$(PYTHON) test/serving_boundaries.py
+
+generated-check: serving-dependency-check
+lint: serving-boundary-check
+
+ifneq ($(filter Linux Darwin FreeBSD OpenBSD NetBSD,$(TARGET_OS)),)
+
+$(SERVING_DIR)/core.o: $(SERVING) $(SERVING_HEADERS) $(PUBLIC_HEADERS) .build/config
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) -c $< -o $@
+
+$(SERVING_DIR)/server.o: src/serving/http/server.c $(SERVING_HTTP_PRIVATE) $(SERVING_HTTP_HEADERS) \
+	$(SERVING_HEADERS) vendor/yyjson/yyjson.h .build/config
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson -c $< -o $@
+
+$(SERVING_DIR)/openjev.o: src/serving/http/openjev.c $(SERVING_HTTP_PRIVATE) $(SERVING_HTTP_HEADERS) \
+	$(SERVING_HEADERS) vendor/yyjson/yyjson.h .build/config
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson -c $< -o $@
+
+$(SERVING_DIR)/yyjson.o: vendor/yyjson/yyjson.c vendor/yyjson/yyjson.h .build/config
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(HARDEN_CFLAGS) $(HARDEN_EXE_CFLAGS) -std=c11 -Ivendor/yyjson -c $< -o $@
+
+$(SERVING_DIR)/keel-transport.o: $(SERVING_KEEL) $(SERVING_KEEL_PRIVATE) $(SERVING_KEEL_HEADERS) \
+	include/serving/jb_transport.h $(SERVING_HEADERS) .build/config
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) -Ivendor/keel/include -c $< -o $@
+
+$(SERVING_DIR)/libjb-serving.a: $(SERVING_DIR)/core.o
+	$(AR) rcs $@ $^
+
+$(SERVING_DIR)/libjb-serving-http.a: $(SERVING_DIR)/server.o $(SERVING_DIR)/openjev.o \
+	$(SERVING_DIR)/yyjson.o
+	$(AR) rcs $@ $^
+
+$(SERVING_DIR)/libjb-transport-keel.a: $(SERVING_DIR)/keel-transport.o
+	$(AR) rcs $@ $^
+
+# Keel's own build machinery, unmodified, with this build's sanitizer flags.
+$(SERVING_DIR)/libkeel.a: config/serving-dependencies.json .build/config
+	@mkdir -p $(dir $@)
+	env -u MAKEFLAGS -u MFLAGS -u MAKEOVERRIDES -u CFLAGS -u CPPFLAGS -u LDFLAGS $(MAKE) -B \
+	  -C vendor/keel CC='$(CC)' KEEL_LIB='$(abspath $@)' OBJDIR='$(abspath $(SERVING_DIR)/keel)' \
+	  KEEL_EXTRA_CFLAGS='$(filter -fsanitize% -fno-sanitize% -fno-omit-frame-pointer -g,$(CFLAGS))' \
+	  $(abspath $@)
+
+SERVING_LIBS = $(SERVING_DIR)/libjb-serving-http.a $(SERVING_DIR)/libjb-transport-keel.a \
+	$(SERVING_DIR)/libkeel.a $(SERVING_DIR)/libjb-serving.a
+
+jb-serve: $(SERVE_SOURCES) $(SERVE_HEADERS) $(SERVING_LIBS) jb.o .build/config
+	$(CC) $(SERVING_CFLAGS) $(OMPFLAGS) $(SERVE_SOURCES) $(SERVING_LIBS) jb.o \
+	  $(LDFLAGS) $(HARDEN_EXE_LDFLAGS) $(OMPFLAGS) $(THREAD_LIBS) $(LDLIBS) -o $@
+
+serving: jb-serve
+
+$(SERVING_DIR)/serving-test: test/serving.c test/serving_provider.h $(SERVING_DIR)/libjb-serving.a \
+	$(SERVING_DIR)/yyjson.o
+	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson test/serving.c $(SERVING_DIR)/libjb-serving.a \
+	  $(SERVING_DIR)/yyjson.o $(LDFLAGS) $(THREAD_LIBS) $(LDLIBS) -o $@
+
+$(SERVING_DIR)/serving-http-host: test/serving_http_host.c test/serving_provider.h \
+	apps/serve/serve_log.c apps/serve/serve_log.h $(SERVING_LIBS)
+	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson test/serving_http_host.c apps/serve/serve_log.c \
+	  $(SERVING_LIBS) $(LDFLAGS) $(THREAD_LIBS) $(LDLIBS) -o $@
+
+$(SERVING_DIR)/serve-options-test: test/serve_options.c apps/serve/serve_options.c \
+	apps/serve/serve_options.h .build/config
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) test/serve_options.c apps/serve/serve_options.c $(LDFLAGS) $(LDLIBS) -o $@
+
+serving-options-check: $(SERVING_DIR)/serve-options-test
+	$(PYTHON) test/serve_options.py $(SERVING_DIR)/serve-options-test
+
+serving-check: $(SERVING_DIR)/serving-test $(SERVING_DIR)/serving-http-host jb-serve \
+	serving-options-check
+	$(SERVING_DIR)/serving-test
+	$(PYTHON) test/serving_supervisor.py $(SERVING_DIR)/serving-test
+	$(PYTHON) test/serving_http.py $(SERVING_DIR)/serving-http-host
+	./jb-serve --version
+
+check: serving-check
+
+serving-sanitize:
+	$(MAKE) SERVING_DIR=.build/serving-asan CC=clang \
+	  CFLAGS='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all' \
+	  LDFLAGS='-fsanitize=address,undefined' HARDEN_CFLAGS= \
+	  .build/serving-asan/serving-test .build/serving-asan/serving-http-host
+	.build/serving-asan/serving-test
+	$(PYTHON) test/serving_http.py .build/serving-asan/serving-http-host
+
+serving-thread-sanitize:
+	$(MAKE) SERVING_DIR=.build/serving-tsan CC=clang CFLAGS='-O1 -g -fsanitize=thread' \
+	  LDFLAGS='-fsanitize=thread' HARDEN_CFLAGS= \
+	  .build/serving-tsan/serving-test .build/serving-tsan/serving-http-host
+	.build/serving-tsan/serving-test
+	$(PYTHON) test/serving_http.py .build/serving-tsan/serving-http-host
+
+thread-sanitize: serving-thread-sanitize
+
+# The server, its dependency licenses and the user-service templates. Not part
+# of `install`: the library installs without the serving stack.
+SERVING_SHARE = $(PREFIX)/share/jev-bush
+.PHONY: install-serving uninstall-serving serving-install-check
+install-serving: jb-serve
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(SERVING_SHARE)/serving-licenses \
+	  $(DESTDIR)$(SERVING_SHARE)/deploy
+	install -m 0755 jb-serve $(DESTDIR)$(BINDIR)/jb-serve
+	install -m 0644 vendor/keel/LICENSE $(DESTDIR)$(SERVING_SHARE)/serving-licenses/keel.LICENSE
+	install -m 0644 vendor/yyjson/LICENSE $(DESTDIR)$(SERVING_SHARE)/serving-licenses/yyjson.LICENSE
+	install -m 0644 vendor/serving-licenses/llhttp.LICENSE \
+	  $(DESTDIR)$(SERVING_SHARE)/serving-licenses/llhttp.LICENSE
+	install -m 0644 deploy/jev-bush@.service deploy/hardening.conf deploy/service.env.example \
+	  $(DESTDIR)$(SERVING_SHARE)/deploy/
+	install -m 0755 deploy/activate.sh $(DESTDIR)$(SERVING_SHARE)/deploy/activate.sh
+
+uninstall-serving:
+	rm -f $(DESTDIR)$(BINDIR)/jb-serve
+	rm -rf $(DESTDIR)$(SERVING_SHARE)/serving-licenses $(DESTDIR)$(SERVING_SHARE)/deploy
+
+serving-install-check: jb-serve
+	rm -rf .build/serving-stage
+	$(MAKE) install-serving DESTDIR=$(CURDIR)/.build/serving-stage
+	.build/serving-stage$(BINDIR)/jb-serve --version
+	test -f .build/serving-stage$(SERVING_SHARE)/serving-licenses/keel.LICENSE
+	test -x .build/serving-stage$(SERVING_SHARE)/deploy/activate.sh
+	$(MAKE) uninstall-serving DESTDIR=$(CURDIR)/.build/serving-stage
+	test ! -e .build/serving-stage$(BINDIR)/jb-serve
+
+install-check: serving-install-check
+
+endif

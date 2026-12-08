@@ -41,8 +41,8 @@ The project is deliberately narrow:
 - optional CUDA validation/benchmark backend, not a general GPU runtime
 - no generation, sampling loop, image tower, generic model framework, or
   generic safetensors reader
-- no server or HTTP transport in the library; an optional OpenJev-compatible
-  server outside `libjb` is planned (see the [roadmap](docs/roadmap.md))
+- no server or HTTP transport in the library; the optional OpenJev-compatible
+  server `jb-serve` lives outside `libjb` (see [serving](docs/serving.md))
 - batch size at most 16, 4,096 prompt tokens, 64 tokens per answer canvas,
   4,096 total batched canvas tokens, and one denoising step
 
@@ -225,6 +225,11 @@ Serving layers use the versioned provider table in
 request handles, a result event per decision, cancellation from another
 thread within one transformer layer, and opt-in SHA-256 verification of the
 loaded checkpoint. See the [provider ABI](docs/inference-abi.md).
+
+`make jb-serve` builds the optional HTTP server on POSIX systems. It answers
+OpenJev's `POST /v1/systemone` and OpenAI's `POST /v1/decisions` with the same
+answers as `jb decide`, so TypeSafe and OpenAI SDKs can point at it. See
+[serving](docs/serving.md).
 
 `jb_model_load_ex` accepts custom allocator and logger callbacks. Public
 structures carry `struct_size` and API-version fields where ABI negotiation is

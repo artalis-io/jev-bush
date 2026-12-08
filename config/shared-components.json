@@ -1,0 +1,271 @@
+{
+  "format_version": 1,
+  "_comment": "Files copied from Inkleberry Finn for a future shared serving library. tools/check_shared_components.py verifies this list against file headers; with --upstream it also checks the upstream hashes.",
+  "upstream": "artalis-io/inkleberry",
+  "components": [
+    {
+      "path": "include/serving/jb_serving_common.h",
+      "class": "adapted",
+      "divergence": "The two primitives Inkleberry keeps in ifn_infer.h (bytes come from jb_infer.h); the seed of a shared common header"
+    },
+    {
+      "path": "include/serving/jb_transport.h",
+      "class": "verbatim",
+      "upstream": "include/serving/ifn_transport.h",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "1a9bdb4891c650dd74fd25097dc4f93887678b11b5eca04804b492ea84d6a0c8",
+      "divergence": "Includes jb_serving_common.h instead of ifn_infer.h"
+    },
+    {
+      "path": "include/serving/jb_transport_keel.h",
+      "class": "verbatim",
+      "upstream": "include/serving/ifn_transport_keel.h",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "29315be83b6bd59e43d86ba2afe6beef7b996c78022d861daeb07e62d69209dc"
+    },
+    {
+      "path": "src/serving/transports/keel/transport.c",
+      "class": "verbatim",
+      "upstream": "src/serving/transports/keel/transport.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "3a38b6b1f3629a3dab48017fb669fbfc1eabb70d59d5ee5ac6d60c364d38d913"
+    },
+    {
+      "path": "src/serving/transports/keel/deadline.h",
+      "class": "verbatim",
+      "upstream": "src/serving/transports/keel/deadline.h",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "ea452e44718b96805b2b0ccd8278c6bed7dcbe11a4dcbf9d91feaab2c05c6a5b"
+    },
+    {
+      "path": "src/serving/transports/keel/AGENTS.md",
+      "class": "verbatim",
+      "upstream": "src/serving/transports/keel/AGENTS.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "64df81ccc5a0241b0bef61806a85f5e1cf970a51b533f0816025c39b8910add7"
+    },
+    {
+      "path": "include/serving/jb_serving.h",
+      "class": "adapted",
+      "upstream": "include/serving/ifn_serving.h",
+      "commit": "19a84b54b70436461cc92ad74ee1d017bdecab17",
+      "upstream_sha256": "050a442b930c9ed7cb959004a03d0a8173b18c6eef741c19722380c5561b3fd9",
+      "divergence": "Last revision before cohorts. Typed against jb_infer_api_v1; input/prefill counters replace generated/decode; prefix_cache scopes by principal through session_clear_cache"
+    },
+    {
+      "path": "src/serving/core.c",
+      "class": "adapted",
+      "upstream": "src/serving/core.c",
+      "commit": "19a84b54b70436461cc92ad74ee1d017bdecab17",
+      "upstream_sha256": "6e66000cddac87e468074e2956cb442ae6dd3107ca4bb269fee6757e1f905392",
+      "divergence": "Last revision before cohorts. One result event; request errors classified by session state; results kept across stop races; oversize results are backpressure; principal-scoped prefix clearing"
+    },
+    {
+      "path": "src/serving/AGENTS.md",
+      "class": "adapted",
+      "upstream": "src/serving/AGENTS.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "2dc5dc6ada9db49730a0c185a13069cff45ed87402bc69b72a1de8da3738e26d"
+    },
+    {
+      "path": "include/serving/jb_http.h",
+      "class": "adapted",
+      "upstream": "include/serving/ifn_http.h",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "e443bc1c556d38bb2a7187d0621c7cca2247e42d8718a1d00a4d48dc36ec425d",
+      "divergence": "Decision routes; no tools, SSE or token counting; observation counters renamed"
+    },
+    {
+      "path": "src/serving/http/server.c",
+      "class": "adapted",
+      "upstream": "src/serving/http/server.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "ca18f667f272e17da7c7e1cbb981b5cddfebfd01ee5f44fc974189d5a5deafc0",
+      "divergence": "Generic skeleton kept; chat/SSE/tools//tokenize replaced by openjev.c; OpenJev auth, status codes and headers"
+    },
+    {
+      "path": "src/serving/http/AGENTS.md",
+      "class": "adapted",
+      "upstream": "src/serving/http/AGENTS.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "9ead278bb0dccd269a9b69533b90707ce8ec21d0200389a251ae70b62f604895"
+    },
+    {
+      "path": "apps/serve/serve.c",
+      "class": "adapted",
+      "upstream": "apps/serve/serve.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "1b8d6181dd633929d6cfb7a93eeb48ba4077d04af3aea91a8207202f182378b2",
+      "divergence": "Links libjb directly; per-shard artifact manifest; no GPU, profiles or tools; transport cutoff 2 s behind the serving deadline"
+    },
+    {
+      "path": "apps/serve/serve_options.c",
+      "class": "adapted",
+      "upstream": "apps/serve/serve_options.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "a4017e5327f350dcaca9e18b21c5def22e9fb49e64dcdc2cf09d50d6098df53e",
+      "divergence": "JB_SERVE_* knobs; per-shard hashes; no GPU/profile/policy knobs"
+    },
+    {
+      "path": "apps/serve/serve_options.h",
+      "class": "adapted",
+      "upstream": "apps/serve/serve_options.h",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "a03331e938c2c9db132155a3604c7e080f3f637ceef204d1ecfff70e9a6d4a84"
+    },
+    {
+      "path": "apps/serve/serve_log.c",
+      "class": "adapted",
+      "upstream": "apps/serve/serve_log.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "bf17f1954081aa7890e4330b46f2319674792a08f4e086bc5399dc9ef60bd4e9",
+      "divergence": "Decision observation fields"
+    },
+    {
+      "path": "apps/serve/serve_log.h",
+      "class": "verbatim",
+      "upstream": "apps/serve/serve_log.h",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "eab3e8d1b47be465da3e2f492d7f64ff4a2392327e876a8871ad1ba475024d40"
+    },
+    {
+      "path": "apps/serve/README.md",
+      "class": "adapted",
+      "upstream": "apps/serve/README.md",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "0bc1eebea44061a8e9a39ce14d2bb1bc4bf3539874da0d8d510b93a1364616d8"
+    },
+    {
+      "path": "deploy/jev-bush@.service",
+      "class": "adapted",
+      "upstream": "deploy/inkleberry@.service",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "62471dc8e165cad714681cd6e5d2999f83d06eee22102592934560c8988fe417",
+      "divergence": "CPU worker; no CUDA cache; longer start timeout for model hashing"
+    },
+    {
+      "path": "deploy/hardening.conf",
+      "class": "verbatim",
+      "upstream": "deploy/hardening.conf",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "46462a927f690bea7ef9bbffd4a2519bdfaf0986491be7a31c5dce459b54f522"
+    },
+    {
+      "path": "deploy/service.env.example",
+      "class": "adapted",
+      "upstream": "deploy/service.env.example",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "833a5d9f744bf42344ae890fae1fcd21afc29768cb96ff893cf0fbc7fdbded91",
+      "divergence": "JB_* variables and OpenMP placement"
+    },
+    {
+      "path": "deploy/activate.sh",
+      "class": "verbatim",
+      "upstream": "deploy/activate.sh",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "953ed93b874bcced2b30ed787213ad3ba296f1da3f8c57c4a41fbc2a02ac603e",
+      "divergence": "Names and paths only"
+    },
+    {
+      "path": "config/serving-dependencies.json",
+      "class": "verbatim",
+      "upstream": "config/serving-dependencies.json",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "8fa154403a5b6eaf4e8f848e107d03538bb061f267919be428dc7a09c18e9699",
+      "divergence": "Byte-identical"
+    },
+    {
+      "path": "tools/check_serving_dependencies.py",
+      "class": "verbatim",
+      "upstream": "tools/check_serving_dependencies.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "ea8bb170764e23e0419c62f2ebc9e03900e0d3c9afc1bf2f4db1b07b92ffbb1d"
+    },
+    {
+      "path": "tools/check_serving_boundaries.py",
+      "class": "adapted",
+      "upstream": "tools/check_serving_boundaries.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "428000e4b69040a5827d5a409723c8cb7f229266b3727f2c1376e8374e5e64e6",
+      "divergence": "Also guards the library boundary; strip() inlined from check_audit_boundaries.py"
+    },
+    {
+      "path": "tools/process_tree.py",
+      "class": "verbatim",
+      "upstream": "tools/process_tree.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "cb46e563378fa56b10a55cdbde2f7435f457642d1c27ee69bb5e944111c791e1"
+    },
+    {
+      "path": "test/serving_provider.h",
+      "class": "adapted",
+      "upstream": "test/serving_provider.h",
+      "commit": "19a84b54b70436461cc92ad74ee1d017bdecab17",
+      "upstream_sha256": "525388f1987eb8222fe1787be3ef7d403bdbb4fcba6d70629cbd377702ce9007",
+      "divergence": "jb_infer_api_v1 double emitting the OpenJev fixture stub answers"
+    },
+    {
+      "path": "test/serving.c",
+      "class": "adapted",
+      "upstream": "test/serving.c",
+      "commit": "19a84b54b70436461cc92ad74ee1d017bdecab17",
+      "upstream_sha256": "d94243cea1751082bab12f6a03f16261afe8f3aa1165b14716d7432587b69b0c",
+      "divergence": "Same cases plus request classification and prefix scoping"
+    },
+    {
+      "path": "test/serving_http_host.c",
+      "class": "adapted",
+      "upstream": "test/serving_http_host.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "aa9b94e3910962ac4d83f464d50d5a40c7a8d85aa90533c742633ed5d2973e2d",
+      "divergence": "Decision routes; environment-configured"
+    },
+    {
+      "path": "test/serving_http.py",
+      "class": "adapted",
+      "upstream": "test/serving_http.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "7fe6effa29d5d225a411d904596c165fa51b984b226bd5e04fb2ed677cc30dc8",
+      "divergence": "Replays the recorded OpenJev fixtures"
+    },
+    {
+      "path": "test/serve_options.c",
+      "class": "adapted",
+      "upstream": "test/serve_options.c",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "5ebd58049921fa3ff79829ff83a081de673299a80c4fab7f5c819f3cbe4e039f"
+    },
+    {
+      "path": "test/serve_options.py",
+      "class": "adapted",
+      "upstream": "test/service_package.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "66589652e0b9267a86276c31218545fc83a92546c2f00cc5f2b76ce7c7072046",
+      "divergence": "Configuration part only"
+    },
+    {
+      "path": "test/serving_supervisor.py",
+      "class": "adapted",
+      "upstream": "test/serving_supervisor.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "907443e270e6c98d57d1cc5056b49369e23f396b8a557d8201a2c74635cfcdb6",
+      "divergence": "alive() inlined"
+    },
+    {
+      "path": "test/serving_boundaries.py",
+      "class": "adapted",
+      "upstream": "test/serving_boundaries.py",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "501290e38c9c9168d7bfcb6677f139fcbe9bb64376f7467484b8a7630fff73a3"
+    },
+    {
+      "path": "mk/serving.mk",
+      "class": "pattern",
+      "upstream": "Makefile",
+      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
+      "upstream_sha256": "9c16a7bbcac6ed18f3f5e4c255860d1c019ddeadfab5b5c88bc9bb4b24ee547b",
+      "divergence": "Serving rules of the Inkleberry Makefile"
+    }
+  ],
+  "vendored": "config/serving-dependencies.json"
+}

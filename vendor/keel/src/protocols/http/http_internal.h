@@ -1,0 +1,192 @@
+#ifndef KEEL_PROTOCOLS_HTTP_INTERNAL_H
+#define KEEL_PROTOCOLS_HTTP_INTERNAL_H
+
+/*
+ * http_internal.h - HTTP-family internal seam: TLS-aware connection I/O over the
+ * embedded KlStream + HTTP-server cross-TU forward decls. Owned by src/protocols/http/;
+ * the http2/websocket completion adapters include it for conn_read/conn_write
+ * (permitted HTTP-family coordination seam). Substrate stream I/O lives in
+ * src/stream_io.h (reached via -Isrc).
+ */
+
+#include <keel/http_connection.h>
+#include "http_conn_internal.h"
+#include <keel/http_server.h>
+#include <keel/tls.h>
+#include <errno.h>            /* freestanding: supplied by the UEFI/cross shim */
+/* No <unistd.h> or <sys/types.h>: this header reached for them only to obtain ssize_t, and the I/O
+ * helpers below now use kl_ssize_t from <keel/handle.h>, which every build already has. Dropping it
+ * also stops a POSIX-only header leaking into every protocol TU that includes this one, which is what
+ * blocked ten of them under MSVC. */
+
+#include "stream_io.h"        /* kl_stream_* raw I/O (substrate, -Isrc) */
+
+/* Max retries on zero-byte write before giving up (conn_write_all, writev_all) */
+#define KL_HTTP_CONN_WRITE_SPIN_MAX 256
+
+/* Completion-mode TLS ciphertext scratch size (one TLS record + slack). The HTTP completion
+ * adapter hands a per-connection buffer of this size (KlHttpConn.comp_cipher, preallocated at
+ * server init for TLS+completion slots) to the raw receive; the backend does raw I/O into it
+ * with no TLS knowledge. Internal, not a public API (was briefly in http_connection.h). */
+#define KL_COMP_CIPHER_SIZE (17u * 1024u)
+
+/* ── Transport helpers: TLS-aware read/write over the embedded KlStream ──────── */
+
+/* Recover the owning KlHttpConn from its embedded stream at the HTTP adapter boundary. The stream is
+ * the leading member (offset 0), but containerof keeps that an implementation detail. */
+static inline KlHttpConn *kl_http_conn_from_stream(KlStream *s) {
+    return (KlHttpConn *)((char *)s - offsetof(KlHttpConn, stream));
+}
+
+static inline const KlSocketProvider *conn_provider(const KlHttpConn *c) {
+    return kl_stream_provider(&c->stream);
+}
+
+static inline kl_ssize_t conn_read(KlHttpConn *c, void *buf, size_t len) {
+    if (c->tls) return c->tls->read(c->tls, c->stream.fd, buf, len);
+    return kl_stream_recv(&c->stream, buf, len);
+}
+
+/* Append plaintext to a completion-driven connection's output queue and start sending it (one
+ * overlapped send at a time, in order; completion_http_server.c). Never blocks. len, or -1. */
+kl_ssize_t kl_comp_queue_write(KlHttpConn *c, const void *buf, size_t len);
+
+/* Move the TLS engine's output onto a completion-driven connection's output queue and start sending
+ * it (completion_http_server.c). 0, or -1 on error. */
+int kl_comp_tls_flush(KlHttpConn *c);
+
+/* A completion-driven TLS WebSocket whose output queue cannot take `add` more bytes: the write must
+ * wait, as a full socket makes it wait on readiness (completion_http_server.c). */
+int kl_comp_ws_queue_full(const KlHttpConn *c, size_t add);
+
+static inline kl_ssize_t conn_write(KlHttpConn *c, const void *buf, size_t len) {
+    if (c->tls) {
+        /* A completion loop: the engine's output goes onto the queue at once (below), so it never
+         * fills; a WebSocket is held to the queue's producer bound here instead. */
+        if (c->comp_driven && kl_comp_ws_queue_full(c, len)) {
+            c->comp_ws_refused++;
+            return 0;
+        }
+        kl_ssize_t n = c->tls->write(c->tls, c->stream.fd, buf, len);
+        /* A completion loop: the record is only in the engine's ring. Queue it now, as nothing else
+         * may do it soon (a frame or ping written outside a drive waited for the client to speak),
+         * which also makes room in the ring for a write that was refused for lack of it. */
+        if (n >= 0 && c->comp_driven && kl_comp_tls_flush(c) < 0) return -1;
+        return n;
+    }
+    /* A completion loop: never a synchronous send on the loop thread (accepted sockets are blocking
+     * on io_uring), and never one that could overtake a posted send. */
+    if (c->comp_driven) return kl_comp_queue_write(c, buf, len);
+    return kl_stream_send(&c->stream, buf, len);
+}
+
+/* ── Connection output seam for protocol code above a KlHttpConn ─────────────────────────────────
+ * Defined by the core (http_server_core.c), which knows how the connection is driven, so a protocol
+ * TU (the WebSocket server) neither reads the completion adapter's output-queue fields nor arms
+ * readiness interest itself. Loop thread only. */
+
+/* 1 while output is still on the connection's completion output queue (posted, or not yet). A
+ * readiness connection has no such queue: its unsent output stays with its producer. */
+int kl_http_conn_out_pending(const KlHttpConn *c);
+
+/* The most of `len` a producer's flush should hand conn_write in one call. A completion output queue
+ * has a bounded admission allowance, so a large buffered backlog goes in pieces that each fit it;
+ * readiness takes it whole. */
+size_t kl_http_conn_write_window(const KlHttpConn *c, size_t len);
+
+/* 1 when a write of `add` bytes would be refused now and nothing on the loop thread can make room
+ * before the write returns: a completion-driven WebSocket whose output queue is at its producer
+ * bound (room comes only from a send completion). Always 0 on readiness, where the socket decides. */
+int kl_http_conn_out_would_block(const KlHttpConn *c, size_t add);
+
+/* A WebSocket's drain just went from empty to holding bytes outside the connection's own event:
+ * make sure they are flushed. Readiness arms READ|WRITE, the mask of the WebSocket state (the
+ * connection keeps reading); that mask is wrong for any other state, hence WebSocket only. A
+ * completion loop flushes from its send completions, so there is nothing to do. */
+void kl_http_conn_ws_request_write(KlHttpConn *c);
+
+/* Write all bytes, retrying on short writes (TLS WANT_WRITE, etc.). A refusal nothing can clear
+ * while this runs (a completion output queue at its producer bound) fails at once: retrying it
+ * would only spin to the same failure. */
+static inline int conn_write_all(KlHttpConn *c, const void *buf, size_t len) {
+    const char *p = (const char *)buf;
+    size_t remaining = len;
+    int spins = 0;
+    while (remaining > 0) {
+        kl_ssize_t nw = conn_write(c, p, remaining);
+        if (nw < 0) return -1;
+        if (nw == 0) {
+            if (kl_http_conn_out_would_block(c, remaining)) return -1;
+            if (++spins > KL_HTTP_CONN_WRITE_SPIN_MAX) return -1;
+            continue;
+        }
+        spins = 0;
+        p += nw;
+        remaining -= (size_t)nw;
+    }
+    return 0;
+}
+
+/* Suppress warn_unused_result on best-effort error writes */
+static inline void best_effort_conn_write(KlHttpConn *c, const void *buf, size_t len) {
+    kl_ssize_t r = conn_write(c, buf, len);
+    (void)r;
+}
+
+/* 431 Request Header Fields Too Large: sent best-effort before closing a header read that
+ * grew to max_header_size, on both the readiness path (kl_http_conn_on_readable) and the
+ * completion path (completion_http_server.c). A macro, not a header static const, so each
+ * use site can sizeof() it without a per-TU unused-const-variable warning under -Werror. */
+#define KL_HTTP_431_RESPONSE \
+    "HTTP/1.1 431 Request Header Fields Too Large\r\n" \
+    "Content-Length: 0\r\n" \
+    "Connection: close\r\n" \
+    "\r\n"
+
+/* Release a connection and resume listening if paused (defined in http_server.c) */
+void kl_http_server_conn_release(KlHttpServer *s, KlHttpConn *c);
+
+/* Peer credentials of a server connection (kl_http_request_peer_cred / kl_ws_server_peer_cred):
+ * -1, `out` untouched, unless the connection's socket provider hands out host OS descriptors
+ * (kl_http_server_plat_peer_cred_readable); otherwise kl_peer_cred_fd on its handle. */
+int  kl_http_conn_peer_cred(const KlHttpConn *c, KlPeerCred *out);
+
+/* Cancel an async op (on_cancel, the op leaves the list) without releasing its connection: for the
+ * server's own teardown paths, which release the connection themselves (async.c). */
+void kl_async_cancel_detached(KlHttpServer *s, KlAsyncOp *op);
+
+/* The completion run-loop tick lives in the freestanding-safe
+ * server core (http_server_core.c); the idle/drain sweeps stay in http_server.c (they own
+ * kl_408_response). One completion iteration; returns 0 to continue, -1 to break. */
+int  kl_http_server_run_completion_loop(KlHttpServer *s);
+/* Close the listen socket (+ unlink an owned AF_UNIX path, hosted). Non-static so the
+ * freestanding kl_http_server_free (http_server_core.c) reaches it on the hosted path. */
+void kl_http_server_close_listener(KlHttpServer *s);
+void kl_http_server_sweep_conn_timeouts(KlHttpServer *s, uint64_t now, int completion_loop);
+/* Fire on_deadline for every pending op whose deadline has passed (async.c), in list order, each at
+ * most once per sweep. Safe against a callback that completes, cancels or frees any op, including the
+ * next one in the list (async_retire advances the sweep's cursor). Both hosted run loops call it. */
+void kl_async_sweep_deadlines(KlHttpServer *s, uint64_t now);
+void kl_http_server_drain_progress(KlHttpServer *s, uint64_t now);
+/* Readiness loop, once per tick just before the wait: watch a suspended stream's fd for writability
+ * while its output waits (async.c). */
+void kl_async_sync_stream_interest(KlHttpServer *s);
+
+/* Bound a loop wait by the remaining graceful-drain time, so the drain ends on time (http_server_core.c). */
+int  kl_http_server_drain_wait(const KlHttpServer *s, uint64_t now, int wait_ms);
+
+/* How long accepting pauses after an accept fails for lack of a descriptor or kernel memory. The
+ * connection stays queued in the kernel, so retrying at once fails the same way and spins the loop;
+ * retrying ten times a second costs nothing and resumes promptly once a descriptor frees. The pause
+ * is KlHttpServer.accept_backoff_until: the completion arm hook reports KL_LISTENER_ARM_RETRY until
+ * then (the sweep's per-tick notify resumes it), and the readiness loop restores the listen interest
+ * it dropped once it has passed. */
+#define KL_HTTP_ACCEPT_RETRY_MS 100
+
+/* Server logging helpers (defined in http_server.c; used by the per-platform
+ * http_server_plat_*.c TUs too). */
+KL_PRINTF_FMT(3, 4)
+void kl_http_server_log(KlHttpServer *s, int level, const char *fmt, ...);
+void kl_http_server_log_errno(KlHttpServer *s, int level, const char *msg);
+
+#endif /* KEEL_PROTOCOLS_HTTP_INTERNAL_H */

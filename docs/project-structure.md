@@ -60,13 +60,27 @@ The layout move was verified to produce byte-identical machine code against
 the previous `jb.c` in strict, fast-math, CUDA, OpenMP, scalar, AVX2-only,
 shared-library and profiling configurations on arm64 and x86-64.
 
+## Serving (optional, POSIX)
+
+| Path | Owns | Rules |
+| --- | --- | --- |
+| `include/serving/` | Lifecycle core, transport and HTTP contracts | Public provider table only; no library internals |
+| `src/serving/core.c` | Admission, queue, cancellation, deadlines, retirement, metrics | Copied from Inkleberry; no HTTP, JSON or Keel |
+| `src/serving/http/` | `server.c` generic coordinator; `openjev.c` OpenJev protocol | No Keel; yyjson only here |
+| `src/serving/transports/keel/` | Keel HTTP adapter | The only Keel user |
+| `apps/serve/` | `jb-serve` composition root, options, log sink | The only place for environment, credentials, systemd and threads |
+| `deploy/` | systemd user service, hardening drop-in, environment example, activation | Copied from Inkleberry |
+| `vendor/` | Keel 3.6.0, yyjson 0.13.0, llhttp license | Pinned per file; never edited |
+| `config/serving-dependencies.json`, `config/shared-components.json` | Dependency pins; register of files copied from Inkleberry | Checked in `make generated-check` |
+| `mk/serving.mk` | Serving build, tests, sanitizers, install | Not used on Windows |
+| `test/fixtures/openjev/` | Recorded OpenJev exchanges | Regenerate only with `tools/record_openjev_fixtures.py` |
+
+See [serving](serving.md).
+
 ## Planned additions
 
 | Path | Phase | Owns |
 | --- | --- | --- |
-| `include/serving/`, `src/serving/` | 5 | Copied lifecycle core, HTTP coordinator, Keel transport |
-| `apps/serve/`, `deploy/` | 5 | Server composition root; service package |
-| `vendor/` | 5 | Pinned Keel and yyjson |
 | `formal/` | 6 | Copied serving-lifecycle models |
 | `mk/qualification.mk` | 6 | Model-backed qualification rules |
 
@@ -76,5 +90,5 @@ Keel adapter. The library never depends on serving, Keel, yyjson or threads.
 
 ## Build products
 
-`jb`, `jb-modular`, `libjb.*`, `*.o`, `test-library-*` and `.build/` are generated outputs
+`jb`, `jb-modular`, `jb-serve`, `libjb.*`, `*.o`, `test-library-*` and `.build/` are generated outputs
 and are ignored. Models, evaluation data and results stay outside Git.

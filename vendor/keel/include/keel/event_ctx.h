@@ -1,0 +1,290 @@
+#ifndef KEEL_EVENT_CTX_H
+#define KEEL_EVENT_CTX_H
+
+#include <keel/allocator.h>
+#include <keel/error.h>
+#include <keel/event.h>
+#include <keel/handle.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
+/* ── KlWatcher: generic FD callback ──────────────────────────────── */
+
+/**
+ * @brief Callback invoked when a watched FD becomes ready.
+ * @param fd     File descriptor that fired.
+ * @param ready  Bitmask of ready events (KL_EVENT_READ, KL_EVENT_WRITE).
+ * @param user_data Opaque pointer passed to kl_watcher_add.
+ */
+typedef void (*KlWatcherFn)(KlSocketHandle fd, KlEventMask ready, void *user_data);
+
+/**
+ * @brief A registered FD watcher: an opaque, heap-allocated, ctx-owned handle.
+ *
+ * The layout is private to the substrate (src/event_ctx_internal.h); callers never construct or read
+ * one. kl_watcher_add() returns int and the watcher travels as a tagged pointer resolved inside the
+ * substrate (see kl_event_dispatch), so no consumer needs the fields.
+ */
+typedef struct KlWatcher KlWatcher;
+
+/* ── KlEventCtx: composable event loop + watcher context ────────── */
+
+/** @brief Timer heap entry: opaque handle; layout private to the substrate
+ *  (src/event_ctx_internal.h). Callers use the int64 id from kl_timer_add(). */
+typedef struct KlTimerEntry KlTimerEntry;
+
+/* Internal socket provider (src/socket.h). Carried as an opaque pointer so the
+ * provider vtable stays internal; this is NOT the public provider-selection
+ * API (that is a later phase). NULL selects the built-in POSIX path. */
+struct KlSocketProvider;
+
+/**
+ * @brief Composable event loop context.
+ *
+ * Contains the platform event loop, allocator, and watcher list.
+ * Embedded in KlHttpServer via composition. Can also be used standalone
+ * (e.g. by KlHttpClient, KlThreadPool) without requiring a full server.
+ */
+typedef struct KlEventCtx {
+    KlEventLoop loop;             /**< Platform event loop */
+    KlAllocator *alloc;           /**< borrowed: must outlive ctx */
+    KlWatcher *watchers;          /**< Head of ctx-owned watcher list */
+    int dispatch_dirty;       /**< set by kl_watcher_add/mod/del (kept for compatibility; the re-arm after a callback now checks the dispatched watcher itself) */
+    KlError last_error;       /**< diagnostic: set at point of return -1 */
+    /* Timer heap */
+    KlTimerEntry *timers;     /**< min-heap array (NULL until first add) */
+    int timer_count;          /**< entries in heap */
+    int timer_cap;            /**< allocated slots */
+    int64_t timer_next_id;    /**< monotonic ID counter */
+    /* Internal: socket provider for transports created on this ctx (opaque;
+     * NULL = POSIX). Set by tests / future providers, not public API. */
+    const struct KlSocketProvider *sockets;
+    /* Internal completion-dispatch hook (opaque; set by the server when its features are used,
+     * NULL otherwise). kl_comp_run routes the non-generic connection completion kinds through it
+     * so a client-only build links neither the server nor the datagram stack. The event arg is a
+     * const KlCompletionEvent* (opaque here, exactly as KlEventOps.completion). */
+    void (*comp_conn_dispatch)(struct KlEventCtx *ctx, const void *ev);  /* ACCEPT/READ/WRITE → server */
+    /* Watcher pointer-reuse ABA remedy. `dispatch_depth` counts nested
+     * kl_event_ctx_dispatch_begin/end brackets; `retired` chains watcher nodes deleted DURING a
+     * bracketed batch (threaded through KlWatcher.next), so a freed node's address cannot be reused
+     * by a mid-batch kl_watcher_add before the batch's remaining events are dispatched. Reclaimed
+     * when the outermost bracket closes (depth → 0). KlEventCtx's struct layout is INTERNAL and not
+     * ABI-stable; embedders recompile when it changes. */
+    int         dispatch_depth;
+    KlWatcher  *retired;
+    /* Watcher registration identity: the last generation handed to a new watcher node (see
+     * KlWatcher.gen in event_ctx_internal.h). Monotonic per ctx. */
+    uint64_t    watcher_gen;
+    /* Set only while kl_watcher_rearm re-arms a registration unchanged (the dispatch re-arm after a
+     * callback, or an explicit kl_watcher_rearm): a backend may treat that kl_event_mod as a repeat
+     * of the registration rather than a new one (the IOCP engine then skips its handle check). */
+    int         rearming;
+    /* Datagram completions (DGRAM_RECV/DGRAM_SEND) are routed by each token's own KlCompLifeDispatchFn
+     * (life->dispatch), not a ctx-global hook. */
+} KlEventCtx;
+
+/**
+ * @brief Initialize an event context with the given allocator.
+ * @param ctx   Event context to initialize.
+ * @param alloc Allocator (borrowed, must outlive ctx).
+ * @return 0 on success, -1 on failure.
+ */
+int  kl_event_ctx_init(KlEventCtx *ctx, KlAllocator *alloc);
+
+/**
+ * @brief Initialize an event context on a runtime event backend.
+ *
+ * Like kl_event_ctx_init, but installs @p event_provider (e.g. lwIP) as the
+ * loop's backend instead of the compiled-in default. A NULL provider is
+ * identical to kl_event_ctx_init. The provider must be paired with a compatible
+ * socket provider (KlEventCtx.sockets / KlHttpServerConfig.sockets) that it can poll.
+ *
+ * @param ctx            Event context to initialize.
+ * @param alloc          Allocator (borrowed, must outlive ctx).
+ * @param event_provider Runtime event backend, or NULL for the default.
+ * @return 0 on success, -1 on failure.
+ */
+int  kl_event_ctx_init_ex(KlEventCtx *ctx, KlAllocator *alloc,
+                          const KlEventProvider *event_provider);
+
+/**
+ * @brief Free all watchers and timers and close the event loop.
+ *
+ * DELIVERS NO FURTHER CALLBACK to anything attached to the loop:
+ *   - a pending timer is discarded without firing (even one already due);
+ *   - a registered watcher is removed without its callback (even if its handle is already ready);
+ *   - on a completion engine (IOCP / io_uring / pollcomp), every posted operation is cancelled and
+ *     reclaimed without a terminal event, so an object waiting on one never sees its on_data
+ *     terminal, on_close, done callback or detachment.
+ * Everything the loop itself allocated is freed. On the readiness engines, IOCP and pollcomp the free
+ * also leaves no registration or operation referencing an attached object's storage (each is removed,
+ * or cancelled and dequeued, before the call returns). What it cannot do is finish those objects'
+ * lifecycles, which is why the order below is the caller's job.
+ *
+ * ORDER, the caller's side of the contract:
+ *   1. Release every object built on this context first, each through its own close/free. For an
+ *      object with a confirmed-detachment close (KlDatagram, a KlStream-based transport such as a
+ *      KlPipeStream, KlListener and the pipe listener), drive the loop until its close callback
+ *      has fired, because detachment needs the loop.
+ *   2. Then call kl_event_ctx_free, and never from inside a callback the loop is dispatching (a
+ *      debug build asserts; otherwise the call is refused and does nothing).
+ *
+ * After the free, calling into an object that was attached to this context is UNDEFINED, with these
+ * exceptions:
+ *   - kl_timer_cancel returns -1 (nothing is pending);
+ *   - kl_watcher_del and kl_watcher_mod do nothing.
+ * In particular, on a completion engine, closing a KlDatagram, destroying the built-in DNS resolver,
+ * and cancelling or freeing an async HTTP client that is connecting or owns its resolver all reach the
+ * released loop. The ctx storage itself may be re-initialised with kl_event_ctx_init.
+ *
+ * KlAsyncOp is different only because kl_http_server_free cancels every suspended op (on_cancel runs)
+ * before it frees the server's own loop.
+ */
+void kl_event_ctx_free(KlEventCtx *ctx);
+
+/* ── Watcher API (operates on KlEventCtx, not KlHttpServer) ──────────── */
+
+/**
+ * @brief Register a file descriptor with the event loop.
+ *
+ * When the FD becomes ready (readable/writable per mask), on_ready is
+ * called on the event loop thread.  The watcher is heap-allocated and
+ * owned by the context; call kl_watcher_del to remove and free.
+ *
+ * @return 0 on success, -1 on failure.
+ */
+int  kl_watcher_add(KlEventCtx *ctx, KlSocketHandle fd, KlEventMask mask,
+                    KlWatcherFn on_ready, void *user_data);
+
+/**
+ * @brief Change the event interest mask for a registered watcher.
+ * @return 0 on success, -1 if fd not found or event_mod fails.
+ */
+int  kl_watcher_mod(KlEventCtx *ctx, KlSocketHandle fd, KlEventMask mask);
+
+/**
+ * @brief Remove a watcher and deregister its FD from the event loop.
+ *
+ * Call it BEFORE closing the FD: a watched FD closed without it is a contract breach whose
+ * per-backend consequences are described at kl_event_del.
+ */
+void kl_watcher_del(KlEventCtx *ctx, KlSocketHandle fd);
+
+/**
+ * @brief Re-arm a watcher after its callback fires.
+ *
+ * Required for one-shot backends (io_uring POLL_ADD).  Safe no-op if
+ * the watcher was removed during the callback.  On persistent backends
+ * (epoll, kqueue) this is a harmless re-register.
+ */
+int  kl_watcher_rearm(KlEventCtx *ctx, KlSocketHandle fd);
+
+/* ── Dispatch helpers ─────────────────────────────────────────────── */
+
+/**
+ * @brief Dispatch a single event if it is a watcher (tagged pointer).
+ *
+ * Checks the LSB tag on event->udata.  If set, unmasks the KlWatcher*,
+ * calls on_ready, re-arms for one-shot backends, and returns 1.
+ * If the tag is clear (connection, listen socket, etc.) returns 0;
+ * the caller handles it.
+ *
+ * BATCH CONTRACT (watcher ABA safety). A single kl_event_dispatch call (one event, not part
+ * of a drained batch) is always safe: a watcher deleted in its callback is freed immediately (no
+ * sibling event can reference it). A caller that drains MULTIPLE events (kl_event_wait /
+ * kl_comp_drain) and dispatches them one-by-one MUST bracket the dispatch loop with
+ * kl_event_ctx_dispatch_begin/end. The bracket defers freeing of watchers deleted mid-batch until
+ * the batch ends, so a deleted node's address cannot be reused by a mid-batch kl_watcher_add and
+ * then matched by a later stale event's pointer scan (which would misdeliver it to the new watcher).
+ * Keel's own loops (kl_event_ctx_run, kl_comp_run, the server readiness loop) do this internally;
+ * external custom batch dispatchers are responsible for the brackets.
+ *
+ * @return 1 if a watcher was dispatched, 0 otherwise.
+ */
+/*
+ * INTERNAL link-support symbol, NOT application API. Required only by the kl_event_dispatch() inline
+ * below: it handles the watcher case, which needs the opaque KlWatcher layout, so the inline stays
+ * layout-free. The keel__ prefix marks it internal and keeps it out of the public API inventory; it
+ * stays inside the extern "C" block so C++ consumers of the inline link to it correctly. @p watcher is
+ * the unmasked tagged pointer; it performs the ABA validity walk, invokes on_ready, and re-arms (a
+ * stale/already-retired node is a no-op). Do not call it directly.
+ */
+void keel__event_dispatch_watcher(KlEventCtx *ctx, void *watcher, KlEventMask ready);
+
+static inline int kl_event_dispatch(KlEventCtx *ctx, const KlEvent *event) {
+    uintptr_t tag = (uintptr_t)event->udata;
+    if (!(tag & 1))
+        return 0;  /* not a watcher; caller handles (hot path stays inline, no call) */
+    /* The watcher case needs the (opaque) KlWatcher layout, so it is handled by a real substrate
+     * function; the unmasking is layout-free pointer arithmetic. */
+    keel__event_dispatch_watcher(ctx, (void *)(tag & ~(uintptr_t)1), event->ready);
+    return 1;
+}
+
+/**
+ * @brief Open/close a batch-dispatch bracket (watcher ABA remedy).
+ *
+ * Bracket a loop that drains and dispatches multiple events. `begin` increments the nesting depth;
+ * `end` decrements it and, when the OUTERMOST bracket closes (depth returns to 0), reclaims every
+ * watcher node deleted during the batch. Nesting (a callback that runs its own tick) is supported;
+ * reclamation happens only at depth 0. `end` guards against underflow (an unmatched end is a no-op).
+ * A single unbatched kl_event_dispatch needs no bracket. See the kl_event_dispatch batch contract.
+ *
+ * `begin` RETURN CONTRACT: 0 on success (the batch may be dispatched); -1 if the maximum nesting
+ * depth is reached (pathological/unbalanced nesting). On -1 the caller MUST NOT dispatch the batch
+ * and MUST NOT call `end`; the depth was not incremented. This makes the increment overflow-safe.
+ */
+int  kl_event_ctx_dispatch_begin(KlEventCtx *ctx);
+void kl_event_ctx_dispatch_end(KlEventCtx *ctx);
+
+/**
+ * @brief Run one tick of the event loop, dispatching all watcher events.
+ *
+ * Calls kl_event_wait, then kl_event_dispatch for each returned event.
+ * Non-watcher events are silently skipped; this is intended for
+ * standalone KlEventCtx usage (clients, thread pools) where all FDs
+ * are watcher-owned.
+ *
+ * Uses a stack buffer for up to 64 events; heap-allocates via ctx->alloc
+ * for larger requests.
+ *
+ * io_uring: a thread that submits work to a loop (by running it, or by freeing an object that
+ * reaps its operations, such as kl_http_server_free) can later have its OWN blocking calls
+ * interrupted with EINTR when that work completes. The kernel delivers a completion's task_work
+ * to the thread that submitted the request and wakes it if it is asleep; a blocking call there,
+ * for example a recv on a socket with SO_RCVTIMEO, then returns EINTR instead of restarting.
+ * IORING_SETUP_COOP_TASKRUN does not prevent this (it skips only the kick to a running thread),
+ * and DEFER_TASKRUN would require one thread to do every submission. As POSIX requires anyway,
+ * retry a blocking call that fails with EINTR. Other backends do not interrupt the caller.
+ *
+ * @param ctx        Event context (loop + allocator + watchers).
+ * @param max_events Maximum events to process per tick.
+ * @param timeout_ms Timeout in milliseconds (-1 for infinite).
+ * @return Number of events returned by kl_event_wait, or -1 on error.
+ */
+int kl_event_ctx_run(KlEventCtx *ctx, int max_events, int timeout_ms);
+
+/**
+ * @brief Borrowed accessor for the context's embedded event loop.
+ *
+ * Returns a pointer to the `KlEventLoop` owned by @p ctx, for the lower-level event API that
+ * operates on a `KlEventLoop *` (for example `kl_event_caps()` and `kl_event_native_provider()`),
+ * which `kl_event_ctx_run()` does not replace. Prefer this accessor over reaching into `ctx->loop`,
+ * whose name and placement are not a stable contract.
+ *
+ * Ownership: borrowed; the loop is owned by @p ctx, so the caller must not free it or use it after
+ * `kl_event_ctx_free(ctx)`. Lifetime: valid while @p ctx is initialized. Mutability: the returned
+ * loop is live and driven by the context; the caller may pass it to the event API but must not
+ * re-init or close it. NULL: returns NULL when @p ctx is NULL (deterministic).
+ */
+KlEventLoop       *kl_event_ctx_loop(KlEventCtx *ctx);
+const KlEventLoop *kl_event_ctx_loop_const(const KlEventCtx *ctx);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

@@ -30,8 +30,8 @@ serving machinery. Adopted 8 December 2026.
 | 1 | Governance, license and docs skeleton | **Done** (PR #32) |
 | 2 | Layout move to the Inkleberry structure | **Done** (PR #33) |
 | 3 | Build, install and packaging parity | **Done** (PR #34) |
-| 4 | Provider v-table, cancellation and artifact verification | **Done**, pending review |
-| 5 | Serving: copied core, Keel transport, OpenJev HTTP API, `apps/serve`, `deploy/` | Not started |
+| 4 | Provider v-table, cancellation and artifact verification | **Done** (PR #35) |
+| 5 | Serving: copied core, Keel transport, OpenJev HTTP API, `apps/serve`, `deploy/` | **Done**, pending review |
 | 6 | Formal models, HTTP/service qualification, validation receipts | Not started |
 | 7 | Release v0.4.0 with a qualification record | Not started |
 
@@ -111,18 +111,37 @@ Design: [provider ABI](design/provider-abi.md); contract:
 
 ### 5. Serving
 
-- Vendor Keel 3.6.0 and yyjson with per-file hash pins in
-  `config/serving-dependencies.json`.
-- Copy the transport contract, Keel adapter, lifecycle core, HTTP coordinator
-  skeleton, `apps/serve`, `deploy/` and the serving tests and boundary guard, as
-  listed in the shared components register.
-- OpenJev-compatible routes: `POST /v1/systemone`, `POST /v1/decisions`,
-  `GET /v1/models`, `GET /health`. Inkleberry's `/health/live`,
-  `/health/ready` and `/metrics` stay as extra routes.
-- First pin an OpenJev commit and record request/response fixtures. Those
-  fixtures are the compatibility tests.
-- One worker per process, CPU by default, CUDA as a separately qualified
-  option. Environment variables use `JB_SERVE_*`.
+Guide: [serving](serving.md).
+
+- Vendored Keel 3.6.0, yyjson 0.13.0 and the llhttp license with the same
+  per-file pins as Inkleberry (`config/serving-dependencies.json`).
+- Copied the transport contract, Keel adapter, lifecycle core, HTTP
+  coordinator skeleton, `apps/serve`, `deploy/`, the serving tests, the
+  supervisor fence and the boundary guard. Every copy names its source and is
+  registered with its upstream hash in `config/shared-components.json`
+  (`tools/check_shared_components.py`). The lifecycle core comes from
+  Inkleberry's last revision before cohorts (`19a84b5`); the rest from
+  `23eecb5`.
+- OpenJev pinned at 1.1.0 (`779a804`). `tools/record_openjev_fixtures.py`
+  recorded 50 exchanges with a stub engine; `test/serving_http.py` replays 45
+  of them exactly and covers the other five (engine-dependent 529/503, body
+  limit, unrouted paths) with dedicated tests.
+- Routes: `POST /v1/systemone`, `POST /v1/decisions`, `GET /v1/models`,
+  `GET /health`, plus Inkleberry's `/health/live`, `/health/ready` and
+  `/metrics`. Product-specific parsing and rendering live in
+  `src/serving/http/openjev.c`, the generic skeleton in `server.c`.
+- One worker per process, CPU. Request errors raised before inference began
+  are 400 and keep the worker; anything else retires it for a supervised
+  restart. Deadlines and disconnects cancel a running decision within one
+  layer. The prefix cache is opt-in and cleared whenever the principal changes.
+- Provider change: `session_info` reports `JB_HANDLE_FAILED` once a session is
+  unusable, so the core can tell a rejected request from a broken session.
+- `make check` runs `serving-check`; `serving-sanitize`, the TSan job and
+  `serving-install-check` cover the rest. `make install-serving` installs the
+  server, licenses and service templates.
+- Pending (phase 6): a run against a real checkpoint, service-package
+  qualification, the formal models and receipts. CUDA serving remains a
+  separately qualified option.
 
 ### 6. Verification and qualification
 

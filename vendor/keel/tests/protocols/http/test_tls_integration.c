@@ -1,0 +1,1134 @@
+#include "utest.h"
+#include <keel/keel.h>
+#include <keel/tls.h>
+#include "net_compat.h"
+#include "mock_tls.h"   /* shared identity TLS mock: completion-capable (feed_input/drain_output) */
+#include <string.h>
+#include "platform_thread.h"   /* Keel PAL threads: portable to MSVC */
+#include "../../../src/event_caps.h"   /* kl_event_caps: is the server a completion loop? */
+#include <errno.h>
+
+/* The passthrough TLS mock (identity, no crypto) now lives in tests/mock_tls.h and implements
+ * the completion-mode ops too (feed_input/drain_output), so this suite runs over the completion
+ * backend as well as readiness. The factory is mock_tls_create. */
+
+/* ── Helpers ────────────────────────────────────────────────────────── */
+
+static void handle_hello(KlHttpRequest *req, KlHttpResponse *res, void *ctx) {
+    (void)req; (void)ctx;
+    kl_http_response_json(res, 200, "{\"ok\":true}", 11);
+}
+
+static void wait_for_bind(KlHttpServer *s) {
+    for (int i = 0; i < 200 && s->bound_port == 0; i++) kl_test_sleep_ms(10);
+}
+
+static void server_thread_fn(void *arg) {
+    kl_http_server_run((KlHttpServer *)arg);
+}
+
+static int connect_to(int port) {
+    int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_in addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons((uint16_t)port),
+    };
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        kl_test_closesock(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/* As connect_to, with a 4 KiB receive buffer set BEFORE connecting, so the window the peer sees
+ * is small from the start: a client that then never reads stops the server's sends quickly. */
+static int connect_small_rcvbuf(int port) {
+    int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    int rcv = 4096;
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char *)&rcv, sizeof rcv);
+    struct sockaddr_in addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons((uint16_t)port),
+    };
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        kl_test_closesock(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static kl_ssize_t read_response(int fd, char *buf, size_t buflen, int timeout_ms) {
+    kl_ssize_t total = 0;
+    while (total < (kl_ssize_t)buflen - 1) {
+        int pr = kl_test_poll1(fd, 0, timeout_ms);
+        if (pr <= 0) break;
+        kl_ssize_t n = kl_test_sockread(fd, buf + total, buflen - (size_t)total - 1);
+        if (n <= 0) break;
+        total += n;
+    }
+    buf[total] = '\0';
+    return total;
+}
+
+static kl_ssize_t read_one_response(int fd, char *buf, size_t buflen, int timeout_ms) {
+    kl_ssize_t total = 0;
+    while (total < (kl_ssize_t)buflen - 1) {
+        int pr = kl_test_poll1(fd, 0, timeout_ms);
+        if (pr <= 0) break;
+        kl_ssize_t n = kl_test_sockread(fd, buf + total, buflen - (size_t)total - 1);
+        if (n <= 0) break;
+        total += n;
+        buf[total] = '\0';
+        char *hdr_end = strstr(buf, "\r\n\r\n");
+        if (hdr_end) {
+            hdr_end += 4;
+            char *cl = strstr(buf, "Content-Length:");
+            if (cl) {
+                size_t cl_val = (size_t)strtol(cl + 15, NULL, 10);
+                size_t body_rcvd = (size_t)(total - (hdr_end - buf));
+                if (body_rcvd >= cl_val) break;
+            }
+        }
+    }
+    buf[total] = '\0';
+    return total;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+ * Tests
+ * ═══════════════════════════════════════════════════════════════════ */
+
+UTEST(tls_integration, hello_request) {
+    KlTlsConfig tls_cfg = {
+        .ctx     = NULL,
+        .factory = mock_tls_create,
+    };
+    KlHttpServerConfig cfg = {
+        .port = 0,
+        .tls  = &tls_cfg,
+    };
+    KlHttpServer srv;
+    ASSERT_EQ(0, kl_http_server_init(&srv, &cfg));
+    kl_http_server_route(&srv, "GET", "/hello", handle_hello, NULL, NULL);
+
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &srv);
+    wait_for_bind(&srv);
+    ASSERT_TRUE(srv.bound_port > 0);
+    int port = srv.bound_port;
+
+    /* Connect and send plain HTTP: passthrough TLS is transparent */
+    int fd = connect_to(port);
+    ASSERT_TRUE(fd >= 0);
+
+    const char *req = "GET /hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    kl_test_sockwrite(fd, req, strlen(req));
+
+    char buf[2048];
+    read_response(fd, buf, sizeof(buf), 2000);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);
+    ASSERT_TRUE(strstr(buf, "{\"ok\":true}") != NULL);
+
+    kl_test_closesock(fd);
+    kl_http_server_stop(&srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&srv);
+}
+
+UTEST(tls_integration, keep_alive) {
+    KlTlsConfig tls_cfg = {
+        .ctx     = NULL,
+        .factory = mock_tls_create,
+    };
+    KlHttpServerConfig cfg = {
+        .port = 0,
+        .tls  = &tls_cfg,
+    };
+    KlHttpServer srv;
+    ASSERT_EQ(0, kl_http_server_init(&srv, &cfg));
+    kl_http_server_route(&srv, "GET", "/hello", handle_hello, NULL, NULL);
+
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &srv);
+    wait_for_bind(&srv);
+    int port = srv.bound_port;
+
+    int fd = connect_to(port);
+    ASSERT_TRUE(fd >= 0);
+
+    /* First request (keep-alive) */
+    const char *req1 = "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    kl_test_sockwrite(fd, req1, strlen(req1));
+
+    char buf[2048];
+    read_one_response(fd, buf, sizeof(buf), 2000);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);
+    ASSERT_TRUE(strstr(buf, "{\"ok\":true}") != NULL);
+
+    /* Second request on same connection (tests TLS reset()) */
+    const char *req2 = "GET /hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    kl_test_sockwrite(fd, req2, strlen(req2));
+
+    read_response(fd, buf, sizeof(buf), 2000);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);
+    ASSERT_TRUE(strstr(buf, "{\"ok\":true}") != NULL);
+
+    kl_test_closesock(fd);
+    kl_http_server_stop(&srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&srv);
+}
+
+UTEST(tls_integration, concurrent) {
+    KlTlsConfig tls_cfg = {
+        .ctx     = NULL,
+        .factory = mock_tls_create,
+    };
+    KlHttpServerConfig cfg = {
+        .port = 0,
+        .tls  = &tls_cfg,
+    };
+    KlHttpServer srv;
+    ASSERT_EQ(0, kl_http_server_init(&srv, &cfg));
+    kl_http_server_route(&srv, "GET", "/hello", handle_hello, NULL, NULL);
+
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &srv);
+    wait_for_bind(&srv);
+    int port = srv.bound_port;
+
+    /* 3 concurrent TLS connections */
+    int fds[3];
+    for (int i = 0; i < 3; i++) {
+        fds[i] = connect_to(port);
+        ASSERT_TRUE(fds[i] >= 0);
+    }
+
+    const char *req = "GET /hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    for (int i = 0; i < 3; i++) {
+        kl_test_sockwrite(fds[i], req, strlen(req));
+    }
+
+    for (int i = 0; i < 3; i++) {
+        char buf[2048];
+        read_response(fds[i], buf, sizeof(buf), 2000);
+        ASSERT_TRUE_MSG(strstr(buf, "200 OK") != NULL,
+                         "TLS connection %d should get 200 OK");
+        ASSERT_TRUE_MSG(strstr(buf, "{\"ok\":true}") != NULL,
+                         "TLS connection %d should have correct body");
+        kl_test_closesock(fds[i]);
+    }
+
+    kl_http_server_stop(&srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&srv);
+}
+
+/* ── A TLS record split across reads ────────────────────────────────────
+ * On a real network a TLS record often spans several TCP segments, so a readable event can arrive
+ * with only part of a record: the engine takes the bytes and read() returns 0, WANT_READ. That is
+ * not end of stream (the KlTls contract: 0 = WANT_READ, -1 = error or closed). The server must
+ * wait for the rest, in the header phase and in the body phase. mock_tls_split_record simulates
+ * the split (socket mode only, so this exercises the readiness transport). */
+
+static void handle_echo_body(KlHttpRequest *req, KlHttpResponse *res, void *ctx) {
+    (void)ctx;
+    KlHttpBufReader *br = (KlHttpBufReader *)req->body_reader;
+    kl_http_response_status(res, 200);
+    if (br && br->len > 0)
+        (void)kl_http_response_body_copy(res, br->data, br->len);
+}
+
+static KlHttpServer split_srv;
+
+/* Send `req` in two writes split at `cut`, with the server told the record ends at the end of
+ * the request; returns the response. */
+static void split_round_trip(int port, const char *req, size_t cut, char *buf, size_t cap) {
+    buf[0] = '\0';
+    int fd = connect_to(port);
+    if (fd < 0) return;
+    (void)kl_test_sockwrite(fd, req, cut);
+    kl_test_sleep_ms(150);                    /* the server sees the first part on its own */
+    (void)kl_test_sockwrite(fd, req + cut, strlen(req) - cut);
+    read_response(fd, buf, cap, 3000);
+    kl_test_closesock(fd);
+}
+
+UTEST(tls_integration, record_split_in_headers_waits_for_the_rest) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg };
+    ASSERT_EQ(0, kl_http_server_init(&split_srv, &cfg));
+    kl_http_server_route(&split_srv, "GET", "/hello", handle_hello, NULL, NULL);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &split_srv);
+    wait_for_bind(&split_srv);
+
+    static char buf[2048];
+    const char *req = "GET /hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    mock_tls_split_after = 0;
+    mock_tls_split_record = strlen(req);
+    split_round_trip(split_srv.bound_port, req, 20, buf, sizeof buf);
+    mock_tls_split_record = 0;
+
+    kl_http_server_stop(&split_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&split_srv);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);
+}
+
+UTEST(tls_integration, record_split_in_body_waits_for_the_rest) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg };
+    ASSERT_EQ(0, kl_http_server_init(&split_srv, &cfg));
+    kl_http_server_route(&split_srv, "POST", "/echo", handle_echo_body,
+                         (void *)(size_t)(64 * 1024), kl_http_body_reader_buffer);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &split_srv);
+    wait_for_bind(&split_srv);
+
+    static char buf[2048];
+    const char *hdrs = "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n"
+                       "Connection: close\r\n\r\n";
+    static char req[256];
+    snprintf(req, sizeof req, "%s0123456789", hdrs);
+    mock_tls_split_after = strlen(hdrs);       /* the headers arrive whole; the body record splits */
+    mock_tls_split_record = 10;
+    /* headers alone first, then half the body, then the rest */
+    int fd = connect_to(split_srv.bound_port);
+    buf[0] = '\0';
+    if (fd >= 0) {
+        (void)kl_test_sockwrite(fd, req, strlen(hdrs));
+        kl_test_sleep_ms(150);
+        (void)kl_test_sockwrite(fd, req + strlen(hdrs), 4);
+        kl_test_sleep_ms(150);
+        (void)kl_test_sockwrite(fd, req + strlen(hdrs) + 4, 6);
+        read_response(fd, buf, sizeof buf, 3000);
+        kl_test_closesock(fd);
+    }
+    mock_tls_split_record = 0;
+    mock_tls_split_after = 0;
+
+    kl_http_server_stop(&split_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&split_srv);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);
+    ASSERT_TRUE(strstr(buf, "0123456789") != NULL);
+}
+
+/* A paused body stays paused over TLS. The completion TLS drive posted the next receive whatever the
+ * pause state, so kl_http_request_pause_body had no effect on HTTPS uploads on IOCP or io_uring:
+ * every later chunk still reached on_data. */
+typedef struct { KlHttpBodyReader base; KlAllocator *alloc; const KlHttpRequest *req; } TlsPauseReader;
+static int g_tls_pause_calls;
+static int tls_pause_on_data(KlHttpBodyReader *self, const char *data, size_t len) {
+    (void)data; (void)len;
+    g_tls_pause_calls++;
+    kl_http_request_pause_body(((TlsPauseReader *)self)->req);
+    return 0;
+}
+static void tls_pause_noop(KlHttpBodyReader *self) { (void)self; }
+static void tls_pause_destroy(KlHttpBodyReader *self) {
+    TlsPauseReader *r = (TlsPauseReader *)self;
+    kl_free(r->alloc, r, sizeof(*r));
+}
+static KlHttpBodyReader *tls_pause_factory(KlAllocator *alloc, const KlHttpRequest *req, void *ud) {
+    (void)ud;
+    TlsPauseReader *r = kl_malloc(alloc, sizeof(*r));
+    if (!r) return NULL;
+    memset(r, 0, sizeof(*r));
+    r->base.on_data = tls_pause_on_data;
+    r->base.on_complete = tls_pause_noop;
+    r->base.on_error = tls_pause_noop;
+    r->base.destroy = tls_pause_destroy;
+    r->alloc = alloc;
+    r->req = req;
+    return &r->base;
+}
+static void handle_never(KlHttpRequest *req, KlHttpResponse *res, void *ctx) {
+    (void)req; (void)ctx;
+    kl_http_response_status(res, 200);
+}
+static KlHttpServer pause_tls_srv;
+
+UTEST(tls_integration, paused_body_stays_paused) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .body_timeout_ms = 10000 };
+    ASSERT_EQ(0, kl_http_server_init(&pause_tls_srv, &cfg));
+    kl_http_server_route(&pause_tls_srv, "POST", "/pause", handle_never, NULL, tls_pause_factory);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &pause_tls_srv);
+    wait_for_bind(&pause_tls_srv);
+
+    g_tls_pause_calls = 0;
+    const char *h = "POST /pause HTTP/1.1\r\nHost: localhost\r\nContent-Length: 30\r\n\r\n";
+    int fd = connect_to(pause_tls_srv.bound_port);
+    if (fd >= 0) {
+        (void)kl_test_sockwrite(fd, h, strlen(h));
+        for (int i = 0; i < 3; i++) {                      /* three separate chunks */
+            kl_test_sleep_ms(150);
+            (void)kl_test_sockwrite(fd, "0123456789", 10);
+        }
+        kl_test_sleep_ms(300);                             /* time for any wrongly read chunk */
+    }
+    kl_http_server_stop(&pause_tls_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&pause_tls_srv);
+    if (fd >= 0) kl_test_closesock(fd);
+    ASSERT_EQ(g_tls_pause_calls, 1);                       /* was (completion): 3, the pause ignored */
+}
+
+/* ── TLS output on a completion loop never blocks the loop ─────────────────────────────────
+ * On a completion loop TLS ciphertext was pushed with a synchronous send on the loop thread. A
+ * client that stops reading a large TLS response then stalled EVERY connection on the loop: for
+ * 30 s per stall on pollcomp (a bounded poll), indefinitely on IOCP and io_uring (accepted sockets
+ * are blocking there). Another client's request must be answered meanwhile. Readiness loops already
+ * use WRITE interest, so they pass either way. */
+#define TQ_CHUNK  (64 * 1024)
+#define TQ_CHUNKS 64                                       /* 4 MiB of payload */
+static void handle_tq_bigstream(KlHttpRequest *req, KlHttpResponse *res, void *ctx) {
+    (void)req; (void)ctx;
+    KlHttpResponseWriteFn w = NULL;
+    void *wc = NULL;
+    if (kl_http_response_begin_stream(res, 200, &w, &wc) < 0) return;
+    static char chunk[TQ_CHUNK];
+    memset(chunk, 'T', sizeof chunk);
+    for (int i = 0; i < TQ_CHUNKS; i++) w(wc, chunk, sizeof chunk);
+    kl_http_response_end_stream(res);
+}
+static KlHttpServer tq_srv;
+
+UTEST(tls_integration, a_stalled_reader_does_not_block_other_connections) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .max_connections = 8 };
+    ASSERT_EQ(0, kl_http_server_init(&tq_srv, &cfg));
+    kl_http_server_route(&tq_srv, "GET", "/big", handle_tq_bigstream, NULL, NULL);
+    kl_http_server_route(&tq_srv, "GET", "/hello", handle_hello, NULL, NULL);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_srv);
+    wait_for_bind(&tq_srv);
+    int port = tq_srv.bound_port;
+
+    int a = connect_to(port);                              /* asks for 4 MiB, then reads nothing */
+    if (a >= 0) {
+        int rcv = 4096;
+        (void)setsockopt(a, SOL_SOCKET, SO_RCVBUF, (const char *)&rcv, sizeof rcv);
+        const char *rq = "GET /big HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        (void)kl_test_sockwrite(a, rq, strlen(rq));
+    }
+    kl_test_sleep_ms(300);                                 /* the server is now stuck on A, or not */
+
+    char buf[1024];
+    buf[0] = '\0';
+    int b = connect_to(port);
+    if (b >= 0) {
+        const char *rq = "GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        (void)kl_test_sockwrite(b, rq, strlen(rq));
+        read_response(b, buf, sizeof buf, 2000);
+        kl_test_closesock(b);
+    }
+    if (a >= 0) kl_test_closesock(a);                      /* unblocks a loop stuck on A */
+    kl_http_server_stop(&tq_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_srv);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);            /* was (completion): no answer in 2 s */
+}
+
+/* A request rejected on a TLS completion connection gets its response. The rejection wrote the 413
+ * through the TLS engine (on a completion loop, into its output ring) and then half-closed the
+ * socket for the drain without sending that ring: the client saw FIN and no status. */
+static KlHttpServer tq_rej_srv;
+
+UTEST(tls_integration, a_rejected_upload_gets_its_413) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg };
+    ASSERT_EQ(0, kl_http_server_init(&tq_rej_srv, &cfg));
+    kl_http_server_route(&tq_rej_srv, "POST", "/up", handle_hello,
+                         (void *)(size_t)1024, kl_http_body_reader_buffer);   /* a 1 KiB reader */
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_rej_srv);
+    wait_for_bind(&tq_rej_srv);
+
+    char buf[2048];
+    buf[0] = '\0';
+    int fd = connect_to(tq_rej_srv.bound_port);
+    if (fd >= 0) {
+        const char *h = "POST /up HTTP/1.1\r\nHost: x\r\nContent-Length: 20000\r\n\r\n";
+        (void)kl_test_sockwrite(fd, h, strlen(h));
+        static char body[20000];
+        memset(body, 'b', sizeof body);
+        (void)kl_test_sockwrite(fd, body, sizeof body);    /* the declared body, no more */
+        read_response(fd, buf, sizeof buf, 2000);
+        kl_test_closesock(fd);
+    }
+    kl_http_server_stop(&tq_rej_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_rej_srv);
+    ASSERT_TRUE(strstr(buf, "413") != NULL);               /* was (completion + TLS): FIN, no status */
+}
+
+/* A connection that is waiting for its output to go before it closes is still timed out. A TLS
+ * response with Connection: close leaves it closing once the output queue is empty, a state the
+ * idle sweep skipped, so a client that never reads held the slot for good: with one slot, nobody
+ * else was served again. (IOCP over loopback takes even a 16 MiB send whole, so this shows on the
+ * POSIX completion backends, whose sends stop at a peer that does not read.) */
+static KlHttpServer tq_hold_srv;
+static void handle_tq_hugestream(KlHttpRequest *req, KlHttpResponse *res, void *ctx) {
+    (void)req; (void)ctx;
+    KlHttpResponseWriteFn w = NULL;
+    void *wc = NULL;
+    if (kl_http_response_begin_stream(res, 200, &w, &wc) < 0) return;
+    static char chunk[TQ_CHUNK];
+    memset(chunk, 'H', sizeof chunk);
+    for (int i = 0; i < 4 * TQ_CHUNKS; i++) w(wc, chunk, sizeof chunk);   /* 16 MiB */
+    kl_http_response_end_stream(res);
+}
+
+UTEST(tls_integration, a_client_that_never_reads_does_not_hold_its_slot) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .max_connections = 1,
+                               .read_timeout_ms = 300 };
+    ASSERT_EQ(0, kl_http_server_init(&tq_hold_srv, &cfg));
+    kl_http_server_route(&tq_hold_srv, "GET", "/big", handle_tq_hugestream, NULL, NULL);
+    kl_http_server_route(&tq_hold_srv, "GET", "/hello", handle_hello, NULL, NULL);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_hold_srv);
+    wait_for_bind(&tq_hold_srv);
+    int port = tq_hold_srv.bound_port;
+
+    int a = connect_small_rcvbuf(port);                    /* asks for 16 MiB, never reads */
+    if (a >= 0) {
+        const char *rq = "GET /big HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        (void)kl_test_sockwrite(a, rq, strlen(rq));
+    }
+    kl_test_sleep_ms(1500);                                /* well past the 300 ms idle timeout */
+
+    char buf[1024];
+    buf[0] = '\0';
+    int b = connect_to(port);
+    if (b >= 0) {
+        const char *rq = "GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        (void)kl_test_sockwrite(b, rq, strlen(rq));
+        read_response(b, buf, sizeof buf, 2000);
+        kl_test_closesock(b);
+    }
+    if (a >= 0) kl_test_closesock(a);
+    kl_http_server_stop(&tq_hold_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_hold_srv);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);            /* was (completion + TLS): never served */
+}
+
+/* Input the engine already holds is read before the network is asked for more. A real engine hands
+ * out one record per read, so headers and body that came in one receive come out over several reads;
+ * once the headers were parsed, the body read posted a network receive and left the rest of the body
+ * in the engine, waiting for bytes the client had already sent. mock_tls_read_max hands out 48 bytes
+ * per read. */
+static KlHttpServer tq_rec_srv;
+
+UTEST(tls_integration, a_body_that_came_with_its_headers_is_not_left_in_the_engine) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg };
+    ASSERT_EQ(0, kl_http_server_init(&tq_rec_srv, &cfg));
+    kl_http_server_route(&tq_rec_srv, "POST", "/echo", handle_echo_body,
+                         (void *)(size_t)4096, kl_http_body_reader_buffer);
+    mock_tls_read_max = 48;
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_rec_srv);
+    wait_for_bind(&tq_rec_srv);
+
+    char buf[4096];
+    buf[0] = '\0';
+    int fd = connect_to(tq_rec_srv.bound_port);
+    if (fd >= 0) {
+        static char rq[2048];
+        int hl = snprintf(rq, sizeof rq,
+                          "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n"
+                          "Connection: close\r\n\r\n");
+        memset(rq + hl, 'e', 1000);
+        (void)kl_test_sockwrite(fd, rq, (size_t)hl + 1000);   /* headers and body in one write */
+        read_response(fd, buf, sizeof buf, 1500);
+        kl_test_closesock(fd);
+    }
+    kl_http_server_stop(&tq_rec_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_rec_srv);
+    mock_tls_read_max = 0;
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);            /* was (completion + TLS): no answer */
+}
+
+/* A body the engine still holds after the header read is read on, without the socket. The header
+ * read takes at most the free read buffer, so a real engine (OpenSSL, mbedTLS) hands out part of a
+ * record that carried headers and body and keeps the rest decrypted (pending() > 0). The socket has
+ * nothing more to report, so after the dispatch moved to the body phase nothing read that rest and
+ * the request ended in 408. mock_tls_split_record gathers the whole request as one record, larger
+ * than the read buffer (socket mode: the readiness transport). */
+static KlHttpServer tq_hold_body_srv;
+
+static void tls_big_request(char *rq, size_t cap, const char *path, size_t body, size_t *len) {
+    int hl = snprintf(rq, cap, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: %zu\r\n"
+                               "Connection: close\r\n\r\n", path, body);
+    memset(rq + hl, 'e', body);
+    *len = (size_t)hl + body;
+}
+
+UTEST(tls_integration, a_body_held_in_the_engine_after_the_header_read_is_read_on) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .read_timeout_ms = 800 };
+    ASSERT_EQ(0, kl_http_server_init(&tq_hold_body_srv, &cfg));
+    kl_http_server_route(&tq_hold_body_srv, "POST", "/echo", handle_echo_body,
+                         (void *)(size_t)(64 * 1024), kl_http_body_reader_buffer);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_hold_body_srv);
+    wait_for_bind(&tq_hold_body_srv);
+
+    static char rq[16384];
+    static char buf[16384];
+    size_t len = 0;
+    tls_big_request(rq, sizeof rq, "/echo", 12000, &len);
+    buf[0] = '\0';
+    mock_tls_split_after = 0;
+    mock_tls_split_record = len;                           /* one record, more than the 8 KiB buffer */
+    int fd = connect_to(tq_hold_body_srv.bound_port);
+    if (fd >= 0) {
+        (void)kl_test_sockwrite(fd, rq, len);
+        read_one_response(fd, buf, sizeof buf, 2500);
+        kl_test_closesock(fd);
+    }
+    mock_tls_split_record = 0;
+    kl_http_server_stop(&tq_hold_body_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_hold_body_srv);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);            /* was (readiness): 408 */
+    ASSERT_TRUE(strstr(buf, "Content-Length: 12000") != NULL);
+}
+
+/* The same after a streaming-async handler suspended at dispatch and its resume awaits the body:
+ * the bytes read with the headers are fed, and the rest of the record, still in the engine, must be
+ * read on too rather than wait for a socket readiness that never comes. */
+static KlHttpServer tq_hold_async_srv;
+static KlAsyncOp tq_hold_op;
+static KlHttpRequest *tq_hold_req;
+static size_t tq_hold_got;
+
+typedef struct { KlHttpBodyReader base; KlAllocator *alloc; } TqHoldReader;
+
+static int tq_hold_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)self; (void)d;
+    tq_hold_got += n;
+    return 0;
+}
+static void tq_hold_on_complete(KlHttpBodyReader *self) {
+    (void)self;
+    char out[64];
+    int n = snprintf(out, sizeof out, "got=%zu", tq_hold_got);
+    KlHttpResponse *res = kl_http_conn_response(kl_http_request_conn(tq_hold_req));
+    kl_http_response_status(res, 200);
+    (void)kl_http_response_body_copy(res, out, (size_t)n);
+    kl_http_request_send_response(tq_hold_req);
+}
+static void tq_hold_noop(KlHttpBodyReader *self) { (void)self; }
+static void tq_hold_destroy(KlHttpBodyReader *self) {
+    TqHoldReader *r = (TqHoldReader *)self;
+    kl_free(r->alloc, r, sizeof *r);
+}
+static KlHttpBodyReader *tq_hold_factory(KlAllocator *alloc, const KlHttpRequest *req, void *ud) {
+    (void)req; (void)ud;
+    TqHoldReader *r = kl_malloc(alloc, sizeof *r);
+    if (!r) return NULL;
+    memset(r, 0, sizeof *r);
+    r->base.on_data = tq_hold_on_data;
+    r->base.on_complete = tq_hold_on_complete;
+    r->base.on_error = tq_hold_noop;
+    r->base.destroy = tq_hold_destroy;
+    r->alloc = alloc;
+    return &r->base;
+}
+static void tq_hold_resume(KlAsyncOp *op, void *ud) {
+    (void)op; (void)ud;
+    kl_http_request_await_body(tq_hold_req);
+}
+static void tq_hold_timer(void *ud) {
+    (void)ud;
+    kl_async_complete(&tq_hold_async_srv, &tq_hold_op);
+}
+static void handle_tq_hold(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)res; (void)ud;
+    tq_hold_req = req;
+    tq_hold_got = 0;
+    memset(&tq_hold_op, 0, sizeof tq_hold_op);
+    tq_hold_op.on_resume = tq_hold_resume;
+    if (kl_async_suspend(&tq_hold_async_srv, kl_http_request_conn(req), &tq_hold_op) < 0) return;
+    (void)kl_timer_add(kl_http_server_event_ctx(&tq_hold_async_srv), 50, tq_hold_timer, NULL);
+}
+
+UTEST(tls_integration, a_body_held_in_the_engine_is_read_on_after_an_async_resume) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .read_timeout_ms = 800 };
+    ASSERT_EQ(0, kl_http_server_init(&tq_hold_async_srv, &cfg));
+    kl_http_server_route_streaming_async(&tq_hold_async_srv, "POST", "/aw", handle_tq_hold, NULL,
+                                         tq_hold_factory);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_hold_async_srv);
+    wait_for_bind(&tq_hold_async_srv);
+
+    static char rq[16384];
+    static char buf[2048];
+    size_t len = 0;
+    tls_big_request(rq, sizeof rq, "/aw", 12000, &len);
+    buf[0] = '\0';
+    mock_tls_split_after = 0;
+    mock_tls_split_record = len;
+    int fd = connect_to(tq_hold_async_srv.bound_port);
+    if (fd >= 0) {
+        (void)kl_test_sockwrite(fd, rq, len);
+        read_response(fd, buf, sizeof buf, 2500);
+        kl_test_closesock(fd);
+    }
+    mock_tls_split_record = 0;
+    kl_http_server_stop(&tq_hold_async_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_hold_async_srv);
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);            /* was (readiness): 408 */
+    ASSERT_TRUE(strstr(buf, "got=12000") != NULL);
+}
+
+/* A body read paused by on_data still takes the rest of the record the engine holds. The reader
+ * pauses on its first chunk (fed from the bytes read with the headers) and a timer resumes it
+ * later. The pause takes hold at the record boundary: the rest of the decrypted record is still
+ * delivered, since the socket will not report it again. Left in the engine, the resume re-armed
+ * READ on a socket with nothing to report and the request ended in 408. */
+static KlHttpServer tq_pause_srv;
+static const KlHttpRequest *tq_pause_req;
+static size_t tq_pause_got;
+static int tq_pause_paused;
+static int tq_pause_done;
+
+static void tq_pause_resume_timer(void *ud) {
+    (void)ud;
+    if (!tq_pause_done && tq_pause_req) kl_http_request_resume_body(tq_pause_req);
+}
+static int tq_pause_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)self; (void)d;
+    tq_pause_got += n;
+    if (!tq_pause_paused) {
+        tq_pause_paused = 1;
+        kl_http_request_pause_body(tq_pause_req);
+        (void)kl_timer_add(kl_http_server_event_ctx(&tq_pause_srv), 300, tq_pause_resume_timer,
+                           NULL);
+    }
+    return 0;
+}
+static void tq_pause_on_complete(KlHttpBodyReader *self) { (void)self; tq_pause_done = 1; }
+static KlHttpBodyReader *tq_pause_factory(KlAllocator *alloc, const KlHttpRequest *req, void *ud) {
+    (void)ud;
+    TqHoldReader *r = kl_malloc(alloc, sizeof *r);
+    if (!r) return NULL;
+    memset(r, 0, sizeof *r);
+    r->base.on_data = tq_pause_on_data;
+    r->base.on_complete = tq_pause_on_complete;
+    r->base.on_error = tq_hold_noop;
+    r->base.destroy = tq_hold_destroy;
+    r->alloc = alloc;
+    tq_pause_req = req;
+    tq_pause_got = 0;
+    tq_pause_paused = 0;
+    tq_pause_done = 0;
+    return &r->base;
+}
+static void handle_tq_pause(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)req; (void)ud;
+    char out[64];
+    int n = snprintf(out, sizeof out, "got=%zu", tq_pause_got);
+    kl_http_response_status(res, 200);
+    (void)kl_http_response_body_copy(res, out, (size_t)n);
+}
+
+UTEST(tls_integration, a_body_paused_by_on_data_still_takes_the_record_held_in_the_engine) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .read_timeout_ms = 1000 };
+    ASSERT_EQ(0, kl_http_server_init(&tq_pause_srv, &cfg));
+    kl_http_server_route(&tq_pause_srv, "POST", "/p", handle_tq_pause, NULL, tq_pause_factory);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_pause_srv);
+    wait_for_bind(&tq_pause_srv);
+
+    static char rq[16384];
+    static char buf[2048];
+    size_t len = 0;
+    tls_big_request(rq, sizeof rq, "/p", 12000, &len);
+    buf[0] = '\0';
+    mock_tls_split_after = 0;
+    mock_tls_split_record = len;                           /* one record, more than the 8 KiB buffer */
+    int fd = connect_to(tq_pause_srv.bound_port);
+    if (fd >= 0) {
+        (void)kl_test_sockwrite(fd, rq, len);
+        read_response(fd, buf, sizeof buf, 3000);
+        kl_test_closesock(fd);
+    }
+    mock_tls_split_record = 0;
+    kl_http_server_stop(&tq_pause_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_pause_srv);
+    tq_pause_req = NULL;
+    ASSERT_TRUE(strstr(buf, "200 OK") != NULL);            /* was (readiness): 408 */
+    ASSERT_TRUE(strstr(buf, "got=12000") != NULL);
+}
+
+/* A request that times out over TLS gets its 408. The sweep wrote it through the TLS engine (on a
+ * completion loop, into its output ring) and nothing ever sent it. */
+static KlHttpServer tq_408_srv;
+
+UTEST(tls_integration, a_timed_out_request_gets_its_408) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .read_timeout_ms = 300 };
+    ASSERT_EQ(0, kl_http_server_init(&tq_408_srv, &cfg));
+    kl_http_server_route(&tq_408_srv, "GET", "/hello", handle_hello, NULL, NULL);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_408_srv);
+    wait_for_bind(&tq_408_srv);
+
+    char buf[1024];
+    buf[0] = '\0';
+    int fd = connect_to(tq_408_srv.bound_port);
+    if (fd >= 0) {
+        const char *part = "GET /hello HTTP/1.1\r\nHost: x\r\n";   /* and then nothing */
+        (void)kl_test_sockwrite(fd, part, strlen(part));
+        read_response(fd, buf, sizeof buf, 2500);
+        kl_test_closesock(fd);
+    }
+    kl_http_server_stop(&tq_408_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_408_srv);
+    ASSERT_TRUE(strstr(buf, "408") != NULL);               /* was (completion + TLS): no status */
+}
+
+/* A chunked upload rejected over TLS gets its 413 while the client keeps uploading. On io_uring the
+ * client received nothing: the sweep's drain step read the (blocking) socket synchronously, parking
+ * the loop, and on TLS took the client's ciphertext away from the engine. */
+static KlHttpServer tq_chk_srv;
+
+UTEST(tls_integration, a_rejected_chunked_upload_gets_its_413) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .reject_drain_timeout_ms = 5000 };
+    ASSERT_EQ(0, kl_http_server_init(&tq_chk_srv, &cfg));
+    kl_http_server_route(&tq_chk_srv, "POST", "/up", handle_hello,
+                         (void *)(size_t)1024, kl_http_body_reader_buffer);   /* a 1 KiB reader */
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &tq_chk_srv);
+    wait_for_bind(&tq_chk_srv);
+
+    char buf[2048];
+    buf[0] = '\0';
+    int closed = 0;
+    int fd = connect_to(tq_chk_srv.bound_port);
+    if (fd >= 0) {
+        static char big[16384 + 64];
+        const char *h = "POST /up HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n";
+        (void)kl_test_sockwrite(fd, h, strlen(h));
+        int n = snprintf(big, sizeof big, "%x\r\n", 2000);     /* over the reader's 1 KiB: 413 */
+        memset(big + n, 'c', 2000);
+        memcpy(big + n + 2000, "\r\n", 2);
+        (void)kl_test_sockwrite(fd, big, (size_t)n + 2002);
+        read_one_response(fd, buf, sizeof buf, 2000);          /* the 413 */
+        for (int i = 0; i < 3; i++) {                          /* more body, 16 KiB chunks */
+            n = snprintf(big, sizeof big, "%x\r\n", 16384);
+            memset(big + n, 'c', 16384);
+            memcpy(big + n + 16384, "\r\n", 2);
+            (void)kl_test_sockwrite(fd, big, (size_t)n + 16386);
+        }
+        (void)kl_test_sockwrite(fd, "0\r\n\r\n", 5);           /* the terminal chunk */
+        char sink[512];
+        for (int i = 0; i < 20; i++) {                         /* EOF well before the deadline */
+            if (kl_test_poll1(fd, 0, 1500) <= 0) break;
+            long r = kl_test_sockread(fd, sink, sizeof sink);
+            if (r <= 0) { closed = 1; break; }
+        }
+        kl_test_closesock(fd);
+    }
+    kl_http_server_stop(&tq_chk_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_chk_srv);
+    (void)closed;                     /* the FIN of the drain's half-close: not evidence either way */
+    ASSERT_TRUE(strstr(buf, "413") != NULL);               /* was (io_uring): no response at all */
+}
+
+/* A graceful stop waits for output still queued. A TLS response finished with Connection: close is
+ * closing once its queued output is out, which the shutdown drain counted as idle (it counts states), so
+ * the loop stopped and the server's teardown closed the socket under the send: the client got a cut
+ * response. Completion loops only: a readiness server writes the response through a capped buffer,
+ * so a handler that writes 16 MiB at once to a client not reading yet is cut by design there. (IOCP
+ * over loopback takes the send whole, so this shows on the POSIX completion backends.) */
+static KlHttpServer tq_stop_srv;
+static void stop_srv_thread(void *arg) { (void)arg; kl_http_server_run(&tq_stop_srv); }
+
+UTEST(tls_integration, a_graceful_stop_lets_queued_output_finish) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .drain_timeout_ms = 5000 };
+    ASSERT_EQ(0, kl_http_server_init(&tq_stop_srv, &cfg));
+    kl_http_server_route(&tq_stop_srv, "GET", "/big", handle_tq_hugestream, NULL, NULL);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, stop_srv_thread, NULL);
+    wait_for_bind(&tq_stop_srv);
+    if (!(kl_event_caps(&kl_http_server_event_ctx(&tq_stop_srv)->loop) & KL_EVENT_CAP_COMPLETION)) {
+        kl_http_server_stop(&tq_stop_srv);
+        kl_plat_thread_join(&tid);
+        kl_http_server_free(&tq_stop_srv);
+        UTEST_SKIP("readiness loop: the response buffer is capped there");
+    }
+
+    long total = 0;
+    int a = connect_small_rcvbuf(tq_stop_srv.bound_port);
+    if (a >= 0) {
+        const char *rq = "GET /big HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        (void)kl_test_sockwrite(a, rq, strlen(rq));
+        kl_test_sleep_ms(300);                             /* the response is queued, not yet sent */
+        kl_http_server_stop(&tq_stop_srv);                 /* graceful: drain_timeout_ms = 5 s */
+        static char sink[64 * 1024];
+        for (;;) {                                         /* now read it all, up to EOF */
+            if (kl_test_poll1(a, 0, 3000) <= 0) break;
+            long r = (long)kl_test_sockread(a, sink, sizeof sink);
+            if (r <= 0) break;
+            total += r;
+        }
+        kl_test_closesock(a);
+    }
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&tq_stop_srv);
+    ASSERT_GT(total, (long)(16 * 1024 * 1024));            /* was (POSIX completion): cut short */
+}
+
+/* ── 100 Continue survives a write the socket refuses ───────────────────────────────────────────
+ * The interim response was written best-effort, its result ignored: a write the TLS engine (or a
+ * full socket) refused dropped it silently, and with a real engine the record it held then went
+ * out ahead of the next write, mis-acknowledged. It is now written in full or the connection is
+ * closed. The mock refuses the first write once (WANT_WRITE), as a full socket would. */
+static void handle_up_ok(KlHttpRequest *req, KlHttpResponse *res, void *ctx) {
+    (void)req; (void)ctx;
+    kl_http_response_json(res, 200, "{\"ok\":true}", 11);
+}
+static KlHttpServer cw_srv;
+
+UTEST(tls_integration, tls_100_continue_survives_a_refused_write) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .max_connections = 4 };
+    ASSERT_EQ(0, kl_http_server_init(&cw_srv, &cfg));
+    kl_http_server_route(&cw_srv, "POST", "/up", handle_up_ok, NULL, kl_http_body_reader_buffer);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &cw_srv);
+    wait_for_bind(&cw_srv);
+
+    char interim[256];
+    interim[0] = '\0';
+    int fd = connect_to(cw_srv.bound_port);
+    if (fd >= 0) {
+        mock_tls_write_want = 1;                           /* the server's next write is refused once */
+        const char *rq = "POST /up HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+                         "Expect: 100-continue\r\nConnection: close\r\n\r\n";
+        (void)kl_test_sockwrite(fd, rq, strlen(rq));
+        kl_ssize_t n = 0;
+        if (kl_test_poll1(fd, 0, 1000) > 0)
+            n = kl_test_sockread(fd, interim, sizeof interim - 1);
+        interim[n > 0 ? n : 0] = '\0';
+        (void)kl_test_sockwrite(fd, "hello", 5);
+        char rest[512];
+        (void)read_response(fd, rest, sizeof rest, 1000);
+        kl_test_closesock(fd);
+    }
+    mock_tls_write_want = 0;
+    kl_http_server_stop(&cw_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&cw_srv);
+    ASSERT_TRUE(strstr(interim, "100 Continue") != NULL);  /* was (readiness): dropped */
+}
+
+/* ── A failed 100 Continue tells the body reader ────────────────────────────────────────────────
+ * When the interim response cannot be written the connection closes with the body unread. Every
+ * other failure after the reader's factory ran calls the reader's on_error first; this one did not.
+ * The mock refuses every write (WANT_WRITE) until the server gives up. On a completion loop the
+ * write is queued and succeeds, so there the reader is simply not told of any error. */
+typedef struct {
+    KlHttpBodyReader base;
+    KlAllocator *alloc;
+} ErrReader;
+static int g_er_errors;
+static int er_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)self; (void)d; (void)n;
+    return 0;
+}
+static void er_on_complete(KlHttpBodyReader *self) { (void)self; }
+static void er_on_error(KlHttpBodyReader *self) { (void)self; g_er_errors++; }
+static void er_destroy(KlHttpBodyReader *self) {
+    ErrReader *r = (ErrReader *)self;
+    kl_free(r->alloc, r, sizeof *r);
+}
+static KlHttpBodyReader *er_factory(KlAllocator *alloc, const KlHttpRequest *req, void *ud) {
+    (void)req; (void)ud;
+    ErrReader *r = kl_malloc(alloc, sizeof *r);
+    if (!r) return NULL;
+    memset(r, 0, sizeof *r);
+    r->base.on_data = er_on_data;
+    r->base.on_complete = er_on_complete;
+    r->base.on_error = er_on_error;
+    r->base.destroy = er_destroy;
+    r->alloc = alloc;
+    return &r->base;
+}
+static KlHttpServer ce_srv;
+
+UTEST(tls_integration, a_failed_100_continue_tells_the_body_reader) {
+    KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .max_connections = 4 };
+    ASSERT_EQ(0, kl_http_server_init(&ce_srv, &cfg));
+    kl_http_server_route(&ce_srv, "POST", "/up", handle_up_ok, NULL, er_factory);
+    KlPlatThread tid;
+    kl_plat_thread_create(&tid, server_thread_fn, &ce_srv);
+    wait_for_bind(&ce_srv);
+
+    g_er_errors = 0;
+    char interim[256];
+    interim[0] = '\0';
+    int fd = connect_to(ce_srv.bound_port);
+    if (fd >= 0) {
+        mock_tls_write_want = 100000;                      /* every write refused: the server gives up */
+        const char *rq = "POST /up HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+                         "Expect: 100-continue\r\nConnection: close\r\n\r\n";
+        (void)kl_test_sockwrite(fd, rq, strlen(rq));
+        kl_ssize_t n = 0;
+        if (kl_test_poll1(fd, 0, 1000) > 0)
+            n = kl_test_sockread(fd, interim, sizeof interim - 1);
+        interim[n > 0 ? n : 0] = '\0';
+        mock_tls_write_want = 0;
+        (void)kl_test_sockwrite(fd, "hello", 5);
+        char rest[512];
+        (void)read_response(fd, rest, sizeof rest, 1000);
+        kl_test_closesock(fd);
+    }
+    mock_tls_write_want = 0;
+    kl_http_server_stop(&ce_srv);
+    kl_plat_thread_join(&tid);
+    kl_http_server_free(&ce_srv);
+    int sent = strstr(interim, "100 Continue") != NULL;
+    ASSERT_EQ(g_er_errors, sent ? 0 : 1);                  /* was (readiness): closed, reader not told */
+}
+
+/* ── Header deadline over TLS ───────────────────────────────────────────
+ * The deadline must hold while no plaintext exists yet: a handshake dripped a byte at a time,
+ * and on a keep-alive connection a request whose first TLS record is dripped (the engine takes
+ * the bytes and decrypts nothing). Both mock record emulations are set, so this runs on the
+ * readiness (socket-mode) and completion (fed-ring) transports alike. */
+
+static KlHttpServer hdl_srv;
+
+static void hdl_reset_mock(void) {
+    mock_tls_split_record = 0;
+    mock_tls_split_after = 0;
+    mock_tls_comp_record = 0;
+    mock_tls_comp_record_after = 0;
+    mock_tls_handshake_bytes = 0;
+}
+
+static int hdl_start(int read_timeout_ms, KlPlatThread *tid) {
+    static KlTlsConfig tls_cfg = { .ctx = NULL, .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .tls = &tls_cfg, .read_timeout_ms = read_timeout_ms };
+    if (kl_http_server_init(&hdl_srv, &cfg) != 0) return -1;
+    kl_http_server_route(&hdl_srv, "GET", "/hello", handle_hello, NULL, NULL);
+    kl_plat_thread_create(tid, server_thread_fn, &hdl_srv);
+    wait_for_bind(&hdl_srv);
+    return hdl_srv.bound_port;
+}
+
+static void hdl_stop(KlPlatThread *tid) {
+    kl_http_server_stop(&hdl_srv);
+    kl_plat_thread_join(tid);
+    kl_http_server_free(&hdl_srv);
+    hdl_reset_mock();
+}
+
+/* Drip `n` bytes of `s` one every `gap_ms`, stopping once the server answers or closes.
+ * Returns the ms from the first byte until then (or the end of the drip); *answered says
+ * which, and buf holds what was read. */
+static uint64_t hdl_drip(int fd, const char *s, size_t n, int gap_ms, int *answered,
+                         char *buf, size_t cap) {
+    uint64_t t0 = kl_monotonic_ms();
+    *answered = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (kl_test_sockwrite(fd, s + i, 1) != 1) { *answered = 1; break; }
+        if (kl_test_poll1(fd, 0, gap_ms) != 0) { *answered = 1; break; }
+    }
+    buf[0] = '\0';
+    if (*answered) (void)read_response(fd, buf, cap, 2000);
+    return kl_monotonic_ms() - t0;
+}
+
+UTEST(tls_integration, header_deadline_covers_a_dripped_record) {
+    KlPlatThread tid;
+    int port = hdl_start(1000, &tid);           /* header deadline: read_timeout_ms */
+    ASSERT_TRUE(port > 0);
+    const char *req = "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    /* The first request decrypts normally; after it, a record never completes. */
+    mock_tls_split_after = strlen(req);
+    mock_tls_split_record = 100000;
+    mock_tls_comp_record_after = strlen(req);
+    mock_tls_comp_record = 100000;
+    int fd = connect_to(port);
+    ASSERT_TRUE(fd >= 0);
+    static char buf[4096];
+    ASSERT_EQ(kl_test_sockwrite(fd, req, strlen(req)), (long)strlen(req));
+    ASSERT_TRUE(read_one_response(fd, buf, sizeof buf, 3000) > 0);
+    EXPECT_TRUE(strstr(buf, "200 OK") != NULL);
+
+    static const char drip[] = "GET /hello HTTP/1.1\r\nHost: localhost\r\nX-Slow: dripdripdrip\r\n";
+    int answered = 0;
+    uint64_t elapsed = hdl_drip(fd, drip, sizeof drip - 1, 150, &answered, buf, sizeof buf);
+    kl_test_closesock(fd);
+    hdl_stop(&tid);
+    EXPECT_TRUE(answered);                      /* cut off mid-drip (the drip takes ~9 s) */
+    EXPECT_TRUE(elapsed < 1000 + 1000 + 2500);
+    EXPECT_TRUE(buf[0] == '\0' || strstr(buf, "408") != NULL);
+}
+
+UTEST(tls_integration, header_deadline_covers_a_dripped_handshake) {
+    KlPlatThread tid;
+    int port = hdl_start(1000, &tid);
+    ASSERT_TRUE(port > 0);
+    mock_tls_handshake_bytes = 100;             /* the handshake wants 100 bytes; they drip */
+    int fd = connect_to(port);
+    ASSERT_TRUE(fd >= 0);
+    static char drip[101];
+    memset(drip, 'h', 100);
+    static char buf[256];
+    int answered = 0;
+    uint64_t elapsed = hdl_drip(fd, drip, 100, 150, &answered, buf, sizeof buf);
+    kl_test_closesock(fd);
+    hdl_stop(&tid);
+    EXPECT_TRUE(answered);                      /* closed mid-handshake (the drip takes ~15 s) */
+    EXPECT_TRUE(elapsed < 1000 + 1000 + 2500);
+}
+
+UTEST(tls_integration, a_slow_handshake_within_the_deadline_is_served) {
+    KlPlatThread tid;
+    int port = hdl_start(2000, &tid);
+    ASSERT_TRUE(port > 0);
+    mock_tls_handshake_bytes = 8;               /* 8 handshake bytes over ~0.9 s, then the request */
+    int fd = connect_to(port);
+    ASSERT_TRUE(fd >= 0);
+    int ok = 1;
+    for (int i = 0; i < 4 && ok; i++) {
+        ok = kl_test_sockwrite(fd, "hh", 2) == 2;
+        if (kl_test_poll1(fd, 0, 300) != 0) ok = 0;
+    }
+    const char *req = "GET /hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    if (ok) ok = kl_test_sockwrite(fd, req, strlen(req)) == (long)strlen(req);
+    static char buf[4096];
+    if (ok) (void)read_one_response(fd, buf, sizeof buf, 3000);
+    kl_test_closesock(fd);
+    hdl_stop(&tid);
+    EXPECT_TRUE(ok);
+    EXPECT_TRUE(strstr(buf, "200 OK") != NULL);
+}
+
+UTEST_MAIN();

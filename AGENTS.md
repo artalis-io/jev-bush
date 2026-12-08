@@ -34,6 +34,7 @@ Linux CI green before merging.
 | `src/decision/` | OpenJev request semantics and candidate scoring |
 | `src/infer/` | Public typed and JSON library API (`api.c`); provider facade (`provider.c`) |
 | `cli/` | CLI, self-tests and kernel benchmarks |
+| `include/serving/`, `src/serving/`, `apps/serve/`, `deploy/`, `vendor/` | Optional POSIX HTTP server (`docs/serving.md`), copied from Inkleberry Finn. Outside `libjb`; see the per-directory `AGENTS.md` |
 | `dist/jb.c`, `dist/jb.h` | **Generated** amalgamation. Never hand-edit |
 | `config/sources.mk`, `mk/toolchain.mk` | Canonical source order; compiler, platform and hardening policy |
 | `test/`, `fuzz/` | Library API, allocation-fault, installed-consumer and fuzz harnesses |
@@ -46,7 +47,7 @@ Naming (details in `docs/naming.md`): public functions and types use `jb_`,
 public macros `JB_`. Internal helpers use `jb_` or the historical `dg_` prefix.
 Don't rename internals in unrelated changes. Environment controls and
 compile-time options use `JB_` (`JB_MICROBATCH`, `JB_CUDA`, `JB_SCALAR`,
-`JB_PROFILE`). Future server controls use `JB_SERVE_*`. The library is
+`JB_PROFILE`). Server controls use `JB_SERVE_*`. The library is
 `libjb` and the pkg-config package is `jev-bush`.
 
 ## Library contract
@@ -67,8 +68,8 @@ compile-time options use `JB_` (`JB_MICROBATCH`, `JB_CUDA`, `JB_SCALAR`,
   its session reusable; keep every new inference workspace resettable by its
   next `*_begin`.
 - No process termination on external input, no hidden global device ownership,
-  no shell commands, no network code in the library. Serving, when it arrives,
-  lives outside `libjb` and the amalgamation.
+  no shell commands, no network code in the library. Serving lives outside
+  `libjb` and the amalgamation (`tools/check_serving_boundaries.py`).
 
 ## Numerical contract
 
@@ -107,10 +108,11 @@ compile-time options use `JB_` (`JB_MICROBATCH`, `JB_CUDA`, `JB_SCALAR`,
 For host, API or build changes run:
 
 ```sh
-make check                      # self-tests, modular build, ABI fixture, namespace, C++ consumer
+make check                      # self-tests, modular build, ABI fixture, namespace, C++ consumer, serving
 make lint                       # clang-format; stable under 18.1.3 (CI), 18.1.8 and 22
 make install-check install-contract-check
 make sanitize thread-sanitize debug
+make serving-sanitize           # serving core and HTTP under ASan/UBSan (TSan runs in thread-sanitize)
 make release-check              # package allowlist; build and run every extracted archive
 make harden-check               # Linux ELF hardening
 make fuzz-smoke                 # FUZZ_CC=clang with libFuzzer
@@ -118,7 +120,11 @@ make fuzz-smoke                 # FUZZ_CC=clang with libFuzzer
 
 Adding, renaming or removing a tracked file means updating
 `config/package.json` (`source_files` or `excluded`) in the same change;
-`test/package_policy.py` fails otherwise. An ABI change needs a new
+`test/package_policy.py` fails otherwise. A file copied from Inkleberry Finn
+names its source in its header and is registered in
+`config/shared-components.json` and `docs/design/shared-serving-components.md`.
+OpenJev compatibility is defined by `test/fixtures/openjev/`; change a response
+shape only with a recorded fixture that shows OpenJev doing the same. An ABI change needs a new
 `JB_API_VERSION` and `test/fixtures/abi-N.json`, never an edited fixture.
 
 Changes to kernels, engine, decision semantics or CUDA also need the model-backed

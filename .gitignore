@@ -43,3 +43,5 @@ __pycache__/
 /.agents/
 /.codex/
 pi-session-*.html
+jb-serve
+vendor/keel/build/
