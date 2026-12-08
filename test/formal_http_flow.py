@@ -89,7 +89,11 @@ class HttpFlow(unittest.TestCase):
         source = (ROOT / 'src/serving/http/server.c').read_text(encoding='utf-8')
         driver = (ROOT / 'test/formal_http_flow.c').read_text(encoding='utf-8')
         fixture = (ROOT / 'test/formal_http_fixture.h').read_text(encoding='utf-8')
-        once = '    if (j->failed)\n        return;\n    j->failed = true;\n'
+        # The old code: no once-only guard, so every stall re-aborts and re-cancels.
+        once = ('    if (j->failed) {\n        if (!j->closed && !j->aborted) {\n'
+                '            j->aborted = true;\n'
+                '            (void)s->config.network->abort_response(s->transport, j->connection);\n'
+                '        }\n        return;\n    }\n    j->failed = true;\n')
         blocked = 'if (status == JB_TRANSPORT_BLOCKED)\n                break;'
         early = ('        if (!j->begun) {\n            j->begun = true;\n'
                  '            (void)jb_http_begin(s, j->connection, 200, "application/json", NULL, NULL);\n'
@@ -113,8 +117,8 @@ class HttpFlow(unittest.TestCase):
                 'if (!ready)'), 'CollectAfterCleanup'),
             ('begin-early', source.replace('        if (!j->collected) {\n',
                 early + '        if (!j->collected) {\n', 1), 'CollectAfterCleanup'),
-            ('error-abort', source.replace('        if (j->begun)\n            (void)s->config.network->abort_response',
-                '        if (true)\n            (void)s->config.network->abort_response', 1), 'FailureHasStatus'),
+            ('error-abort', source.replace('        if (j->begun) {\n            j->aborted = true;',
+                '        if (true) {\n            j->aborted = true;', 1), 'FailureHasStatus'),
             ('reabort', source.replace(once, ''), 'FailOnce')]
         with tempfile.TemporaryDirectory(prefix='jb-http-flow-mutation-') as folder:
             folder = Path(folder)
