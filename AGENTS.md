@@ -6,13 +6,13 @@ probability distribution, using the public DiffusionGemma 26B checkpoints. It is
 CPU-first, with an optional CUDA validation backend. It never generates text.
 
 The project is converging on Inkleberry Finn's structure and maturity. See the
-[roadmap](docs/roadmap.md). Until a phase lands, this guide describes the
-repository **as it is**. Don't create target-layout directories early.
+[roadmap](docs/roadmap.md). This guide describes the repository **as it is**.
+Don't create directories for later roadmap phases early.
 
 ## Read first
 
 - `README.md`, `docs/README.md`, `docs/project-structure.md`, `docs/roadmap.md`.
-- `jb.h` for the public ownership, error and threading contracts.
+- `include/jb.h` for the public ownership, error and threading contracts.
 - `NOTICE` and `THIRD_PARTY.md` before adding or copying third-party material.
 
 `main` is the integration/release branch. Use focused feature branches and keep
@@ -22,22 +22,23 @@ Linux CI green before merging.
 
 | Path | Responsibility |
 | --- | --- |
-| `jb.h` | Public C API, types, ownership and ABI-negotiation contracts |
-| `src/foundation.inc` | Platform, error frames, cleanup, allocator, arenas |
-| `src/json.inc` | Bounded JSON parsing and emission |
-| `src/model.inc` | Tokenizer, safetensors validation, mapping, model ownership |
-| `src/kernels_*.inc` | Scalar, AVX2, AVX-512, NEON kernels and runtime dispatch |
-| `src/cuda.inc` | Optional NVRTC/driver CUDA backend loaded at run time |
-| `src/engine.inc` | Transformer, K/V, attention, FFN and MoE execution |
-| `src/decision.inc` | OpenJev request semantics and candidate scoring |
-| `src/api.inc` | Public typed and JSON library API |
-| `src/cli_tests.inc` | CLI, self-tests and kernel benchmarks |
-| `src/jb.c` | Canonical modular translation unit (includes the modules) |
-| `jb.c` | **Generated** amalgamation. Never hand-edit |
+| `include/jb.h` | Public C API, types, ownership and ABI-negotiation contracts |
+| `src/core/internal.h` | The private interface; the only `src/` header a source includes |
+| `src/core/` | Platform, error frames, cleanup, allocator, arenas (`foundation`); bounded JSON (`json`) |
+| `src/model/` | Tokenizer, safetensors validation, mapping, model ownership |
+| `src/kernels/` | Scalar, AVX2, AVX-512, NEON kernels and runtime dispatch |
+| `src/cuda/` | Optional NVRTC/driver CUDA backend loaded at run time |
+| `src/engine/` | Transformer, K/V, attention, FFN and MoE execution |
+| `src/decision/` | OpenJev request semantics and candidate scoring |
+| `src/infer/` | Public typed and JSON library API |
+| `cli/` | CLI, self-tests and kernel benchmarks |
+| `dist/jb.c`, `dist/jb.h` | **Generated** amalgamation. Never hand-edit |
+| `config/sources.mk`, `mk/toolchain.mk` | Canonical source order; compiler, platform and hardening policy |
 | `test/`, `fuzz/` | Library API, allocation-fault, installed-consumer and fuzz harnesses |
-| `tools/` | Python standard-library and shell build, guard and evaluation helpers |
+| `tools/` | Python standard-library and shell build, guard and qualification helpers |
+| `eval/` | Optional OpenJev evaluation tools; not part of the library or packages |
 | `benchmarks/` | Pinned golden fixture and machine-readable established results |
-| `docs/` | Roadmap, designs (`docs/design/`) and future validation receipts |
+| `docs/` | Roadmap, project map, designs (`docs/design/`) |
 
 Naming (details in `docs/naming.md`): public functions and types use `jb_`,
 public macros `JB_`. Internal helpers use `jb_` or the historical `dg_` prefix.
@@ -75,10 +76,22 @@ compile-time options use `JB_` (`JB_MICROBATCH`, `JB_CUDA`, `JB_SCALAR`,
 
 ## Generated and versioned files
 
-- Edit `src/` modules, run `make format`, then regenerate `jb.c` with `make`.
-  `python3 tools/amalgamate.py --check` must pass.
+- Edit `src/` and `cli/`, run `make format`, then regenerate `dist/` with
+  `make`. `python3 tools/amalgamate.py --check` must pass. New sources go in
+  `config/sources.mk` in dependency order; a source includes only
+  `core/internal.h`.
+- Functions or variables shared between translation units are declared
+  `JB_INTERNAL` in their area's header (hidden visibility in the modular build,
+  `static` in the amalgamation). Everything else stays `static`. Guard a
+  prototype with the same conditions as its definition: an unused `static`
+  prototype breaks `-Werror` builds.
+- Functions that never return (`die()` and its wrappers) carry `JB_NORETURN`,
+  so the modular build sees what the single translation unit infers. The
+  amalgamation drops it to keep codegen unchanged.
+- Shipped binaries and libraries build from `dist/jb.c`. `make check` also runs
+  `jb-modular`, built from the separate translation units.
 - `VERSION` is the single version source. `tools/check_version.py` verifies the
-  copies in `src/foundation.inc` and `test/library_api.c`.
+  copies in `src/core/foundation.h` and `test/library_api.c`.
 - Maintained sources carry
   `SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis`.
   The amalgamator requires it on every module.

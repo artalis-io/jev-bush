@@ -8,6 +8,8 @@
 /*.so.*
 /*.dylib
 /test-library-*
+/jb-modular
+/jb-modular.exe
 /*.dSYM/
 /gmon.out
 /*.plist
@@ -23,7 +25,10 @@ timeout-*
 
 # Models, generated evaluations, and numerical dumps
 /data/
-/eval/
+# Evaluation inputs and outputs; eval/ itself holds maintained scripts.
+/eval/data/
+/eval/*.jsonl
+/eval/**/*.jsonl
 /refdump/
 *.safetensors
 *.gguf

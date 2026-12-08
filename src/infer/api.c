@@ -1,33 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
-struct jb_model {
-    DGModel model;
-    DGTokenizer tokenizer;
-    atomic_uint references;
-    jb_allocator allocator;
-    void *log_context;
-    jb_log_fn log;
-    JBAccelContext load_context;
-    int load_context_entered;
-};
-
-typedef struct {
-    jb_session *session;
-    int accelerator_locked;
-    JBAccelContext accelerator_context;
-} JBCallCleanup;
-
-struct jb_session {
-    jb_model *model;
-    atomic_flag busy;
-    int poisoned;
-    DGPrefixCache prefix;
-    DGWorkspace workspace;
-    char *questions_json;
-    size_t questions_length;
-    JBCallCleanup call_cleanup;
-    /* The most recent call's error, readable from any thread. */
-    char error[sizeof jb_error_message];
-};
+#include "core/internal.h"
 
 static void jb_call_cleanup(void *context) {
     volatile JBCallCleanup *cleanup = context;

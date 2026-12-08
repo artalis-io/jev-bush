@@ -1,186 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
-typedef struct {
-    FileMap file;
-    char path[768];
-    char *names;
-} DGShard;
-
-typedef struct {
-    char *name;
-    const uint8_t *data;
-    /* CPU-native strict AVX-512 image, owned by DGModel::exact_weights. */
-    const uint8_t *exact;
-    size_t exact_offset;
-    uint64_t shape[4], bytes;
-    int nd, dtype;
-    /* The tensor's copy on the accelerator, or 0. */
-    uint64_t device;
-} DGTensor;
-
-/* One NVFP4 weight matrix: packed E2M1 weights, E4M3 block scales, and the
- * global scale. */
-typedef struct {
-    const uint8_t *w, *s;
-    const uint8_t *exact_w;
-    const uint8_t *exact_s;
-    float global;
-} DGNvMatrix;
-
-typedef struct {
-    const char *name;
-    void (*nvfp4_qdq)(float *, const float *, int, int, float);
-    void (*nvfp4_layout)(float *, int, int);
-    void (*nvfp4_mm)(const uint8_t *, const uint8_t *, float, const float *, float *, int, int,
-                     int);
-    /* h = gelu(gate x) * (up x), both products computed as nvfp4_mm does;
-     * g is scratch for tokens * rows floats. */
-    void (*nvfp4_gated)(const DGNvMatrix *gate, const DGNvMatrix *up, const float *x, float *g,
-                        float *h, int tokens, int rows, int cols);
-    void (*bf16_mm)(const uint8_t *, const float *, float *, int, int, int);
-    void (*rms)(float *, const float *, const DGTensor *, int);
-    double (*dot)(const float *, const float *, int);
-    /* out[j] = (float)dot(a, b + j * stride, n) for j < keys. */
-    void (*dots)(const float *a, const float *b, size_t stride, int keys, int n, float *out);
-    /* Bit-identical to the reference kernels in strict builds. */
-    int matches_reference;
-} DGKernelOps;
-
-static const DGKernelOps *dg_kernels(void);
-
-/* A device address; 0 is none. */
-typedef uint64_t DGDevice;
-
-typedef struct DGAccelMatrix DGAccelMatrix;
-
-/* An optional accelerator for the transformer layers, bit-identical to the
- * reference in strict builds and about as close as fast math in fast ones.
- * The caller places weights in device memory (alloc, to_device) and runs
- * each step of a layer on device addresses, in the order it issues them;
- * to_host waits for the steps before it. dg_accel() returns NULL when
- * none is built or available; alloc returns 0 when the device is out of
- * memory. free, host_free and release never fail: they run on cleanup
- * paths, including a failed call's and ones without an error frame, and a
- * device left unusable by an earlier fault fails every later call. The other
- * operations report failures through die(). */
-typedef struct {
-    const char *name;
-    /* A handle for an NVFP4 matrix whose packed weights and block scales the
-     * caller placed at w and s; release frees the handle only. */
-    DGAccelMatrix *(*matrix)(DGDevice w, DGDevice s, float global, int rows, int cols);
-    void (*release)(DGAccelMatrix *m);
-    DGDevice (*alloc)(size_t bytes);
-    void (*free)(DGDevice p);
-    void (*to_device)(DGDevice dst, const void *src, size_t bytes);
-    void (*to_host)(void *dst, DGDevice src, size_t bytes);
-    /* Page-locked host memory, which device copies reach directly; NULL
-     * when unavailable. */
-    void *(*host_alloc)(size_t bytes);
-    void (*host_free)(void *p);
-    /* Scratch nvfp4_mm needs for this many tokens. */
-    size_t (*nvfp4_scratch)(int tokens);
-    /* Row t of y = m[group[t]] times row t of x, as dg_nvfp4_mm_ref computes
-     * it, with x as nvfp4_qdq writes it; all of m share rows and cols, and
-     * group is host memory. */
-    void (*nvfp4_mm)(const DGAccelMatrix *const *m, const int *group, int tokens, DGDevice x,
-                     DGDevice y, DGDevice scratch);
-    /* y = w x for a row-major BF16 w, as dg_mm_data_ref computes it. */
-    void (*bf16_mm)(DGDevice w, DGDevice x, DGDevice y, int tokens, int rows, int cols);
-    /* Per token, as dg_rms_ref and its callers compute it: y = x * q * scale
-     * (BF16; 1 when 0), then times factor / divisor (BF16 factor, when not
-     * 0), then plus add (when not 0). y may be x. */
-    void (*rms)(DGDevice y, DGDevice x, DGDevice scale, DGDevice factor, float divisor,
-                DGDevice add, int tokens, int n);
-    /* out = dg_gelu(g) * u over n values; out may be g or u. */
-    void (*gelu_mul)(DGDevice out, DGDevice g, DGDevice u, size_t n);
-    /* dg_nvfp4_qdq_ref, setting the device int *flag on a non-finite input
-     * instead of failing. Rows are written as nvfp4_row(cols) 4-byte words
-     * each: the reference's floats, or a packed form the products read. */
-    void (*nvfp4_qdq)(DGDevice out, DGDevice in, int tokens, int cols, float base, DGDevice flag);
-    size_t (*nvfp4_row)(int cols);
-    /* Row i of dst = row index[i] of src, index being device ints. */
-    void (*gather)(DGDevice dst, DGDevice src, DGDevice index, int rows, int cols);
-    void (*copy)(DGDevice dst, DGDevice src, size_t bytes);
-    /* dg_rope on rows of heads * hd values, stride apart per token; table
-     * holds each token's cosines then sines, DG_FULL_HEAD_DIM apart. */
-    void (*rope)(DGDevice x, DGDevice table, int tokens, int heads, int hd, int stride);
-    /* The middle of dg_attention_segments for n = segments * seq tokens:
-     * scores against a segment's cached keys, rows seg_base[s]... of k_old
-     * and v_old (seg_old[s] of them), then its own, a softmax with dg_expf,
-     * and the weighted values into a, each in the reference's order.
-     * max_keys bounds any token's cached plus own keys; k_old holds old_rows
-     * rows, and scratch (n + old_rows) * kvh * hd floats. */
-    void (*attention)(DGDevice a, DGDevice q, DGDevice k, DGDevice v, DGDevice k_old,
-                      DGDevice v_old, DGDevice seg_old, DGDevice seg_base, int n, int seq, int kvh,
-                      int hd, int canvas, int full, int max_keys, int old_rows, DGDevice scratch);
-    /* dg_ff's tail per token t: the routed experts' rows eo[slot[t, k]],
-     * weighted by weight[t, k] and summed in k order, normalized by p2,
-     * added to d, normalized by post, added to x, and x scaled by scalar. */
-    void (*moe_tail)(DGDevice x, DGDevice eo, DGDevice slot, DGDevice weight, DGDevice d,
-                     DGDevice p2, DGDevice post, float scalar, int tokens);
-    /* A device table of count matrices, which matrix_table writes at dst;
-     * nvfp4_grouped indexes it by expert. */
-    size_t (*table_bytes)(int count);
-    void (*matrix_table)(DGDevice dst, const DGAccelMatrix *const *m, int count);
-    /* dg_route_token for each token's router logits: top experts and their
-     * weights, DG_TOPK a token; a non-finite logit sets bit 2 of the device
-     * int *flag. */
-    void (*route)(DGDevice logits, DGDevice scale, int tokens, DGDevice top, DGDevice weight,
-                  DGDevice flag);
-    /* The routed rows grouped by expert in dg_ff's order: index[row] is a
-     * row's token and slot[t, k] a token's row, and tiles, whose count goes
-     * to the device int *ntiles, hold rows nvfp4_grouped multiplies
-     * together. tiles holds nvfp4_scratch(tokens * DG_TOPK) bytes. */
-    void (*group)(DGDevice top, int tokens, DGDevice index, DGDevice slot, DGDevice tiles,
-                  DGDevice ntiles);
-    /* nvfp4_mm from group's tiles, over routed rows of x. */
-    void (*nvfp4_grouped)(DGDevice table, DGDevice tiles, DGDevice ntiles, int routed, DGDevice x,
-                          DGDevice y, int rows, int cols);
-} DGAccelOps;
-
-static const DGAccelOps *dg_accel(void);
-
-typedef struct {
-    DGTensor *wg, *sg, *gg, *ag, *wu, *su, *gu, *wd, *sd, *gd, *ad;
-    /* Gate, up and down on the accelerator, when the model uses one. */
-    DGAccelMatrix *accel[3];
-} DGNvExpert;
-
-typedef struct {
-    DGShard shard[11];
-    DGTensor *tensor;
-    size_t nt, cap;
-    int nshard, nvfp4;
-    DGNvExpert *nvexpert;
-    float nv_a13[DG_L], nv_a2[DG_L];
-    /* Set when every weight the layers use is on the accelerator, in the one
-     * allocation weights; while the model loads, the accelerator any device
-     * memory already placed belongs to. */
-    const DGAccelOps *accel;
-    DGDevice weights;
-    /* The tied embedding on the accelerator in its own allocation, or 0:
-     * optional, so a device without room for it keeps the layers. */
-    DGDevice embedding;
-    /* Each layer's gate, up and down matrices as device tables, inside
-     * weights. */
-    DGDevice expert_table[DG_L][3];
-    /* One allocation containing all strict AVX-512 matrix images. */
-    uint8_t *exact_weights;
-} DGModel;
-
-enum { DG_UNKNOWN = -1, DG_BF16, DG_U8, DG_F8E4M3, DG_F32 };
+#include "core/internal.h"
 
 static uint64_t dg_item(int dtype) {
     return dtype == DG_BF16 ? 2 : dtype == DG_F32 ? 4 : 1;
 }
-
-typedef struct {
-    Vocab *vocab, **by_id;
-    Merge *merge;
-    Vocab **special;
-    char *vocab_data;
-    uint32_t nv, nm, ns, maxlen;
-    uint8_t special_first[256];
-} DGTokenizer;
 
 static uint64_t jt_u64(const char *j, const JTok *t, const char *name) {
     if (t->type != JT_PRIMITIVE || t->end <= t->start || t->end - t->start > 20)
@@ -333,7 +156,7 @@ static void dg_parse_shard(DGModel *m, int si, const char *dir) {
     dg_parse_shard_data(m, s, s->file.map, s->file.size);
 }
 
-static DGTensor *dg_tensor(DGModel *m, const char *name) {
+JB_INTERNAL DGTensor *dg_tensor(DGModel *m, const char *name) {
     DGTensor *t =
         m->nt ? bsearch(name, m->tensor, m->nt, sizeof *m->tensor, dg_tensor_key_cmp) : NULL;
     if (t)
@@ -394,7 +217,7 @@ static float dg_positive_f32_scalar(const DGTensor *tensor, const char *what) {
     return value;
 }
 
-static void dg_load(DGModel *m, const char *dir) {
+JB_INTERNAL void dg_load(DGModel *m, const char *dir) {
     memset(m, 0, sizeof *m);
     char probe[768];
     jb_path(probe, sizeof probe, "%s/model-00001-of-00002.safetensors", dir);
@@ -479,7 +302,7 @@ static void dg_load(DGModel *m, const char *dir) {
     }
 }
 
-static void dg_unmap_shards(DGModel *m) {
+JB_INTERNAL void dg_unmap_shards(DGModel *m) {
     for (int i = 0; i < m->nshard; i++)
         unmap_file(&m->shard[i].file);
     memset(m->shard, 0, sizeof m->shard);
@@ -487,7 +310,7 @@ static void dg_unmap_shards(DGModel *m) {
 
 /* Device memory is not tracked by error frames, so a failed load releases it
  * here, like the mapped shards. */
-static void dg_release_accel(DGModel *m) {
+JB_INTERNAL void dg_release_accel(DGModel *m) {
     const DGAccelOps *a = m->accel;
     if (!a)
         return;
@@ -507,8 +330,6 @@ static void dg_release_accel(DGModel *m) {
     m->weights = m->embedding = 0;
     m->accel = NULL;
 }
-
-static DGTensor *dg_layer_tensor(DGModel *m, int l, const char *tail);
 
 /* The BF16 tensors a layer uses on the accelerator. */
 static const char *const dg_accel_tensors[] = {
@@ -546,15 +367,11 @@ static DGDevice dg_place(const DGAccelOps *a, DGDevice base, size_t *at, const v
     return p;
 }
 
-static DGNvMatrix dg_nvfp4_matrix(const DGTensor *w, const DGTensor *s, const DGTensor *g, int rows,
-                                  int cols);
-static void dg_prepare_exact_model(DGModel *m);
-
 /* Places every expert matrix and every layer tensor in one device
  * allocation, or none: allocations are slow one at a time, and a device that
  * cannot hold them all leaves the model on the CPU kernels. A first pass
  * sizes the allocation and a second fills it. */
-static void dg_upload_model(DGModel *m) {
+JB_INTERNAL void dg_upload_model(DGModel *m) {
     const DGAccelOps *a = m->nvfp4 ? dg_accel() : NULL;
     if (!a)
         return;
@@ -610,7 +427,7 @@ static void dg_upload_model(DGModel *m) {
     }
 }
 
-static void dg_free(DGModel *m) {
+JB_INTERNAL void dg_free(DGModel *m) {
     dg_release_accel(m);
     jb_release(m->exact_weights);
     for (int i = 0; i < m->nshard; i++)
@@ -691,7 +508,7 @@ static void dgt_validate_configuration(const char *j, JTok *t, int nt) {
         die("unsupported DiffusionGemma tokenizer configuration");
 }
 
-static void dgt_load(DGTokenizer *d, const char *dir) {
+JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir) {
     memset(d, 0, sizeof *d);
     char path[768];
     jb_path(path, sizeof path, "%s/tokenizer.json", dir);
@@ -834,7 +651,7 @@ static void dgt_load(DGTokenizer *d, const char *dir) {
     jb_release(j);
 }
 
-static void dgt_free(DGTokenizer *d) {
+JB_INTERNAL void dgt_free(DGTokenizer *d) {
     jb_release(d->vocab_data);
     jb_release(d->vocab);
     jb_release(d->by_id);
@@ -952,7 +769,7 @@ static void dgt_piece(DGTokenizer *d, const char *s, size_t n, Tokens *out) {
     jb_arena_free(&scratch);
 }
 
-static Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
+JB_INTERNAL Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
     Tokens out = {0};
     size_t n = strlen(s), plain = 0, i = 0;
     while (i < n) {
@@ -1001,24 +818,7 @@ static Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
     return out;
 }
 
-typedef struct {
-    float *k, *v;
-    int n;
-} DGKV;
-
-typedef struct {
-    char *schema;
-    int *ids, n;
-    DGKV kv[DG_L];
-    JBArena metadata, kv_storage;
-} DGPrefixCache;
-
-typedef struct {
-    uint32_t mt[624];
-    int at;
-} DGMT;
-
-static void dg_mt_seed(DGMT *r, uint32_t seed) {
+JB_INTERNAL void dg_mt_seed(DGMT *r, uint32_t seed) {
     r->mt[0] = 19650218u;
     for (int i = 1; i < 624; i++)
         r->mt[i] = 1812433253u * (r->mt[i - 1] ^ (r->mt[i - 1] >> 30)) + i;
@@ -1062,7 +862,7 @@ static uint32_t dg_mt_u32(DGMT *r) {
     return y;
 }
 
-static uint32_t dg_mt_vocab(DGMT *r) {
+JB_INTERNAL uint32_t dg_mt_vocab(DGMT *r) {
     uint32_t x;
     do {
         x = dg_mt_u32(r) >> 13;
@@ -1070,14 +870,14 @@ static uint32_t dg_mt_vocab(DGMT *r) {
     return x;
 }
 
-static float dg_bf(const uint8_t *p) {
+JB_INTERNAL float dg_bf(const uint8_t *p) {
     uint32_t u = (uint32_t)p[0] << 16 | (uint32_t)p[1] << 24;
     float f;
     memcpy(&f, &u, 4);
     return f;
 }
 
-static float dg_at(const DGTensor *t, uint64_t i) {
+JB_INTERNAL float dg_at(const DGTensor *t, uint64_t i) {
     return dg_bf(t->data + i * 2);
 }
 
@@ -1086,7 +886,7 @@ static float dg_at(const DGTensor *t, uint64_t i) {
  * value is exact in float, so this equals the ldexpf formulation for all 256
  * inputs (the selftest checks each), at a fraction of the cost on the NVFP4
  * scale and quantization paths. */
-static float dg_f8e4m3(uint8_t u) {
+JB_INTERNAL float dg_f8e4m3(uint8_t u) {
     uint32_t e = (u >> 3) & 15, m = u & 7, bits;
     float x;
     if (e) {

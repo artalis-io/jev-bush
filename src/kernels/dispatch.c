@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
+#include "core/internal.h"
+
 #if defined(JB_HAVE_AVX2)
 static int jb_cpu_has_avx2(void) {
 #if defined(JB_SCALAR)
@@ -21,7 +23,7 @@ static int jb_cpu_has_avx2(void) {
 #endif
 
 #if defined(JB_HAVE_AVX512)
-static int jb_cpu_has_avx512(void) {
+JB_INTERNAL int jb_cpu_has_avx512(void) {
 #if defined(JB_SCALAR)
     return 0;
 #elif (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
@@ -35,7 +37,7 @@ static int jb_cpu_has_avx512(void) {
 }
 #endif
 
-static const DGKernelOps *dg_kernels(void) {
+JB_INTERNAL const DGKernelOps *dg_kernels(void) {
     (void)dg_nvfp4_qdq_parallel;
     static _Atomic(const DGKernelOps *) cache;
     static const DGKernelOps scalar = {

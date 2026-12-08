@@ -297,7 +297,7 @@ def main():
             subprocess.run(
                 [
                     "cc", "-O3", "-march=native", "-std=c11", "-fopenmp",
-                    "-fPIC", "-shared", "-DJB_NO_MAIN", str(root / "jb.c"),
+                    "-fPIC", "-shared", "-DJB_NO_MAIN", str(root / "dist" / "jb.c"),
                     "-lm", "-o", library,
                 ],
                 check=True,

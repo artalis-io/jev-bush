@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
-#include "../jb.h"
+#include "jb.h"
 
 #include <stdint.h>
 #include <stdio.h>

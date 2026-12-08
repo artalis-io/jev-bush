@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
+#include "core/internal.h"
+
 /* NEON backend (AArch64). Each vector lane computes one output row (or one
  * attention key), and each lane accumulates in the reference kernels' order
  * with a separate multiply and add. Strict builds therefore match the
@@ -27,8 +29,8 @@ static int dg_neon_row(int r0, int i, int rows) {
     return r0 + i < rows ? r0 + i : rows - 1;
 }
 
-static void dg_mm_data_neon(const uint8_t *data, const float *x, float *y, int tokens, int rows,
-                            int cols) {
+JB_INTERNAL void dg_mm_data_neon(const uint8_t *data, const float *x, float *y, int tokens,
+                                 int rows, int cols) {
     int blocks = (rows + 3) / 4, c4 = cols & ~3;
     {
         int rb;
@@ -172,8 +174,8 @@ static void dg_nvfp4_rows4_neon(const DGNvMatrix *m, const float *x, int r0, int
     }
 }
 
-static void dg_nvfp4_mm_neon(const uint8_t *wd, const uint8_t *sd, float global, const float *x,
-                             float *y, int tokens, int rows, int cols) {
+JB_INTERNAL void dg_nvfp4_mm_neon(const uint8_t *wd, const uint8_t *sd, float global,
+                                  const float *x, float *y, int tokens, int rows, int cols) {
     DGNvMatrix m = {.w = wd, .s = sd, .global = global};
     int blocks = (rows + 3) / 4;
     {
@@ -201,8 +203,8 @@ static void dg_nvfp4_mm_neon(const uint8_t *wd, const uint8_t *sd, float global,
 
 /* Gate and up products for the same four rows, then GELU, in one parallel
  * region; each value is the one the separate steps compute. */
-static void dg_nvfp4_gated_neon(const DGNvMatrix *gate, const DGNvMatrix *up, const float *x,
-                                float *g, float *h, int tokens, int rows, int cols) {
+JB_INTERNAL void dg_nvfp4_gated_neon(const DGNvMatrix *gate, const DGNvMatrix *up, const float *x,
+                                     float *g, float *h, int tokens, int rows, int cols) {
     (void)g;
     int blocks = (rows + 3) / 4;
     {
@@ -234,8 +236,8 @@ static void dg_nvfp4_gated_neon(const DGNvMatrix *gate, const DGNvMatrix *up, co
  * lane sums (double)a[i] * b[i] in index order like dg_dot_ref, and a
  * product of two floats is exact in double, so the sums match it bit for
  * bit. Keys past the end repeat the last key and are not stored. */
-static void dg_dots_neon(const float *a, const float *b, size_t stride, int keys, int n,
-                         float *out) {
+JB_INTERNAL void dg_dots_neon(const float *a, const float *b, size_t stride, int keys, int n,
+                              float *out) {
     int n4 = n & ~3;
     for (int j0 = 0; j0 < keys; j0 += DG_NEON_KEYS) {
         int valid = keys - j0 < DG_NEON_KEYS ? keys - j0 : DG_NEON_KEYS;
@@ -268,7 +270,7 @@ static void dg_dots_neon(const float *a, const float *b, size_t stride, int keys
     }
 }
 
-static void dg_rms_neon(float *y, const float *x, const DGTensor *scale, int n) {
+JB_INTERNAL void dg_rms_neon(float *y, const float *x, const DGTensor *scale, int n) {
     float q = dg_rms_inverse(x, n);
     int i = 0;
     if (scale)

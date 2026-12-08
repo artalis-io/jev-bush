@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
+#include "core/internal.h"
+
 /* Strict AVX-512 assigns one output row to each vector lane. Columns are
  * consequently accumulated in exactly the scalar reference order. These
  * load-time images make the 16 rows contiguous for every column; NVFP4
  * keeps its nibbles packed and expands its block scales to lane vectors. */
 #if defined(JB_HAVE_AVX512) && JB_STRICT_MATH
-enum { DG_EXACT_ROWS = 16 };
-
 static size_t dg_exact_place(size_t *at, size_t bytes) {
     *at = jb_align_up(*at, 64);
     size_t p = *at;
@@ -13,7 +13,7 @@ static size_t dg_exact_place(size_t *at, size_t bytes) {
     return p;
 }
 
-static void dg_exact_pack_bf16(DGTensor *t) {
+JB_INTERNAL void dg_exact_pack_bf16(DGTensor *t) {
     int rows = (int)t->shape[0], cols = (int)t->shape[1];
     for (int r = 0; r < rows; r += DG_EXACT_ROWS)
         for (int c = 0; c < cols; c++)
@@ -23,7 +23,7 @@ static void dg_exact_pack_bf16(DGTensor *t) {
                        t->data + ((size_t)(r + lane) * cols + c) * 2, 2);
 }
 
-static void dg_exact_pack_nvfp4(DGTensor *w, DGTensor *s, int rows, int cols) {
+JB_INTERNAL void dg_exact_pack_nvfp4(DGTensor *w, DGTensor *s, int rows, int cols) {
     for (int r = 0; r < rows; r += DG_EXACT_ROWS) {
         for (int c = 0; c < cols; c++)
             for (int lane = 0; lane < DG_EXACT_ROWS / 2; lane++) {
@@ -43,7 +43,7 @@ static void dg_exact_pack_nvfp4(DGTensor *w, DGTensor *s, int rows, int cols) {
     }
 }
 
-static void dg_prepare_exact_model(DGModel *m) {
+JB_INTERNAL void dg_prepare_exact_model(DGModel *m) {
     if (m->accel || strcmp(dg_kernels()->name, "avx512-exact"))
         return;
     size_t bytes = 0;
@@ -88,7 +88,7 @@ static void dg_prepare_exact_model(DGModel *m) {
     }
 }
 #else
-static void dg_prepare_exact_model(DGModel *m) {
+JB_INTERNAL void dg_prepare_exact_model(DGModel *m) {
     (void)m;
 }
 #endif
@@ -101,8 +101,8 @@ static JB_TARGET_AVX512 __m512 dg_bf16x16(const uint8_t *p) {
 }
 
 #if JB_STRICT_MATH
-static JB_TARGET_AVX512 void dg_mm_exact_avx512(const uint8_t *data, const float *x, float *y,
-                                                int tokens, int rows, int cols) {
+JB_INTERNAL JB_TARGET_AVX512 void dg_mm_exact_avx512(const uint8_t *data, const float *x, float *y,
+                                                     int tokens, int rows, int cols) {
     int rt;
 #ifdef _OPENMP
     JB_OMP();
@@ -153,14 +153,14 @@ static JB_TARGET_AVX512 __m512 dg_f8e4m3x16(const uint8_t *p) {
 }
 
 #ifndef JB_NO_MAIN
-static JB_TARGET_AVX512 void dg_f8e4m3x16_store(float *out, const uint8_t *p) {
+JB_INTERNAL JB_TARGET_AVX512 void dg_f8e4m3x16_store(float *out, const uint8_t *p) {
     _mm512_storeu_ps(out, dg_f8e4m3x16(p));
 }
 #endif
 
-static JB_TARGET_AVX512 void dg_nvfp4_exact_avx512(const uint8_t *wd, const uint8_t *sd,
-                                                   float global, const float *x, float *y,
-                                                   int tokens, int rows, int cols) {
+JB_INTERNAL JB_TARGET_AVX512 void dg_nvfp4_exact_avx512(const uint8_t *wd, const uint8_t *sd,
+                                                        float global, const float *x, float *y,
+                                                        int tokens, int rows, int cols) {
     static const float lut[16] = {0, .5f, 1, 1.5f, 2, 3, 4, 6, 0, -.5f, -1, -1.5f, -2, -3, -4, -6};
     __m512 table = _mm512_loadu_ps(lut);
     int rt;
@@ -200,8 +200,8 @@ static JB_TARGET_AVX512 void dg_nvfp4_exact_avx512(const uint8_t *wd, const uint
 }
 #endif
 
-static JB_TARGET_AVX512 void dg_mm_data_avx512(const uint8_t *data, const float *x, float *y,
-                                               int tokens, int rows, int cols) {
+JB_INTERNAL JB_TARGET_AVX512 void dg_mm_data_avx512(const uint8_t *data, const float *x, float *y,
+                                                    int tokens, int rows, int cols) {
     if (rows % 2)
         die("AVX-512 matrix row count must be even");
     {
@@ -260,7 +260,7 @@ static JB_TARGET_AVX512 void dg_mm_data_avx512(const uint8_t *data, const float 
 
 /* Match each packed weight byte: low-nibble activations, then high. This
  * one-time swizzle removes two activation permutes per expert row/tile. */
-static void dg_nvfp4_swizzle(float *out, int tokens, int cols) {
+JB_INTERNAL void dg_nvfp4_swizzle(float *out, int tokens, int cols) {
     for (int t = 0; t < tokens; t++)
         for (int c = 0; c < cols; c += 32) {
             float *y = out + (size_t)t * cols + c, tmp[32];
@@ -272,15 +272,16 @@ static void dg_nvfp4_swizzle(float *out, int tokens, int cols) {
         }
 }
 
-static void dg_nvfp4_qdq_avx512(float *out, const float *in, int tokens, int cols, float base) {
+JB_INTERNAL void dg_nvfp4_qdq_avx512(float *out, const float *in, int tokens, int cols,
+                                     float base) {
     dg_nvfp4_qdq_ref(out, in, tokens, cols, base);
     dg_nvfp4_swizzle(out, tokens, cols);
 }
 
 /* x in the dg_nvfp4_swizzle layout; rows must be even. */
-static JB_TARGET_AVX512 void dg_nvfp4_mm_avx512(const uint8_t *wd, const uint8_t *sd, float global,
-                                                const float *x, float *y, int tokens, int rows,
-                                                int cols) {
+JB_INTERNAL JB_TARGET_AVX512 void dg_nvfp4_mm_avx512(const uint8_t *wd, const uint8_t *sd,
+                                                     float global, const float *x, float *y,
+                                                     int tokens, int rows, int cols) {
     static const float lut[16] = {0, .5f, 1, 1.5f, 2, 3, 4, 6, 0, -.5f, -1, -1.5f, -2, -3, -4, -6};
     __m512 table = _mm512_loadu_ps(lut);
     {
@@ -337,7 +338,8 @@ static JB_TARGET_AVX512 void dg_nvfp4_mm_avx512(const uint8_t *wd, const uint8_t
     }
 }
 
-static JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const DGTensor *scale, int n) {
+JB_INTERNAL JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const DGTensor *scale,
+                                                int n) {
     __m512d a = _mm512_setzero_pd(), b = a, c = a, d = a;
     int i = 0;
     for (; i + 31 < n; i += 32) {
@@ -368,7 +370,7 @@ static JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const DGTen
         y[i] = x[i] * q * (scale ? dg_at(scale, i) : 1.0f);
 }
 
-static JB_TARGET_AVX512 double dg_dot_avx512(const float *a, const float *b, int n) {
+JB_INTERNAL JB_TARGET_AVX512 double dg_dot_avx512(const float *a, const float *b, int n) {
     __m512d s0 = _mm512_setzero_pd(), s1 = s0;
     int i = 0;
     for (; i + 15 < n; i += 16) {

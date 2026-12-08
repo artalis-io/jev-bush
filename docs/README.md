@@ -2,11 +2,12 @@
 
 | Task | Start here |
 | --- | --- |
-| Build, use the CLI or embed the library | [Project README](../README.md) · [`jb.h`](../jb.h) · [`examples/library.c`](../examples/library.c) |
+| Build, use the CLI or embed the library | [Project README](../README.md) · [`include/jb.h`](../include/jb.h) · [`examples/library.c`](../examples/library.c) |
 | Understand ownership and layout | [Project structure](project-structure.md) · [Naming](naming.md) · [Agent guide](../AGENTS.md) |
 | See what is planned | [Roadmap](roadmap.md) |
 | Inkleberry parity and serving design | [Inkleberry parity](design/inkleberry-parity.md) · [Shared serving components](design/shared-serving-components.md) |
 | CPU performance research | [CPU performance research plan](design/cpu-performance.md) |
+| Evaluate against OpenJev | [`eval/`](../eval/README.md) |
 | Established results and golden fixture | [`benchmarks/established-results.json`](../benchmarks/established-results.json) · [`benchmarks/golden-fixture.json`](../benchmarks/golden-fixture.json) |
 | Licensing and provenance | [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [Third-party provenance](../THIRD_PARTY.md) |
 

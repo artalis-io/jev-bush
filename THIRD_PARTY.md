@@ -13,7 +13,7 @@ the generated amalgamation, and the repository tooling.
 | CUDA driver and NVRTC | Operator's installed NVIDIA driver/toolkit | Loaded at run time. Not vendored or redistributed; NVIDIA terms apply separately |
 | OpenMP runtime | Operator's compiler toolchain | Optional. Linked only when `OMPFLAGS` enables it |
 | DiffusionGemma checkpoints and tokenizer | `google/diffusiongemma-26B-A4B-it`, `nvidia/DiffusionGemma-26B-A4B-IT-NVFP4` | External operator-supplied inputs. Never committed or packaged |
-| OpenJev typed-decisions evaluation data | `LocalLLaMA/typed-decisions` | Downloaded by `tools/fetch_openjev.py` on demand. Not committed |
+| OpenJev typed-decisions evaluation data | `LocalLLaMA/typed-decisions` | Downloaded by `eval/fetch_openjev.py` on demand. Not committed |
 
 No third-party source is vendored today. Serving (see
 [the parity roadmap](docs/roadmap.md)) will add pinned Keel and yyjson trees

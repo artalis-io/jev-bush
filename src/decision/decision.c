@@ -1,8 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
-typedef struct {
-    char *p;
-    size_t n, cap, limit;
-} DGBuf;
+#include "core/internal.h"
 
 static void db_need(DGBuf *b, size_t add) {
     if (b->limit && (b->n > b->limit || add > b->limit - b->n))
@@ -22,14 +19,14 @@ static void db_need(DGBuf *b, size_t add) {
     }
 }
 
-static void db_mem(DGBuf *b, const char *p, size_t n) {
+JB_INTERNAL void db_mem(DGBuf *b, const char *p, size_t n) {
     db_need(b, n);
     memcpy(b->p + b->n, p, n);
     b->n += n;
     b->p[b->n] = 0;
 }
 
-static void db_ch(DGBuf *b, char c) {
+JB_INTERNAL void db_ch(DGBuf *b, char c) {
     db_need(b, 1);
     b->p[b->n++] = c;
     b->p[b->n] = 0;
@@ -115,17 +112,17 @@ static int jb_numeric_format(char *out, size_t size, double value, int milliseco
 #endif
 }
 
-static void db_number(DGBuf *b, double value) {
+JB_INTERNAL void db_number(DGBuf *b, double value) {
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, value, 0));
 }
 
-static void db_millis(DGBuf *b, double ms) {
+JB_INTERNAL void db_millis(DGBuf *b, double ms) {
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, ms, 1));
 }
 
-static void db_json_string(DGBuf *b, const char *s, int ascii) {
+JB_INTERNAL void db_json_string(DGBuf *b, const char *s, int ascii) {
     db_ch(b, '"');
     size_t n = strlen(s), i = 0;
     while (i < n) {
@@ -168,8 +165,8 @@ static int dg_key_cmp(const void *a, const void *b) {
     return strcmp(((const DGKey *)a)->key, ((const DGKey *)b)->key);
 }
 
-static void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at, int sort_keys,
-                          int ascii) {
+JB_INTERNAL void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at, int sort_keys,
+                               int ascii) {
     if (t[at].type == JT_STRING) {
         char *s = jt_string(j, &t[at]);
         db_json_string(b, s, ascii);
@@ -240,7 +237,7 @@ static int dg_py_space(uint32_t c) {
            c == 0x202f || c == 0x205f || c == 0x3000;
 }
 
-static char *dg_text_of(const char *j, JTok *t, int nt, int at) {
+JB_INTERNAL char *dg_text_of(const char *j, JTok *t, int nt, int at) {
     if (t[at].type != JT_STRING) {
         if (jt_literal(j, &t[at], "null"))
             return xstrdup("");
@@ -270,7 +267,7 @@ static uint32_t dg_rotr(uint32_t x, int n) {
     return (x >> n) | (x << (32 - n));
 }
 
-static void dg_sha256(const uint8_t *p, size_t n, uint8_t out[32]) {
+JB_INTERNAL void dg_sha256(const uint8_t *p, size_t n, uint8_t out[32]) {
     static const uint32_t k[64] = {
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
         0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
@@ -332,7 +329,7 @@ static void dg_sha256(const uint8_t *p, size_t n, uint8_t out[32]) {
 }
 
 #ifndef JB_NO_MAIN
-static char *read_all(const char *path, size_t *nn) {
+JB_INTERNAL char *read_all(const char *path, size_t *nn) {
     FILE *f = fopen(path, "rb");
     if (!f)
         die2("open", path);
@@ -353,7 +350,7 @@ static char *read_all(const char *path, size_t *nn) {
 }
 #endif
 
-static void normalize_scores(const double *score, int n, double *prob) {
+JB_INTERNAL void normalize_scores(const double *score, int n, double *prob) {
     if (n < 2)
         die("at least two candidate scores required");
     double mx = score[0];
@@ -401,19 +398,12 @@ static int direct_keys(const JTok *t, int nt, int obj, int *keys, int max) {
 }
 
 typedef struct {
-    int key, criteria, nc;
-    char *kind;
-    char **cand, **label;
-    double *prob;
-} DecisionWork;
-
-typedef struct {
     Tokens base;
     int start, count;
 } DGCanvas;
 
 /* OpenJev's candidate label order: A-Z, a-z, then AA, AB, ... */
-static void dg_choice_candidate(int ci, char label[3]) {
+JB_INTERNAL void dg_choice_candidate(int ci, char label[3]) {
     label[0] = label[1] = label[2] = 0;
     if (ci < 26)
         label[0] = (char)('A' + ci);
@@ -467,7 +457,7 @@ static char *dg_instruction(const char *j, JTok *t, int nt, int qo) {
     return i < 0 ? xstrdup("Answer about the state.") : dg_text_of(j, t, nt, i);
 }
 
-static char *dg_system_prompt(const char *qj, JTok *qt, int qnt, DecisionWork *w, int nq) {
+JB_INTERNAL char *dg_system_prompt(const char *qj, JTok *qt, int qnt, DecisionWork *w, int nq) {
     static const char intro[] =
         "Answer a fixed set of questions about the state the user provides. Each question lists "
         "its allowed answers; reply with exactly one label per question.\n";
@@ -706,15 +696,7 @@ static jb_result *dg_typed_answers(const char *qj, JTok *qt, DecisionWork *w, in
     return result;
 }
 
-typedef struct {
-    const char *j, *qj;
-    JTok *t, *qt;
-    int nt, qnt, si, qroot, requested;
-    int separate_qtokens;
-    char *state, *reqid, *qowned;
-} DGRequest;
-
-static void dg_request_parse(DGRequest *r, const char *j, size_t len) {
+JB_INTERNAL void dg_request_parse(DGRequest *r, const char *j, size_t len) {
     memset(r, 0, sizeof *r);
     r->j = j;
     int nt;
@@ -782,7 +764,7 @@ static void dg_request_parts(DGRequest *r, const char *state_json, size_t state_
         die("session schema must be a JSON object");
 }
 
-static void dg_request_free(DGRequest *r) {
+JB_INTERNAL void dg_request_free(DGRequest *r) {
     jb_release(r->state);
     jb_release(r->reqid);
     if (r->qowned) {
@@ -793,7 +775,7 @@ static void dg_request_free(DGRequest *r) {
     jb_release(r->t);
 }
 
-static uint32_t dg_request_seed(const DGRequest *r) {
+JB_INTERNAL uint32_t dg_request_seed(const DGRequest *r) {
     DGBuf seed_json = {0};
     db_ch(&seed_json, '[');
     dg_json_value(&seed_json, r->j, r->t, r->nt, r->si, 1, 1);
@@ -807,7 +789,7 @@ static uint32_t dg_request_seed(const DGRequest *r) {
            digest[3];
 }
 
-static DecisionWork *dg_questions(const DGRequest *r, char **choice_label, int *nq_out) {
+JB_INTERNAL DecisionWork *dg_questions(const DGRequest *r, char **choice_label, int *nq_out) {
     const char *qj = r->qj;
     JTok *qt = r->qt;
     int qnt = r->qnt;
@@ -862,7 +844,7 @@ static DecisionWork *dg_questions(const DGRequest *r, char **choice_label, int *
     return w;
 }
 
-static void dg_questions_free(DecisionWork *w, int nq) {
+JB_INTERNAL void dg_questions_free(DecisionWork *w, int nq) {
     for (int x = 0; x < nq; x++) {
         for (int i = 0; i < w[x].nc; i++) {
             jb_release(w[x].cand[i]);
@@ -876,7 +858,7 @@ static void dg_questions_free(DecisionWork *w, int nq) {
     jb_release(w);
 }
 
-static void dg_schema_validate(DGTokenizer *tokenizer, const char *json, size_t length) {
+JB_INTERNAL void dg_schema_validate(DGTokenizer *tokenizer, const char *json, size_t length) {
     DGRequest request = {0};
     request.qj = json;
     request.qt = json_tokens(json, length, &request.qnt);
@@ -915,7 +897,7 @@ static void dg_schema_validate(DGTokenizer *tokenizer, const char *json, size_t 
 }
 
 #ifndef JB_NO_MAIN
-static char *dg_answer_template(DecisionWork *w, int nq, const int *pick) {
+JB_INTERNAL char *dg_answer_template(DecisionWork *w, int nq, const int *pick) {
     char *a = dg_answer_text(w, nq, pick);
     DGBuf b = {0};
     db_fmt(&b, "<|channel>thought\n<channel|>%s", a);
@@ -1375,20 +1357,20 @@ static int dg_systemone_execute(DGModel *m, DGTokenizer *tok, DGJob *prepared,
     return 0;
 }
 
-static int dg_systemone(DGModel *m, DGTokenizer *tok, const char *j, size_t len,
-                        DGPrefixCache *prefix_cache, DGWorkspace *workspace, char **output,
-                        size_t *output_length, jb_result **typed_result) {
+JB_INTERNAL int dg_systemone(DGModel *m, DGTokenizer *tok, const char *j, size_t len,
+                             DGPrefixCache *prefix_cache, DGWorkspace *workspace, char **output,
+                             size_t *output_length, jb_result **typed_result) {
     DGJob job;
     dg_job_prepare(&job, tok, j, len);
     return dg_systemone_execute(m, tok, &job, prefix_cache, workspace, output, output_length,
                                 typed_result);
 }
 
-static int dg_systemone_parts(DGModel *m, DGTokenizer *tok, const char *state_json,
-                              size_t state_length, const char *id, size_t id_length,
-                              const char *questions_json, size_t questions_length, uint32_t samples,
-                              DGPrefixCache *prefix_cache, DGWorkspace *workspace,
-                              jb_result **typed_result) {
+JB_INTERNAL int dg_systemone_parts(DGModel *m, DGTokenizer *tok, const char *state_json,
+                                   size_t state_length, const char *id, size_t id_length,
+                                   const char *questions_json, size_t questions_length,
+                                   uint32_t samples, DGPrefixCache *prefix_cache,
+                                   DGWorkspace *workspace, jb_result **typed_result) {
     DGJob job;
     dg_job_prepare_parts(&job, tok, state_json, state_length, id, id_length, questions_json,
                          questions_length, samples);
@@ -1536,9 +1518,10 @@ static int dg_system_batch_execute(DGModel *m, int batch, DGPrefixCache *prefix,
     return 1;
 }
 
-static int dg_system_batch(DGModel *m, DGTokenizer *tok, const char *const *row, const size_t *len,
-                           int batch, DGPrefixCache *prefix, DGWorkspace *workspace, char **output,
-                           size_t *output_length, jb_result **typed_result) {
+JB_INTERNAL int dg_system_batch(DGModel *m, DGTokenizer *tok, const char *const *row,
+                                const size_t *len, int batch, DGPrefixCache *prefix,
+                                DGWorkspace *workspace, char **output, size_t *output_length,
+                                jb_result **typed_result) {
     if (batch < 2 || !prefix || !prefix->schema)
         return 0;
     DGJob *job = xcalloc((size_t)batch, sizeof *job);
@@ -1548,10 +1531,10 @@ static int dg_system_batch(DGModel *m, DGTokenizer *tok, const char *const *row,
                                    typed_result);
 }
 
-static int dg_system_batch_parts(DGModel *m, DGTokenizer *tok, const jb_input *input, int batch,
-                                 const char *questions_json, size_t questions_length,
-                                 DGPrefixCache *prefix, DGWorkspace *workspace,
-                                 jb_result **typed_result) {
+JB_INTERNAL int dg_system_batch_parts(DGModel *m, DGTokenizer *tok, const jb_input *input,
+                                      int batch, const char *questions_json,
+                                      size_t questions_length, DGPrefixCache *prefix,
+                                      DGWorkspace *workspace, jb_result **typed_result) {
     if (batch < 2 || !prefix || !prefix->schema)
         return 0;
     DGJob *job = xcalloc((size_t)batch, sizeof *job);

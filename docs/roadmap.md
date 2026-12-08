@@ -27,8 +27,8 @@ serving machinery. Adopted 8 December 2026.
 
 | # | Phase | Status |
 | --- | --- | --- |
-| 1 | Governance, license and docs skeleton | **Done**, pending review |
-| 2 | Layout move to the Inkleberry structure | Not started |
+| 1 | Governance, license and docs skeleton | **Done** (PR #32) |
+| 2 | Layout move to the Inkleberry structure | **Done**, pending review |
 | 3 | Build, install and packaging parity | Not started |
 | 4 | Provider v-table, cancellation and artifact verification | Not started |
 | 5 | Serving: copied core, Keel transport, OpenJev HTTP API, `apps/serve`, `deploy/` | Not started |
@@ -47,16 +47,21 @@ serving machinery. Adopted 8 December 2026.
 
 ### 2. Layout move
 
-- `src/*.inc` → separate translation units under `src/{core,platform,model,
-  kernels,cuda,engine,decision,infer}/` with a private `internal.h`.
-- `jb.h` → `include/jb.h`. CLI → `cli/main.c`. Self-tests and kernel benchmark
-  → `test/`.
-- Generated amalgamation → `dist/jb.c` + `dist/jb.h`. The README one-file
-  build becomes `cc dist/jb.c`.
-- `config/sources.mk`, `mk/toolchain.mk`, `mk/qualification.mk`.
-- OpenJev evaluation tools → `eval/`. `.gitignore` currently ignores `/eval/`;
-  move that ignore to `eval/data/`.
-- Gate: strict golden and all existing CI jobs unchanged.
+- `src/*.inc` → separate translation units under `src/{core,model,kernels,
+  cuda,engine,decision,infer}/`, sharing `src/core/internal.h` and one private
+  header per area. Shared internals are `JB_INTERNAL`.
+- `jb.h` → `include/jb.h`. CLI and self-tests → `cli/main.c`.
+- Generated amalgamation → `dist/jb.c` + `dist/jb.h`; every shipped build uses
+  it. `make check` also builds and self-tests `jb-modular`.
+- `config/sources.mk` (canonical source order, read by the amalgamator) and
+  `mk/toolchain.mk`.
+- OpenJev evaluation tools → `eval/`; only `eval/data/` and JSONL are ignored.
+- Verified: byte-identical machine code against the previous `jb.c` across
+  strict, fast-math, CUDA, OpenMP, scalar, AVX2-only, shared and profiling
+  builds on arm64 and x86-64.
+- Deferred: `src/platform/` extraction (phase 3–4, with the provider work);
+  splitting self-tests out of `cli/main.c` into `test/` (phase 3);
+  `mk/qualification.mk` (phase 6, once model-backed Make targets exist).
 
 ### 3. Build, install and packaging parity
 

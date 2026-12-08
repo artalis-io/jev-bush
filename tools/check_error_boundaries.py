@@ -50,8 +50,8 @@ def path_to(graph, root, targets, barriers=frozenset()):
 
 
 def main():
-    source_path = sys.argv[1] if len(sys.argv) > 1 else "jb.c"
-    header_path = sys.argv[2] if len(sys.argv) > 2 else "jb.h"
+    source_path = sys.argv[1] if len(sys.argv) > 1 else "dist/jb.c"
+    header_path = sys.argv[2] if len(sys.argv) > 2 else "include/jb.h"
     source = strip(open(source_path, encoding="utf-8").read())
     bodies = functions(source)
     graph = {name: calls(body) for name, body in bodies.items()}

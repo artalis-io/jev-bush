@@ -11,9 +11,10 @@ set into a normalized probability distribution. It reads candidate logits
 directly: it never generates free-form text or parses model-written JSON.
 
 The implementation is a small C11 library and CLI specialized for the public
-DiffusionGemma 26B text checkpoints. The checked-in [`jb.c`](jb.c) is a
-generated amalgamation; applications can instead build `libjb` and use the
-public [`jb.h`](jb.h) API. CPU inference needs only a C compiler and `libm`.
+DiffusionGemma 26B text checkpoints. The checked-in
+[`dist/jb.c`](dist/jb.c) and [`dist/jb.h`](dist/jb.h) are a generated two-file
+distribution; applications can instead build `libjb` and use the public
+[`include/jb.h`](include/jb.h) API. CPU inference needs only a C compiler and `libm`.
 OpenMP is optional.
 
 ```mermaid
@@ -75,7 +76,7 @@ Or build the amalgamation directly on Linux:
 
 ```sh
 cc -O3 -march=native -std=c11 -Wall -Wextra -pedantic \
-  -fopenmp jb.c -lm -o jb
+  -fopenmp dist/jb.c -lm -o jb
 ```
 
 For the evaluated fast-math build, add `-ffast-math`. Fast math can change
@@ -86,17 +87,17 @@ Useful build variants:
 
 ```sh
 # Portable scalar reference
-cc -O3 -DJB_SCALAR -std=c11 jb.c -lm -o jb
+cc -O3 -DJB_SCALAR -std=c11 dist/jb.c -lm -o jb
 
 # AVX2/FMA binary with no AVX-512 code
 cc -O3 -mavx2 -mfma -mno-avx512f -DJB_AVX2_ONLY \
-  -std=c11 -fopenmp jb.c -lm -o jb
+  -std=c11 -fopenmp dist/jb.c -lm -o jb
 
 # macOS, portable CPU build
-cc -O3 -std=c11 jb.c -lm -o jb
+cc -O3 -std=c11 dist/jb.c -lm -o jb
 
 # Windows, from a Visual Studio developer prompt
-cl /O2 /std:c11 /experimental:c11atomics jb.c
+cl /O2 /std:c11 /experimental:c11atomics dist/jb.c
 ```
 
 On GCC and Clang x86 builds, runtime dispatch selects AVX-512, AVX2, or scalar
@@ -109,7 +110,7 @@ driver and NVRTC at runtime:
 
 ```sh
 cc -O3 -march=native -DJB_CUDA -std=c11 -fopenmp \
-  jb.c -lm -ldl -lpthread -o jb
+  dist/jb.c -lm -ldl -lpthread -o jb
 ```
 
 Without a suitable driver, NVRTC, or device it falls back to CPU kernels. A
@@ -222,7 +223,7 @@ permits one active call at a time. Results own their data and are released with
 `jb_model_load_ex` accepts custom allocator and logger callbacks. Public
 structures carry `struct_size` and API-version fields where ABI negotiation is
 needed. Functions return `jb_status`; inspect `jb_session_last_error` for a
-session operation or thread-local `jb_last_error` otherwise. See [`jb.h`](jb.h)
+session operation or thread-local `jb_last_error` otherwise. See [`include/jb.h`](include/jb.h)
 for the complete ownership, error, and callback contracts.
 
 Install the library, header, and `pkg-config` metadata with:
@@ -262,23 +263,30 @@ changing strict results.
 
 ## Architecture
 
-The readable implementation lives in focused include modules and is assembled
-into the distributable root file by `tools/amalgamate.py`:
+Each area of the implementation is its own translation unit under `src/`,
+sharing a private interface through [`src/core/internal.h`](src/core/internal.h).
+`tools/amalgamate.py` joins them, in the order listed in
+[`config/sources.mk`](config/sources.mk), into the generated `dist/jb.c`:
 
-| module | responsibility |
+| path | responsibility |
 |---|---|
-| `src/foundation.inc` | platform, error, cleanup, allocator, and arena primitives |
-| `src/json.inc` | bounded JSON parsing and emission |
-| `src/model.inc` | tokenizer, safetensors validation, mapping, and model ownership |
-| `src/kernels_*.inc` | scalar, AVX2, AVX-512, NEON, and runtime dispatch |
-| `src/cuda.inc` | optional dynamically compiled CUDA operations |
-| `src/engine.inc` | transformer, K/V, attention, FFN, and MoE execution |
-| `src/decision.inc` | OpenJev request semantics and candidate scoring |
-| `src/api.inc` | public typed and JSON library API |
-| `src/cli_tests.inc` | CLI, self-tests, and kernel benchmarks |
+| `include/jb.h` | public C API |
+| `src/core/` | platform, error, cleanup, allocator and arena primitives; bounded JSON |
+| `src/model/` | tokenizer, safetensors validation, mapping, and model ownership |
+| `src/kernels/` | scalar, AVX2, AVX-512, NEON kernels and runtime dispatch |
+| `src/cuda/` | optional dynamically compiled CUDA operations |
+| `src/engine/` | transformer, K/V, attention, FFN, and MoE execution |
+| `src/decision/` | OpenJev request semantics and candidate scoring |
+| `src/infer/` | public typed and JSON library API |
+| `cli/` | CLI, self-tests, and kernel benchmarks |
+| `eval/` | optional OpenJev evaluation tools |
 
-Do not hand-edit generated [`jb.c`](jb.c). After changing a module, run
-`make format` and regenerate it with `make`.
+Every shipped binary and library builds from the amalgamation, where internal
+functions stay `static` in one translation unit. `make check` also builds
+`jb-modular` from the separate translation units and runs its strict
+self-test. Do not hand-edit `dist/`. After changing a module, run `make format`
+and regenerate the distribution with `make`. See the
+[project structure](docs/project-structure.md) for ownership boundaries.
 
 ## Validation
 
@@ -316,14 +324,14 @@ make install-hooks
 The Python evaluation tools use only the standard library:
 
 ```sh
-python3 tools/fetch_openjev.py typed-decisions.jsonl
+python3 eval/fetch_openjev.py eval/data/typed-decisions.jsonl
 
 OMP_NUM_THREADS=32 OMP_PROC_BIND=spread OMP_PLACES=cores \
-  python3 tools/run_openjev_eval.py ./jb MODEL_DIR typed-decisions.jsonl \
-  predictions.jsonl --jobs 2 --samples 1
+  python3 eval/run_openjev_eval.py ./jb MODEL_DIR eval/data/typed-decisions.jsonl \
+  eval/data/predictions.jsonl --jobs 2 --samples 1
 
-python3 tools/score_openjev.py typed-decisions.jsonl predictions.jsonl
-python3 tools/summarize_eval.py predictions.jsonl
+python3 eval/score_openjev.py eval/data/typed-decisions.jsonl eval/data/predictions.jsonl
+python3 eval/summarize_eval.py eval/data/predictions.jsonl
 ```
 
 Set worker and OpenMP thread counts for the machine and avoid oversubscribing
