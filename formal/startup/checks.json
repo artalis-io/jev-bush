@@ -1,0 +1,70 @@
+[
+  {
+    "name": "MC_Failure_0",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Failure_1",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Failure_2",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Failure_3",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Failure_4",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Failure_5",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Failure_6",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Failure_7",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Failure_8",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Hung",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Buggy_EarlyReady",
+    "expect": "SafeReady"
+  },
+  {
+    "name": "MC_Buggy_Release",
+    "expect": "SafeRelease"
+  },
+  {
+    "name": "MC_Buggy_Close",
+    "expect": "SafeClose"
+  },
+  {
+    "name": "MC_Witness_Ready",
+    "expect": "SeenReady"
+  },
+  {
+    "name": "MC_Witness_Failure",
+    "expect": "SeenFailure"
+  },
+  {
+    "name": "MC_Witness_Stop",
+    "expect": "SeenStop"
+  },
+  {
+    "name": "MC_Witness_Release",
+    "expect": "SeenRelease"
+  }
+]

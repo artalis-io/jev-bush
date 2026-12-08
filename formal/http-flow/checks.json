@@ -1,0 +1,122 @@
+[
+  {
+    "name": "one",
+    "expect": "ok"
+  },
+  {
+    "name": "two",
+    "expect": "ok"
+  },
+  {
+    "name": "two-frames",
+    "expect": "ok"
+  },
+  {
+    "name": "errors",
+    "expect": "ok"
+  },
+  {
+    "name": "failures",
+    "expect": "ok"
+  },
+  {
+    "name": "stuck",
+    "expect": "ok"
+  },
+  {
+    "name": "MC_Buggy_Drop",
+    "expect": "NoLoss",
+    "events": [
+      "Blocked"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Replay",
+    "expect": "NoReplay",
+    "events": [
+      "WriteError",
+      "Replay"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Release",
+    "expect": "CleanupBeforeRelease",
+    "events": [
+      "Disconnect",
+      "Retire",
+      "Reclaim"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Begin",
+    "expect": "FailureHasStatus",
+    "events": [
+      "EarlyBegin",
+      "Settled",
+      "FailAbort"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Stall",
+    "expect": "EventuallyReleased",
+    "property": true,
+    "events": [
+      "Blocked"
+    ]
+  },
+  {
+    "name": "witness-blocked",
+    "expect": "NoBlockedWitness",
+    "events": [
+      "Blocked",
+      "Unblock",
+      "Accepted"
+    ]
+  },
+  {
+    "name": "witness-other",
+    "expect": "NoOtherClientWitness",
+    "events": [
+      "Blocked",
+      "Accepted"
+    ]
+  },
+  {
+    "name": "witness-cleanup",
+    "expect": "NoCleanupWitness",
+    "events": [
+      "Retire"
+    ]
+  },
+  {
+    "name": "witness-deferred",
+    "expect": "NoDeferredAbortWitness",
+    "events": [
+      "WriteError"
+    ]
+  },
+  {
+    "name": "witness-error",
+    "expect": "NoErrorReplyWitness",
+    "events": [
+      "ErrorReply",
+      "Complete"
+    ]
+  },
+  {
+    "name": "witness-stall",
+    "expect": "NoStallWitness",
+    "events": [
+      "Blocked",
+      "Stalled"
+    ]
+  },
+  {
+    "name": "witness-reabort",
+    "expect": "NoReabortWitness",
+    "events": [
+      "Stalled",
+      "Stalled"
+    ]
+  }
+]

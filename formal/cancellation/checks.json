@@ -1,0 +1,140 @@
+[
+  {
+    "name": "one",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "two",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "three-layers",
+    "expect": "ok",
+    "events": []
+  },
+  {
+    "name": "MC_Buggy_Late",
+    "expect": "TooLateOnlyAfterTerminal",
+    "events": [
+      "Claim",
+      "CancelLoad",
+      "CancelTooLate"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Exchange",
+    "expect": "AtMostOneAccepted",
+    "events": [
+      "CancelFlagLoad",
+      "CancelFlagLoad",
+      "CancelFlagStore",
+      "CancelFlagStore"
+    ]
+  },
+  {
+    "name": "MC_Buggy_PreCheck",
+    "expect": "EarlyCancelNoDecision",
+    "events": [
+      "CancelExchange",
+      "DecisionStarted"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Classify",
+    "expect": "CancelledImpliesFlag",
+    "events": [
+      "RequestRejected",
+      "TerminalStored"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Release",
+    "expect": "RunningReleased",
+    "events": [
+      "RequestRejected",
+      "SessionReleased"
+    ]
+  },
+  {
+    "name": "MC_Buggy_RunOnce",
+    "expect": "RunOnce",
+    "events": [
+      "TerminalStored",
+      "Claim",
+      "DecisionStarted"
+    ]
+  },
+  {
+    "name": "MC_Buggy_Exclusive",
+    "expect": "OneRunPerSession",
+    "events": [
+      "Claim",
+      "Acquire"
+    ]
+  },
+  {
+    "name": "MC_Witness_AcceptedCompleted",
+    "expect": "NoAcceptedCompleted",
+    "events": [
+      "DecisionComplete",
+      "CancelLoad",
+      "TerminalStored",
+      "CancelExchange"
+    ]
+  },
+  {
+    "name": "MC_Witness_AcceptedCancelled",
+    "expect": "NoAcceptedCancelled",
+    "events": [
+      "DecisionStarted",
+      "CancelExchange",
+      "LayerCancelled"
+    ]
+  },
+  {
+    "name": "MC_Witness_AcceptedFailed",
+    "expect": "NoAcceptedFailed",
+    "events": [
+      "RequestRejected",
+      "CancelLoad",
+      "TerminalStored",
+      "CancelExchange"
+    ]
+  },
+  {
+    "name": "MC_Witness_Early",
+    "expect": "NoEarlyCancel",
+    "events": [
+      "CancelExchange",
+      "PreCheckCancelled"
+    ]
+  },
+  {
+    "name": "MC_Witness_TooLate",
+    "expect": "NoTooLate",
+    "events": [
+      "TerminalStored",
+      "CancelTooLate"
+    ]
+  },
+  {
+    "name": "MC_Witness_Already",
+    "expect": "NoAlreadyRequested",
+    "events": [
+      "CancelExchange",
+      "CancelExchange"
+    ]
+  },
+  {
+    "name": "MC_Witness_BusyRestore",
+    "expect": "NoBusyRestore",
+    "events": [
+      "SessionBusy",
+      "HolderReleased",
+      "Acquire",
+      "DecisionComplete"
+    ]
+  }
+]

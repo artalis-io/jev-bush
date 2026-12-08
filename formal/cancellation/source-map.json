@@ -1,0 +1,12 @@
+{
+  "scope": "One live request on one session: request_cancel's state load and cancel-flag exchange against request_run's state CAS, session claim, flag pre-check, per-layer flag checks, terminal store and session release. Request/session close, serving and CUDA excluded; callers coordinate pointer lifetime.",
+  "files": {
+    "src/infer/provider.c": "31eff20f65d8fdce547ddaddd02befaad3ba8087788dcd738d77b3a5f33171d9",
+    "src/infer/api.h": "1d6327f78b511e2409b2af13648373f05892383cc8d60429044c76fc32929081",
+    "src/infer/api.c": "49e6663f7063a29b7bb04cbb99f365e181ebf7a0e6a18ad70728664792782597",
+    "include/jb_infer.h": "098f0f4cbcae02b50d5dc3fc3e63cc91b6002de82951d004f6f1ebfc22111be3",
+    "docs/inference-abi.md": "fae6492ac8ccd598089e4f8d7e338448dc68851f5e9ea078251b1e913d4e4d4a",
+    "docs/design/provider-abi.md": "97078786cad9f174baa5204d5a0a490bae1014e1117c8c426aee33f461d328d0"
+  },
+  "review": "Adapted from inkleberry 1354ea0 formal/cancellation. Inkleberry's provider seals its control word when the native call returns, so an accepted cancel never completes normally. Jev Bush's provider has no seal: request_cancel loads the state (TOO_LATE once COMPLETED/CANCELLED/FAILED) and otherwise exchanges the flag; request_run CASes PREPARED to RUNNING (else INVALID_STATE), CASes the session's running flag (else stores PREPARED back), skips the library call when the flag is set, and the engine reads the flag before every transformer layer (src/engine/engine.c, outside this mapping). So the model proves what Jev Bush guarantees: TOO_LATE only after a terminal state; at most one ACCEPTED; a cancel accepted before the pre-check means no decision; CANCELLED implies the flag; the session's running flag released on every claimed path; a cancelled run never poisons the session (only inference faults do, per src/infer/api.c); one run per request and per session. The witnesses show an ACCEPTED cancel can still end COMPLETED or FAILED, as docs/inference-abi.md states. All provider atomics are seq_cst; the engine's relaxed flag read only decides which layer stops. The C driver includes the real provider.c over a scripted library double (test/formal_provider.h) that follows api.c's cancel and poisoning rules; it is not the engine."
+}

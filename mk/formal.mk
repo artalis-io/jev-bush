@@ -10,7 +10,8 @@
 # JB_FORMAL_OUTPUT chooses where proof logs and the summary receipt go.
 
 FORMAL_DIR = .build/formal
-FORMAL_SCOPES = ring retirement admission notification logger
+FORMAL_SCOPES = ring retirement admission notification logger shutdown startup deadlines http-flow \
+	cancellation handles
 
 .PHONY: formal-scopes
 formal-scopes:
@@ -111,6 +112,110 @@ formal-logger-data-check: $(FORMAL_DIR)/logger
 
 formal-logger-check: formal-logger-data-check
 	$(PYTHON) tools/formal/logger.py --driver $(FORMAL_DIR)/logger --proofs
+
+ifneq ($(filter Linux Darwin FreeBSD OpenBSD NetBSD,$(TARGET_OS)),)
+
+# Shutdown drain, worker join and HTTP/core teardown over the two-client fixture.
+$(FORMAL_DIR)/shutdown: test/formal_shutdown.c test/formal_http_fixture.h \
+	test/serving_provider.h $(SERVING) $(SERVING_HEADERS) src/serving/http/server.c \
+	$(SERVING_HTTP_PRIVATE) $(SERVING_HTTP_HEADERS) $(SERVING_DIR)/openjev.o $(SERVING_DIR)/yyjson.o
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson $< $(SERVING_DIR)/openjev.o $(SERVING_DIR)/yyjson.o \
+	  $(LDFLAGS) $(THREAD_LIBS) $(LDLIBS) -o $@
+
+formal-shutdown-data-check: $(FORMAL_DIR)/shutdown
+	$(PYTHON) tools/formal/shutdown.py --driver $(FORMAL_DIR)/shutdown
+	$(FORMAL_DIR)/shutdown
+	$(PYTHON) test/formal_shutdown.py --cc "$(CC)" --yyjson $(SERVING_DIR)/yyjson.o \
+	  --openjev $(SERVING_DIR)/openjev.o
+
+formal-shutdown-check: formal-shutdown-data-check
+	$(PYTHON) tools/formal/shutdown.py --driver $(FORMAL_DIR)/shutdown --proofs
+
+# Composition-root startup and teardown: the real worker and main over the
+# linked provider double (Keel for the --cli exit dispositions).
+$(FORMAL_DIR)/startup: test/formal_startup.c test/formal_http_fixture.h \
+	test/serving_provider.h $(SERVE_SOURCES) $(SERVE_HEADERS) $(SERVING) $(SERVING_HEADERS) \
+	src/serving/http/server.c $(SERVING_HTTP_PRIVATE) $(SERVING_HTTP_HEADERS) \
+	$(SERVING_KEEL_HEADERS) $(SERVING_DIR)/openjev.o $(SERVING_DIR)/yyjson.o \
+	$(SERVING_DIR)/libjb-transport-keel.a $(SERVING_DIR)/libkeel.a
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson $< apps/serve/serve_options.c \
+	  apps/serve/serve_log.c $(SERVING_DIR)/openjev.o $(SERVING_DIR)/yyjson.o \
+	  $(SERVING_DIR)/libjb-transport-keel.a $(SERVING_DIR)/libkeel.a $(LDFLAGS) \
+	  $(THREAD_LIBS) $(LDLIBS) -o $@
+
+formal-startup-data-check: $(FORMAL_DIR)/startup
+	$(PYTHON) tools/formal/startup.py --driver $(FORMAL_DIR)/startup
+	$(PYTHON) test/formal_startup.py --cc "$(CC)" --serving $(SERVING_DIR) --build $(FORMAL_DIR)
+
+formal-startup-check: formal-startup-data-check
+	$(PYTHON) tools/formal/startup.py --driver $(FORMAL_DIR)/startup --proofs
+
+endif
+
+# Deadline/completion settlement, cleanup ownership, admission and transport cutoff arithmetic.
+$(FORMAL_DIR)/deadlines: test/formal_deadlines.c test/serving_provider.h $(SERVING) \
+	$(SERVING_HEADERS) src/serving/transports/keel/deadline.h $(SERVING_DIR)/yyjson.o
+	@mkdir -p $(dir $@)
+	$(FORMAL_DRIVER)
+
+formal-deadlines-data-check: $(FORMAL_DIR)/deadlines
+	$(PYTHON) tools/formal/deadlines.py --driver $(FORMAL_DIR)/deadlines
+	$(PYTHON) test/formal_deadlines.py --cc "$(CC)" --yyjson $(SERVING_DIR)/yyjson.o
+
+formal-deadlines-check: formal-deadlines-data-check
+	$(PYTHON) tools/formal/deadlines.py --driver $(FORMAL_DIR)/deadlines --proofs
+
+# HTTP collected-answer writes, backpressure, stall, disconnect and retirement. The
+# driver includes the real core and coordinator and links the HTTP archive.
+$(FORMAL_DIR)/http-flow: test/formal_http_flow.c test/serving_provider.h $(SERVING) \
+	$(SERVING_HEADERS) src/serving/http/server.c $(SERVING_HTTP_PRIVATE) $(SERVING_HTTP_HEADERS) \
+	$(SERVING_DIR)/libjb-serving-http.a
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson $< $(SERVING_DIR)/libjb-serving-http.a $(LDFLAGS) \
+	  $(THREAD_LIBS) $(LDLIBS) -o $@
+
+formal-http-flow-data-check: $(FORMAL_DIR)/http-flow
+	$(PYTHON) tools/formal/http_flow.py --driver $(FORMAL_DIR)/http-flow
+	$(FORMAL_DIR)/http-flow
+	$(PYTHON) test/formal_http_flow.py --cc "$(CC)" --flags="$(CFLAGS) $(LDFLAGS)" \
+	  --http $(SERVING_DIR)/libjb-serving-http.a
+
+formal-http-flow-check: formal-http-flow-data-check
+	$(PYTHON) tools/formal/http_flow.py --driver $(FORMAL_DIR)/http-flow --proofs
+
+# Provider drivers include the real provider.c over test/formal_provider.h's library double.
+FORMAL_PROVIDER_DRIVER = $(CC) $(CPPFLAGS) $(JB_CFLAGS) -Iinclude -Isrc -Itest $< $(LDFLAGS) \
+	$(LDLIBS) -o $@
+
+# Provider cancellation: flag exchange against the run's claims and layer checks.
+$(FORMAL_DIR)/cancellation: test/formal_cancel.c test/formal_provider.h src/infer/provider.c \
+	$(PUBLIC_HEADERS) $(PRIVATE_HEADERS)
+	@mkdir -p $(dir $@)
+	$(FORMAL_PROVIDER_DRIVER)
+
+formal-cancellation-data-check: $(FORMAL_DIR)/cancellation
+	$(PYTHON) tools/formal/cancellation.py --driver $(FORMAL_DIR)/cancellation
+	$(FORMAL_DIR)/cancellation
+	$(PYTHON) test/formal_cancellation.py --cc "$(CC)"
+
+formal-cancellation-check: formal-cancellation-data-check
+	$(PYTHON) tools/formal/cancellation.py --driver $(FORMAL_DIR)/cancellation --proofs
+
+# Provider handle ownership: counts, close guards and caller obligations.
+$(FORMAL_DIR)/handles: test/formal_handles.c test/formal_provider.h src/infer/provider.c \
+	$(PUBLIC_HEADERS) $(PRIVATE_HEADERS)
+	@mkdir -p $(dir $@)
+	$(FORMAL_PROVIDER_DRIVER)
+
+formal-handles-data-check: $(FORMAL_DIR)/handles
+	$(PYTHON) tools/formal/handles.py --driver $(FORMAL_DIR)/handles
+	$(FORMAL_DIR)/handles
+	$(PYTHON) test/formal_handles.py --cc "$(CC)"
+
+formal-handles-check: formal-handles-data-check
+	$(PYTHON) tools/formal/handles.py --driver $(FORMAL_DIR)/handles --proofs
 
 formal-data-check: $(patsubst %,formal-%-data-check,$(FORMAL_SCOPES))
 formal-check: $(patsubst %,formal-%-check,$(FORMAL_SCOPES))
