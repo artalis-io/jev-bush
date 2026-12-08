@@ -211,7 +211,7 @@ static void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at, int 
     }
     if (z != nk)
         die("bad JSON object");
-    if (sort_keys)
+    if (sort_keys && nk > 1)
         qsort(k, (size_t)nk, sizeof *k, dg_key_cmp);
     db_ch(b, '{');
     for (int i = 0; i < nk; i++) {

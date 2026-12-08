@@ -1404,8 +1404,11 @@ static int dg_tensor_key_cmp(const void *a, const void *b) {
     return strcmp(a, y->name);
 }
 
+/* qsort and bsearch require a non-null array even for zero elements; an
+ * empty header leaves the descriptor array unallocated. */
 static void dg_finalize_tensor_index(DGModel *m) {
-    qsort(m->tensor, m->nt, sizeof *m->tensor, dg_tensor_cmp);
+    if (m->nt > 1)
+        qsort(m->tensor, m->nt, sizeof *m->tensor, dg_tensor_cmp);
     for (size_t i = 1; i < m->nt; i++)
         if (!strcmp(m->tensor[i - 1].name, m->tensor[i].name))
             die2("duplicate DiffusionGemma tensor", m->tensor[i].name);
@@ -1445,6 +1448,9 @@ static void dg_parse_shard_data(DGModel *m, DGShard *s, const uint8_t *data, siz
         name_cursor += jt_string_copy(j, &tok[key], name_cursor) + 1;
         int obj = key + 1;
         if (!strcmp(name, "__metadata__")) {
+            /* Skip the value too: a string value is also a root-level string
+             * token, and the sizing pass above reserved no name space for it. */
+            key = obj;
             continue;
         }
         if (obj >= nt || tok[obj].type != JT_OBJECT)
@@ -1516,7 +1522,8 @@ static void dg_parse_shard(DGModel *m, int si, const char *dir) {
 }
 
 static DGTensor *dg_tensor(DGModel *m, const char *name) {
-    DGTensor *t = bsearch(name, m->tensor, m->nt, sizeof *m->tensor, dg_tensor_key_cmp);
+    DGTensor *t =
+        m->nt ? bsearch(name, m->tensor, m->nt, sizeof *m->tensor, dg_tensor_key_cmp) : NULL;
     if (t)
         return t;
     die2("missing DiffusionGemma tensor", name);
@@ -1927,7 +1934,8 @@ static void dgt_load(DGTokenizer *d, const char *dir) {
     }
     if (vi != d->nv)
         die("incomplete DiffusionGemma vocabulary");
-    qsort(d->vocab, d->nv, sizeof *d->vocab, cmp_vocab);
+    if (d->nv > 1)
+        qsort(d->vocab, d->nv, sizeof *d->vocab, cmp_vocab);
     d->by_id = xcalloc(d->nv, sizeof *d->by_id);
     for (uint32_t i = 0; i < d->nv; i++) {
         int id = d->vocab[i].id;
@@ -1975,7 +1983,8 @@ static void dgt_load(DGTokenizer *d, const char *dir) {
     if (mi != d->nm)
         die("incomplete tokenizer merges");
     jb_release(merge_text);
-    qsort(d->merge, d->nm, sizeof *d->merge, cmp_merge);
+    if (d->nm > 1)
+        qsort(d->merge, d->nm, sizeof *d->merge, cmp_merge);
     d->ns = (uint32_t)t[added].size;
     d->special = xcalloc(d->ns, sizeof *d->special);
     uint32_t si = 0;
@@ -7422,7 +7431,7 @@ static void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at, int 
     }
     if (z != nk)
         die("bad JSON object");
-    if (sort_keys)
+    if (sort_keys && nk > 1)
         qsort(k, (size_t)nk, sizeof *k, dg_key_cmp);
     db_ch(b, '{');
     for (int i = 0; i < nk; i++) {
