@@ -5,6 +5,7 @@ PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 INCLUDEDIR ?= $(PREFIX)/include
 PKGCONFIGDIR ?= $(LIBDIR)/pkgconfig
+VERSION := $(shell cat VERSION)
 
 CFLAGS ?= -O3
 WARNFLAGS ?= -std=c11 -Wall -Wextra -pedantic
@@ -24,11 +25,11 @@ TARGET_OS ?= $(shell uname -s 2>/dev/null)
 HARDEN_CFLAGS = -fstack-protector-strong
 ifeq ($(TARGET_OS),Darwin)
 SHARED_NAME = libjb.dylib
-SHARED_REAL = libjb.0.3.0.dylib
+SHARED_REAL = libjb.$(VERSION).dylib
 SHARED_FLAGS = -dynamiclib -Wl,-install_name,$(LIBDIR)/libjb.dylib
 else
 SHARED_NAME = libjb.so
-SHARED_REAL = libjb.so.0.3.0
+SHARED_REAL = libjb.so.$(VERSION)
 SHARED_FLAGS = -shared -Wl,-soname,libjb.so.0
 HARDEN_CFLAGS += -D_FORTIFY_SOURCE=3
 HARDEN_LDFLAGS = -Wl,-z,relro,-z,now,-z,noexecstack
@@ -59,8 +60,8 @@ FORCE:
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
-.build/jev-bush.pc: jev-bush.pc.in .build/config | .build
-	sed -e 's|@VERSION@|0.3.0|g' -e 's|@PRIVATE_LIBS@|$(PRIVATE_LIBS)|g' $< > $@
+.build/jev-bush.pc: jev-bush.pc.in VERSION .build/config | .build
+	sed -e 's|@VERSION@|$(VERSION)|g' -e 's|@PRIVATE_LIBS@|$(PRIVATE_LIBS)|g' $< > $@
 
 all: jb libjb.a $(SHARED_NAME)
 
@@ -69,6 +70,7 @@ jb.c: $(JB_MODULES) tools/amalgamate.py
 
 check-amalgamation:
 	python3 tools/amalgamate.py --check
+	python3 tools/check_version.py
 	python3 tools/check_error_boundaries.py jb.c jb.h
 	python3 tools/check_parallel_regions.py jb.c
 
@@ -141,6 +143,6 @@ uninstall:
 	rm -f $(DESTDIR)$(INCLUDEDIR)/jb.h $(DESTDIR)$(PKGCONFIGDIR)/jev-bush.pc
 
 clean:
-	rm -f jb jb.o jb.pic.o libjb.a libjb.so libjb.so.0 libjb.so.0.2.0 libjb.so.0.3.0 \
-	  libjb.dylib libjb.0.2.0.dylib libjb.0.3.0.dylib test-library-faults test-library-api
+	rm -f jb jb.o jb.pic.o libjb.a libjb.so libjb.so.0 libjb.so.0.2.0 libjb.so.0.3.0 libjb.so.$(VERSION) \
+	  libjb.dylib libjb.0.2.0.dylib libjb.0.3.0.dylib libjb.$(VERSION).dylib test-library-faults test-library-api
 	rm -rf .build

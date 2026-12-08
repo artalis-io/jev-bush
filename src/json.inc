@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 enum { JT_UNDEF, JT_OBJECT, JT_ARRAY, JT_STRING, JT_PRIMITIVE };
 
 typedef struct {

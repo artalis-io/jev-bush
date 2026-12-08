@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 """Check that strict Jev Bush output does not depend on how a request runs.
 
 Strict builds promise byte-identical answers however the engine executes a

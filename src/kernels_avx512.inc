@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 /* Strict AVX-512 assigns one output row to each vector lane. Columns are
  * consequently accumulated in exactly the scalar reference order. These
  * load-time images make the 16 rows contiguous for every column; NVFP4

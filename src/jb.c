@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 /* Canonical modular translation unit. The public distribution is ../jb.c. */
 #include "foundation.inc"
 #include "json.inc"

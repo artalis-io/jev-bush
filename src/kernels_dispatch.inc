@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 #if defined(JB_HAVE_AVX2)
 static int jb_cpu_has_avx2(void) {
 #if defined(JB_SCALAR)

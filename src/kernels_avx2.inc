@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 /* AVX2 backend. */
 #if defined(JB_HAVE_AVX2)
 static JB_TARGET_AVX2 __m256 dg_bf16x8(const uint8_t *p) {

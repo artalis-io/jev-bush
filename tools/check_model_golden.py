@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 """Verify the exact model fixture, JSON result, and typed C API result."""
 
 import argparse

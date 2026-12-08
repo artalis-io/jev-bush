@@ -38,8 +38,10 @@ The project is deliberately narrow:
 - DiffusionGemma 26B BF16 and NVIDIA NVFP4 text checkpoints only
 - CPU-first scalar, AVX2, AVX-512, and Arm NEON kernels
 - optional CUDA validation/benchmark backend, not a general GPU runtime
-- no generation, sampling loop, server, HTTP transport, image tower, generic
-  model framework, or generic safetensors reader
+- no generation, sampling loop, image tower, generic model framework, or
+  generic safetensors reader
+- no server or HTTP transport in the library; an optional OpenJev-compatible
+  server outside `libjb` is planned (see the [roadmap](docs/roadmap.md))
 - batch size at most 16, 4,096 prompt tokens, 64 tokens per answer canvas,
   4,096 total batched canvas tokens, and one denoising step
 
@@ -386,9 +388,14 @@ showed Jev Bush sustaining 76--95% SM without observed competing GPU 0 work.
 Hardware, read policy, model format, math mode, and concurrency materially
 affect these numbers. Use the machine-readable record rather than quoting a
 number without its conditions. Development history and future experiments live
-in [`docs/roadmap.md`](docs/roadmap.md).
+in the [CPU performance research plan](docs/design/cpu-performance.md). The
+project [roadmap](docs/roadmap.md) tracks Inkleberry Finn parity and serving;
+the [documentation index](docs/README.md) lists everything else.
 
 ## License
 
-[0BSD](LICENSE): use, copy, modify, and distribute Jev Bush for any purpose,
-with or without fee and without an attribution requirement.
+Jev Bush is licensed under the [Apache License 2.0](LICENSE). Keep the
+[NOTICE](NOTICE) file with redistributions; [THIRD_PARTY.md](THIRD_PARTY.md)
+records provenance. Revisions up to and including 0.3.0 (`85fd51f`) were also
+published under 0BSD, and that grant still covers those revisions. Model weights
+and tokenizer files are external and keep their own licenses.

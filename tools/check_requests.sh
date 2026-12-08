@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 # Feed malformed and adversarial requests to `jb --check-request`.
 # Valid requests must exit 0; every bad request must be rejected by jb's own
 # validation (exit 2 with a "jb:" message), never by a crash or a sanitizer.

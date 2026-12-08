@@ -1,0 +1,23 @@
+# Jev Bush documentation
+
+| Task | Start here |
+| --- | --- |
+| Build, use the CLI or embed the library | [Project README](../README.md) · [`jb.h`](../jb.h) · [`examples/library.c`](../examples/library.c) |
+| Understand ownership and layout | [Project structure](project-structure.md) · [Naming](naming.md) · [Agent guide](../AGENTS.md) |
+| See what is planned | [Roadmap](roadmap.md) |
+| Inkleberry parity and serving design | [Inkleberry parity](design/inkleberry-parity.md) · [Shared serving components](design/shared-serving-components.md) |
+| CPU performance research | [CPU performance research plan](design/cpu-performance.md) |
+| Established results and golden fixture | [`benchmarks/established-results.json`](../benchmarks/established-results.json) · [`benchmarks/golden-fixture.json`](../benchmarks/golden-fixture.json) |
+| Licensing and provenance | [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [Third-party provenance](../THIRD_PARTY.md) |
+
+## Documentation roles
+
+- `docs/` holds current contracts and reproduction instructions.
+- `docs/design/` holds proposals and adopted designs.
+- `docs/validation/` (from roadmap phase 6) will hold dated, immutable result
+  receipts as `NAME-YYYY-MM-DD.{md,json}`. A later fix never rewrites an earlier
+  failure receipt.
+- `docs/audits/` (from roadmap phase 3) will hold audit reports.
+
+Documentation is not executable proof. Claims about numerical equivalence,
+quality or speed must point to a reproducible check or a dated record.

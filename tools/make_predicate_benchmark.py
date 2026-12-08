@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 """Build one-state/many-predicate requests from an existing OpenJev row."""
 
 import argparse
