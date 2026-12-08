@@ -12,4 +12,5 @@ def rerun : List Nat := [0, 33, 1, 2]
 def busy : List Nat := [33, 0, 0, 1, 0]
 def reuse : List Nat := [1, 7, 1, 0, 0]
 def poison : List Nat := [6, 2, 6, 4, 0]
+def terminalLast : List Nat := [0, 0]
 end JevBushCancellation

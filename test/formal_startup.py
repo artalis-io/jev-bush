@@ -149,10 +149,8 @@ class Startup(unittest.TestCase):
                 self.assertNotIn('"port"', results[name][2])
             cli_decisions(results)
 
-    # Defect: main configures serving.event_bytes = 1 MiB, the core accepts at
-    # most 65536, so jb_http_create fails and jb-serve exits 1 before listening.
-    # Remove this marker once apps/serve/serve.c or the core limit is fixed.
-    @unittest.expectedFailure
+    # The real main over Keel reaches listening (the 1 MiB event buffer it asks
+    # for once failed core creation; found by this scope).
     def test_unmodified_main_reaches_listening(self):
         with tempfile.TemporaryDirectory(prefix='jb-startup-cli-') as folder:
             self.assertEqual(cli(BUILD/'startup', folder, {})[:2], (0, True))

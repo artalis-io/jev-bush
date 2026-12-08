@@ -6,15 +6,17 @@
 \* One model, one session slot, request slots R. Each provider step that
 \* touches a parent is its own step: a constructor's allocation, library call
 \* and count increment; a close's guard, frees and count decrement; a run's
-\* claim, decision, terminal store and release. Calls on one handle do not
-\* overlap (the documented caller obligation) unless OverlapModel or
-\* OverlapRequest drops it for that handle. ClearSerialized is the further
-\* obligation that session_clear_cache does not overlap a run of the session;
-\* the documents do not state it (MC_Finding_ClearCache), and Fix models the
-\* proposed claim of the running flag instead. The guard decisions come from
-\* the real C (HandlesData, generated). Native destruction cannot fail.
+\* claim, decision, session release and terminal store (published last).
+\* Calls on one handle do not overlap (the documented caller obligation),
+\* except that a request may be closed once its terminal state is visible,
+\* even before request_run returns (documented since 2026-12-08). OverlapModel
+\* drops the obligation for the model handle; OverlapRequest lets a close
+\* begin while a run of that request is in progress. session_clear_cache
+\* claims the session's running flag like a run (Bug "clearcheck" is the old
+\* check-only code). The guard decisions come from the real C (HandlesData,
+\* generated). Native destruction cannot fail.
 EXTENDS Naturals, FiniteSets, HandlesData
-CONSTANTS R, LoadFails, AllocFails, Bug, OverlapModel, OverlapRequest, ClearSerialized, Fix
+CONSTANTS R, LoadFails, AllocFails, Bug, OverlapModel, OverlapRequest
 VARIABLES mlive, mstate, msessions, mpc, sb, slive, snative, spub, scharged, ss,
           srequests, srunning, clear, rb, rlive, rpub, rcharged, rstate, rpc, rc,
           objects, sclosed, refused, restored, stop, event
@@ -34,7 +36,9 @@ ModelBusy == mpc # "idle" \/ sb # "idle"
 SessionBusy == ss # 0 \/ clear # "idle" \/ \E r \in R : rb[r] = "charge"
 RequestBusy(r) == rpc[r] # "idle" \/ rc[r] # "idle"
 ModelFree == ~ModelBusy \/ OverlapModel
-RequestFree(r) == ~RequestBusy(r) \/ OverlapRequest
+Terminal == {2, 3, 4}
+RequestFree(r) == ~RequestBusy(r) \/ OverlapRequest \/ rstate[r] \in Terminal
+Holding == {"deciding", "returned", "stored"}
 
 Init == /\ mlive = TRUE /\ mstate = 0 /\ msessions = 0 /\ mpc = "idle"
         /\ sb = "idle" /\ slive = FALSE /\ snative = FALSE /\ spub = FALSE
@@ -116,19 +120,19 @@ SUncharge == /\ ss # 0 /\ CloseSteps[ss] = "uncharge"
              /\ UNCHANGED <<mlive, mstate, mpc>>
              /\ UNCHANGED <<sb, slive, snative, spub, srequests, srunning, clear>>
              /\ UNCHANGED request /\ UNCHANGED <<objects, refused, restored, stop>>
-\* session_clear_cache (a session call): the C reads the running flag, then
-\* drops the prefix. Fix claims the flag 0 -> 1 instead and releases it.
+\* session_clear_cache (a session call, which may overlap a run): the C
+\* claims the running flag 0 -> 1, drops the prefix and releases the flag.
+\* Mutant "clearcheck": the old code only read the flag.
 Clear == /\ spub /\ ~stop /\ ~SessionBusy
-         /\ (~ClearSerialized \/ \A r \in R : rpc[r] = "idle")
          /\ IF ClearAllowed(srunning) = 1
                THEN /\ clear' = "drop" /\ event' = "ClearChecked" /\ UNCHANGED refused
-                    /\ srunning' = (IF Fix THEN 1 ELSE srunning)
+                    /\ srunning' = (IF Bug = "clearcheck" THEN srunning ELSE 1)
                ELSE /\ refused' = TRUE /\ event' = "ClearRefused"
                     /\ UNCHANGED <<clear, srunning>>
          /\ UNCHANGED model /\ UNCHANGED <<sb, slive, snative, spub, scharged, ss, srequests>>
          /\ UNCHANGED request /\ UNCHANGED <<objects, sclosed, restored, stop>>
 ClearDrop == /\ clear = "drop" /\ clear' = "idle" /\ event' = "PrefixDropped"
-             /\ srunning' = (IF Fix THEN 0 ELSE srunning)
+             /\ srunning' = (IF Bug = "clearcheck" THEN srunning ELSE 0)
              /\ UNCHANGED model /\ UNCHANGED <<sb, slive, snative, spub, scharged, ss, srequests>>
              /\ UNCHANGED request /\ UNCHANGED ledger
 \* request_create (a session call): allocation (handle, JSON copy), count,
@@ -150,7 +154,6 @@ RCharge(r) == /\ rb[r] = "charge"
               /\ UNCHANGED <<rlive, rpc, rc>> /\ UNCHANGED ledger
 \* request_run (a request call): claim the state, then the session.
 Run(r) == /\ rpub[r] /\ ~stop /\ ~RequestBusy(r) /\ rstate[r] = 0
-          /\ (~ClearSerialized \/ clear = "idle")
           /\ rstate' = [rstate EXCEPT ![r] = 1] /\ rpc' = [rpc EXCEPT ![r] = "claimed"]
           /\ event' = "RunClaimed"
           /\ UNCHANGED model /\ UNCHANGED session
@@ -166,16 +169,28 @@ Acquire(r) == /\ rpc[r] = "claimed"
               /\ UNCHANGED <<sb, slive, snative, spub, scharged, ss, srequests, clear>>
               /\ UNCHANGED <<rb, rlive, rpub, rcharged, rc>>
               /\ UNCHANGED <<objects, sclosed, refused, stop>>
+\* The decision returns; the C then releases the session and publishes the
+\* terminal state last. Mutant "order": terminal store, then release.
 Decided(r) == /\ rpc[r] = "deciding"
-              /\ \E s \in {2, 3, 4} : rstate' = [rstate EXCEPT ![r] = s]
-              /\ rpc' = [rpc EXCEPT ![r] = "stored"] /\ event' = "TerminalStored"
+              /\ IF Bug = "order"
+                    THEN /\ \E s \in Terminal : rstate' = [rstate EXCEPT ![r] = s]
+                         /\ rpc' = [rpc EXCEPT ![r] = "stored"] /\ event' = "TerminalStored"
+                    ELSE /\ rpc' = [rpc EXCEPT ![r] = "returned"] /\ event' = "DecisionReturned"
+                         /\ UNCHANGED rstate
               /\ UNCHANGED model /\ UNCHANGED session
               /\ UNCHANGED <<rb, rlive, rpub, rcharged, rc>> /\ UNCHANGED ledger
-Released(r) == /\ rpc[r] = "stored"
-               /\ srunning' = 0 /\ rpc' = [rpc EXCEPT ![r] = "idle"] /\ event' = "SessionReleased"
+Released(r) == /\ rpc[r] = (IF Bug = "order" THEN "stored" ELSE "returned")
+               /\ srunning' = 0
+               /\ rpc' = [rpc EXCEPT ![r] = IF Bug = "order" THEN "idle" ELSE "released"]
+               /\ event' = "SessionReleased"
                /\ UNCHANGED model
                /\ UNCHANGED <<sb, slive, snative, spub, scharged, ss, srequests, clear>>
                /\ UNCHANGED <<rb, rlive, rpub, rcharged, rstate, rc>> /\ UNCHANGED ledger
+Publish(r) == /\ rpc[r] = "released"
+              /\ \E s \in Terminal : rstate' = [rstate EXCEPT ![r] = s]
+              /\ rpc' = [rpc EXCEPT ![r] = "idle"] /\ event' = "TerminalStored"
+              /\ UNCHANGED model /\ UNCHANGED session
+              /\ UNCHANGED <<rb, rlive, rpub, rcharged, rc>> /\ UNCHANGED ledger
 \* request_close (a request call): refused while RUNNING.
 CloseR(r) == /\ rpub[r] /\ rc[r] = "idle" /\ RequestFree(r)
              /\ IF RequestCloseAllowed(rstate[r]) = 1 \/ Bug = "running"
@@ -203,7 +218,7 @@ Stop == /\ ~stop /\ stop' = TRUE /\ event' = "StopRequested"
         /\ UNCHANGED <<objects, sclosed, refused, restored>>
 
 Steps == MFree \/ SNative \/ SCharge \/ SFreeNative \/ SFree \/ SUncharge \/ ClearDrop
-         \/ \E r \in R : RCharge(r) \/ Acquire(r) \/ Decided(r) \/ Released(r) \/ RFree(r)
+         \/ \E r \in R : RCharge(r) \/ Acquire(r) \/ Decided(r) \/ Released(r) \/ Publish(r) \/ RFree(r)
                          \/ RUncharge(r)
 Calls == Load \/ CloseM \/ SCreate \/ CloseS \/ Clear
          \/ \E r \in R : RCreate(r) \/ Run(r) \/ CloseR(r)
@@ -213,7 +228,7 @@ Fair == /\ Spec /\ WF_vars(MFree) /\ WF_vars(SNative) /\ WF_vars(SCharge)
         /\ WF_vars(SFreeNative) /\ WF_vars(SFree) /\ WF_vars(SUncharge) /\ WF_vars(ClearDrop)
         /\ WF_vars(CloseM) /\ WF_vars(CloseS)
         /\ \A r \in R : /\ WF_vars(RCharge(r)) /\ WF_vars(Acquire(r)) /\ WF_vars(Decided(r))
-                        /\ WF_vars(Released(r)) /\ WF_vars(RFree(r)) /\ WF_vars(RUncharge(r))
+                        /\ WF_vars(Released(r)) /\ WF_vars(Publish(r)) /\ WF_vars(RFree(r)) /\ WF_vars(RUncharge(r))
                         /\ WF_vars(CloseR(r))
 
 TypeOK == /\ mlive \in BOOLEAN /\ mstate \in 0..2 /\ msessions \in 0..1
@@ -221,7 +236,7 @@ TypeOK == /\ mlive \in BOOLEAN /\ mstate \in 0..2 /\ msessions \in 0..1
           /\ ss \in 0..3 /\ srequests \in Nat /\ srunning \in 0..1
           /\ clear \in {"idle", "drop"}
           /\ rb \in [R -> {"none", "charge", "live", "closed"}]
-          /\ rstate \in [R -> 0..4] /\ rpc \in [R -> {"idle", "claimed", "deciding", "stored"}]
+          /\ rstate \in [R -> 0..4] /\ rpc \in [R -> {"idle", "claimed", "deciding", "returned", "released", "stored"}]
           /\ rc \in [R -> {"idle", "free", "uncharge"}]
 \* A session, and every step of its constructor and close, needs its model.
 SessionParent == (slive \/ sb # "idle" \/ ss # 0) => mlive
@@ -232,12 +247,15 @@ ChildConservation == /\ msessions = (IF scharged THEN 1 ELSE 0)
                      /\ srequests = Cardinality({r \in R : rcharged[r]})
 \* A handle the caller holds is complete, except while its own close runs.
 PublishedLive == (spub /\ ss = 0 => slive /\ snative) /\ \A r \in R : rpub[r] => rlive[r]
-\* A run touches its request and session until it releases the session.
+\* A run touches its request and session until it publishes the terminal
+\* state, even when the caller closes the request as soon as it sees it.
 RunLive == \A r \in R : rpc[r] # "idle" => rlive[r] /\ slive /\ mlive
 \* The close guard alone protects the decision itself.
 DecisionLive == \A r \in R : rpc[r] = "deciding" => rlive[r] /\ slive /\ mlive
-OneRunPerSession == Cardinality({r \in R : rpc[r] \in {"deciding", "stored"}}) <= 1
+OneRunPerSession == Cardinality({r \in R : rpc[r] \in Holding}) <= 1
 PrefixExclusive == ~(clear = "drop" /\ \E r \in R : rpc[r] = "deciding")
+\* The terminal state is published last: once visible, the run is done.
+TerminalLast == \A r \in R : rstate[r] \in Terminal => rpc[r] = "idle"
 \* Net allocations (handles, library sessions) are exactly the live objects.
 AllocationBalance == objects = (IF slive THEN 1 ELSE 0) + (IF snative THEN 1 ELSE 0)
                                + Cardinality({r \in R : rlive[r]})
@@ -248,4 +266,6 @@ SeenRun == \A r \in R : rpc[r] # "deciding"
 SeenRefusal == ~refused
 SeenBusyRestore == ~restored
 SeenLoadFailed == ~(mstate = 2 /\ ~mlive)
+\* clear_cache refused because a run holds the session.
+SeenClearRefused == ~(event = "ClearRefused")
 ==============================================================

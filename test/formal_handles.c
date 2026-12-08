@@ -5,7 +5,7 @@
  * failing native close: its guards are the model's session count, the
  * session's request count and running flag, and the request's state. --export
  * prints every guard over its input domain and the interleavings the model
- * relies on, including the caller-obligation windows. */
+ * relies on, including the run's epilogue order and clear_cache's claim. */
 #include "formal_provider.h"
 #include "../src/infer/provider.c"
 
@@ -283,9 +283,10 @@ static void jb_fh_uncharge_race(void) {
         JB_FX_CHECK(!jb_fh_api->model_close(&w.model, NULL));
 }
 
-/* Caller obligation: request_close must not overlap request_run. Once the
- * terminal state is stored the guard admits a close although the run still
- * has to release the session's running flag. */
+/* The terminal state is published last: at the run's release of the
+ * session's running flag the request is still RUNNING, so a close from a
+ * caller that polls request_progress is refused; once the terminal state is
+ * visible the run touches neither handle. [close status, run status, kept]. */
 static void jb_fh_close_request(void *p) {
     jb_fh_world *w = p;
     w->status[0] = jb_fh_api->request_close(&w->running, NULL);
@@ -307,9 +308,9 @@ static void jb_fh_epilogue(void) {
     jb_fh_dispose(&w.session, &w.model);
 }
 
-/* session_clear_cache (a session call) and request_run (a request call) may
- * overlap under the documented rules: a run starting between the clear's
- * running check and its prefix drop decides while the prefix is dropped. */
+/* session_clear_cache claims the session like a run: a run that starts while
+ * the prefix entry is being dropped is refused. [clear status, run status,
+ * decided during the drop, running after]. */
 static void jb_fh_run_running(void *p) {
     jb_fh_world *w = p;
     w->status[0] = jb_fh_run(w->running);

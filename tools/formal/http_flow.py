@@ -38,8 +38,9 @@ def generated(driver):
         raise ValueError('Missing HTTP write input or full domain')
     if data['statuses'] != [0,1,2,3,4,5,99]:
         raise ValueError('Transport status domain changed; review defaults and model')
-    if [r[0] for r in data['stall']] != list(range(8)) or [r[0] for r in data['collect']] != list(range(5)):
-        raise ValueError('Missing stall or collection domain')
+    if [r[0] for r in data['stall']] != list(range(8)) or [r[0] for r in data['collect']] != list(range(5)) \
+            or [r[0] for r in data['fail']] != list(range(2)):
+        raise ValueError('Missing stall, collection or failure domain')
     lean = 'import Std\nnamespace JevBushHttpFlow\n'
     lean += 'def domain : List Nat := ' + str(data['domain']) + '\n'
     lean += 'def statuses : List Nat := ' + str(data['statuses']) + '\n'
@@ -47,6 +48,7 @@ def generated(driver):
     lean += ', '.join('(' + ', '.join(map(str, row)) + ')' for row in data['rows']) + ']\n'
     lean += 'def stall : List (List Nat) := ' + str(data['stall']) + '\n'
     lean += 'def collect : List (List Nat) := ' + str(data['collect']) + '\n'
+    lean += 'def fail : List (List Nat) := ' + str(data['fail']) + '\n'
     lean += 'end JevBushHttpFlow\n'
     tla = '----------------------- MODULE FlowData -----------------------\nEXTENDS Naturals\n'
     for name, column in [('KeepDecision',1),('FinishDecision',2),('AbortDecision',3)]:
@@ -100,9 +102,9 @@ def proofs(args):
     env = dict(os.environ, LEAN_PATH=str(output))
     result = recorded('lean', [lean, MODEL / 'HttpFlow.lean'], env=env)
     require(result)
-    if result.stdout.count('does not depend on any axioms') != 8 or 'depends on axioms' in result.stdout:
+    if result.stdout.count('does not depend on any axioms') != 9 or 'depends on axioms' in result.stdout:
         raise ValueError('Unexpected proof dependencies')
-    report['checks'].append({'name': 'Lean', 'theorems': 8, 'axioms': []})
+    report['checks'].append({'name': 'Lean', 'theorems': 9, 'axioms': []})
     folder = output / 'missing-row'
     folder.mkdir()
     text = (MODEL / 'FlowData.lean').read_text(encoding='utf-8')

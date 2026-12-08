@@ -45,16 +45,18 @@ theorem requestCreate_conserves : ∀ r ∈ requestCreate,
 theorem requestClose_guard : ∀ r ∈ requestClose,
     r[1]! = (if r[0]! = 1 then 33 else 0) ∧ r[2]! = (if r[0]! = 1 then 1 else 0) ∧
     r[3]! = r[2]! ∧ r[4]! = 2 * (1 - r[2]!) := by decide
--- session_clear_cache checks, but does not claim, the running flag.
-theorem clearCache_check : ∀ r ∈ clearCache,
+-- session_clear_cache claims the running flag: refused while it is held,
+-- otherwise it drops the prefix and releases the flag.
+theorem clearCache_claim : ∀ r ∈ clearCache,
     r[1]! = (if r[0]! = 1 then 33 else 0) ∧ r[2]! = 1 - r[0]! ∧ r[3]! = r[0]! := by decide
 theorem sessionInfo_poison : ∀ r ∈ sessionInfo, r[1]! = (if r[0]! = 1 then 2 else 1) := by decide
 -- Interleavings of the real C: closes and a second run refused during a
--- decision; model close refused while a session close is releasing; the
--- caller-obligation window after the terminal store; the clear-cache finding.
+-- decision; model close refused while a session close is releasing; a close
+-- at the run's session release refused (the terminal state comes last); a run
+-- starting during clear_cache's prefix drop refused.
 theorem windows :
     composition = [33, 33, 33, 0, 33, 0, 0, 1, 1, 0] ∧ unchargeRace = [33, 0, 1] ∧
-    epilogueClose = [0, 0, 0] ∧ clearRace = [0, 0, 1, 0] := by decide
+    epilogueClose = [33, 0, 1] ∧ clearRace = [0, 33, 0, 0] := by decide
 #print axioms fullCoverage
 #print axioms modelClose_guard
 #print axioms modelLoad_once
@@ -62,7 +64,7 @@ theorem windows :
 #print axioms sessionClose_guard
 #print axioms requestCreate_conserves
 #print axioms requestClose_guard
-#print axioms clearCache_check
+#print axioms clearCache_claim
 #print axioms sessionInfo_poison
 #print axioms windows
 end JevBushHandles

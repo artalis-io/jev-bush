@@ -4,7 +4,8 @@
  * claim, cancel-flag exchange, no seal) over the library double in
  * formal_provider.h. --export prints request_cancel over every (state, flag)
  * and request_run over every (state, flag, session busy, library outcome),
- * plus the forced interleavings the model relies on. */
+ * plus the forced interleavings the model relies on, including the order of
+ * the session release and the terminal store. */
 #include "formal_provider.h"
 #include "../src/infer/provider.c"
 
@@ -266,6 +267,42 @@ static void jb_fc_poison(void) {
     jb_fc_close(&r, &s, &m);
 }
 
+/* The terminal state is published last: record the session's running flag
+ * at the terminal store of a completed and of a cancelled run. */
+typedef struct {
+    jb_infer_session *session;
+    unsigned running;
+} jb_fc_seen;
+
+static void jb_fc_see_running(void *p) {
+    jb_fc_seen *seen = p;
+    seen->running = atomic_load(&seen->session->running);
+}
+
+static void jb_fc_terminal_last(void) {
+    unsigned running[2];
+    for (unsigned cancelled = 0; cancelled < 2; cancelled++) {
+        jb_fx_reset();
+        jb_infer_model *m = jb_fc_model();
+        jb_infer_session *s = jb_fc_session(m);
+        jb_infer_request *r = jb_fc_request(s);
+        jb_fc_other other = {r, 0, 0};
+        jb_fc_seen seen = {s, 2};
+        if (cancelled) {
+            jb_fx.at_layer = jb_fc_other_cancel;
+            jb_fx.context = &other;
+        }
+        jb_fx_arm(&r->state, JB_FX_STORE, 0,
+                  cancelled ? JB_REQUEST_CANCELLED : JB_REQUEST_COMPLETED, jb_fc_see_running,
+                  &seen);
+        (void)jb_fc_run(r);
+        running[cancelled] = seen.running;
+        jb_fx_rule.armed = 0;
+        jb_fc_close(&r, &s, &m);
+    }
+    printf(",\"terminal_last\":[%u,%u]", running[0], running[1]);
+}
+
 static void jb_fc_export(void) {
     jb_fx_reset();
     printf("{");
@@ -278,6 +315,7 @@ static void jb_fc_export(void) {
     jb_fc_busy();
     jb_fc_reuse();
     jb_fc_poison();
+    jb_fc_terminal_last();
     printf(",\"live\":%ld,\"models\":%u,\"sessions\":%u}\n", jb_fx_live, jb_fx.models,
            jb_fx.sessions);
 }

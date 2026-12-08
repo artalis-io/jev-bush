@@ -47,6 +47,8 @@ theorem races :
     lateAccept = [1, 2, 0, 1, 1] ∧ doubleCancel = [2, 1, 1] ∧ earlyCancel = [1, 7, 0, 3, 0] ∧
     rerun = [0, 33, 1, 2] ∧ busy = [33, 0, 0, 1, 0] ∧ reuse = [1, 7, 1, 0, 0] ∧
     poison = [6, 2, 6, 4, 0] := by decide
+-- The terminal state is stored after the session is released (completed, cancelled).
+theorem terminalStoredLast : terminalLast = [0, 0] := by decide
 #print axioms fullCoverage
 #print axioms tooLateIffTerminal
 #print axioms exchangeOnce
@@ -60,4 +62,5 @@ theorem races :
 #print axioms cancelledReusable
 #print axioms emitsOnCompletion
 #print axioms races
+#print axioms terminalStoredLast
 end JevBushCancellation

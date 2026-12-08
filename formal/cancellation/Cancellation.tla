@@ -7,7 +7,8 @@
 \* access of the C is its own step: the run's state CAS, its session claim, the
 \* flag pre-check, the flag check before every layer, the native return, the
 \* terminal store and the session release; a cancel's state load and its flag
-\* exchange. All are sequentially consistent atomics in the C, so interleaving
+\* exchange. The run releases the session before it publishes the terminal
+\* state. All are sequentially consistent atomics in the C, so interleaving
 \* these steps is exact. There is no seal: a cancel whose load saw a live state
 \* may exchange the flag after the decision finished, so ACCEPTED means
 \* "requested" and the outcome is the terminal state. Request and session close
@@ -92,16 +93,22 @@ Fault == /\ pc = "layer" /\ layer > 0
          /\ poisoned' = (poisoned \/ Poisons(Outcome("internal")) = 1)
          /\ UNCHANGED <<state, flag, running, holder, layer, decisions, reruns, restored>>
          /\ UNCHANGED cancels
-Store == /\ pc = "returned"
-         /\ state' = (IF Bug = "classify" /\ native # "ok" THEN 3
-                      ELSE Classify(Outcome(native)))
-         /\ pc' = "stored" /\ event' = "TerminalStored"
-         /\ UNCHANGED <<flag, running, holder, poisoned, native, layer, decisions, reruns,
-                        restored>>
+\* The C releases the session, then publishes the terminal state last, so a
+\* caller that observes it may close the request. Mutant "order": the old
+\* order, terminal store first.
+Classified == IF Bug = "classify" /\ native # "ok" THEN 3 ELSE Classify(Outcome(native))
+Store == /\ IF Bug = "order" THEN pc = "returned" ELSE pc = "released"
+         /\ state' = Classified
+         /\ pc' = (IF Bug = "order" THEN "stored" ELSE "idle")
+         /\ native' = (IF Bug = "order" THEN native ELSE "none")
+         /\ event' = "TerminalStored"
+         /\ UNCHANGED <<flag, running, holder, poisoned, layer, decisions, reruns, restored>>
          /\ UNCHANGED cancels
-Release == /\ pc = "stored"
+Release == /\ IF Bug = "order" THEN pc = "stored" ELSE pc = "returned"
            /\ running' = (IF Bug = "release" /\ native # "ok" THEN running ELSE 0)
-           /\ pc' = "idle" /\ native' = "none" /\ event' = "SessionReleased"
+           /\ pc' = (IF Bug = "order" THEN "idle" ELSE "released")
+           /\ native' = (IF Bug = "order" THEN "none" ELSE native)
+           /\ event' = "SessionReleased"
            /\ UNCHANGED <<state, flag, holder, poisoned, layer, decisions, reruns, restored>>
            /\ UNCHANGED cancels
 \* The other request's run ends and releases the session.
@@ -157,7 +164,7 @@ Spec == /\ Init /\ [][Next]_vars /\ WF_vars(Runner) /\ WF_vars(HolderDone)
 
 TypeOK == /\ state \in 0..4 /\ flag \in 0..1 /\ running \in 0..1
           /\ holder \in BOOLEAN /\ poisoned \in BOOLEAN
-          /\ pc \in {"idle", "claimed", "acquired", "layer", "returned", "stored"}
+          /\ pc \in {"idle", "claimed", "acquired", "layer", "returned", "released", "stored"}
           /\ native \in {"none", "ok", "cancelled", "request", "internal"}
           /\ layer \in 0..Layers /\ decisions \in Nat /\ reruns \in 0..Reruns
           /\ restored \in BOOLEAN /\ early \in BOOLEAN
@@ -178,6 +185,9 @@ RunningReleased == (pc = "idle" /\ ~holder) => running = 0
 \* A cancelled run leaves the session usable; only inference faults poison it.
 CancelledReusable == state = 3 => ~poisoned
 OneRunPerSession == ~(holder /\ pc \in Holding)
+\* Terminal state published last: once it is visible the run is done with the
+\* request and the session.
+TerminalLast == state \in Terminal => pc = "idle"
 TerminalStable == [][(state \in Terminal) => state' = state]_vars
 FlagMonotone == [][flag = 1 => flag' = 1]_vars
 EventuallyDone == <>Done

@@ -65,6 +65,15 @@
     ]
   },
   {
+    "name": "MC_Buggy_Reabort",
+    "expect": "FailOnce",
+    "events": [
+      "Blocked",
+      "Stalled",
+      "Stalled"
+    ]
+  },
+  {
     "name": "witness-blocked",
     "expect": "NoBlockedWitness",
     "events": [
@@ -108,14 +117,6 @@
     "expect": "NoStallWitness",
     "events": [
       "Blocked",
-      "Stalled"
-    ]
-  },
-  {
-    "name": "witness-reabort",
-    "expect": "NoReabortWitness",
-    "events": [
-      "Stalled",
       "Stalled"
     ]
   }

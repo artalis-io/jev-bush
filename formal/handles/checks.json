@@ -10,12 +10,7 @@
     "events": []
   },
   {
-    "name": "overlap-guarded",
-    "expect": "ok",
-    "events": []
-  },
-  {
-    "name": "fix-clear",
+    "name": "overlap-close",
     "expect": "ok",
     "events": []
   },
@@ -65,16 +60,7 @@
     ]
   },
   {
-    "name": "MC_Caller_Model",
-    "expect": "SessionParent",
-    "events": [
-      "ModelClose",
-      "SessionAllocated",
-      "ModelFreed"
-    ]
-  },
-  {
-    "name": "MC_Caller_Request",
+    "name": "MC_Buggy_Order",
     "expect": "RunLive",
     "events": [
       "SessionClaimed",
@@ -84,12 +70,21 @@
     ]
   },
   {
-    "name": "MC_Finding_ClearCache",
+    "name": "MC_Buggy_ClearCheck",
     "expect": "PrefixExclusive",
     "events": [
       "ClearChecked",
       "RunClaimed",
       "SessionClaimed"
+    ]
+  },
+  {
+    "name": "MC_Caller_Model",
+    "expect": "SessionParent",
+    "events": [
+      "ModelClose",
+      "SessionAllocated",
+      "ModelFreed"
     ]
   },
   {
@@ -111,7 +106,7 @@
     "name": "MC_Witness_BusyRestore",
     "expect": "SeenBusyRestore",
     "events": [
-      "SessionClaimed",
+      "ClearChecked",
       "RunClaimed",
       "SessionBusy"
     ]
@@ -123,6 +118,14 @@
       "ModelLoaded",
       "ModelClose",
       "ModelFreed"
+    ]
+  },
+  {
+    "name": "MC_Witness_ClearRefused",
+    "expect": "SeenClearRefused",
+    "events": [
+      "SessionClaimed",
+      "ClearRefused"
     ]
   }
 ]

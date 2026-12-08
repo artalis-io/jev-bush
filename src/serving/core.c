@@ -147,8 +147,9 @@ jb_serving_status jb_serving_create(const jb_serving_config *c, jb_serving **out
         !c->allocator.release || !c->now_ns || !c->notify || !c->retained || c->retained > 1024 ||
         !c->queued || c->queued > c->retained || !c->per_principal ||
         c->per_principal > c->retained || c->ring_slots < 2 || c->ring_slots > 1024 ||
-        (c->ring_slots & (c->ring_slots - 1)) || !c->event_bytes || c->event_bytes > 65536 ||
-        !c->max_envelope_bytes || !c->queue_wait_ns || c->prefix_cache > 1)
+        (c->ring_slots & (c->ring_slots - 1)) || !c->event_bytes ||
+        c->event_bytes > 16 * 1024 * 1024 || !c->max_envelope_bytes || !c->queue_wait_ns ||
+        c->prefix_cache > 1)
         return JB_SERVING_INVALID;
     size_t stride = sizeof(jb_serving_chunk) + c->event_bytes;
     stride = (stride + alignof(max_align_t) - 1) & ~(alignof(max_align_t) - 1);

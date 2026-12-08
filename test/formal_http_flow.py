@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 # Copied from inkleberry 1354ea0 test/formal_http_flow.py; shared-component candidate.
-# Adapted: the driver includes the real core and server.c and links the HTTP
-# archive (openjev, yyjson); mutations of the collected-answer pump (slice
+# Adapted: the driver includes the shared two-client fixture
+# (test/formal_http_fixture.h, which includes the real server.c) and the real
+# core, and links the HTTP archive (openjev, yyjson); mutations of the collected-answer pump (slice
 # drop/replay/spin, finish before the last slice, stall blind to answer bytes,
 # collection before cleanup, headers before the result, an abort instead of
-# the error status) are compiled and run.
+# the error status, a second failure after a deferred abort) are compiled and run.
 """HTTP flow guard regressions: source drift and compiling actual C mutants."""
 import argparse
 import importlib.util
@@ -45,6 +46,8 @@ def decisions(data):
         raise ValueError('CollectAfterCleanup: no head before a terminal result with cleanup')
     if collect[2:] != [[2,1,200,1,1,0],[3,1,503,0,1,0],[4,1,504,0,1,0]]:
         raise ValueError('FailureHasStatus: only a collected answer is a 200; failures keep status')
+    if data['fail'] != [[0,1,1],[1,1,1]]:
+        raise ValueError('FailOnce: one abort and the first cause per response')
 
 
 class HttpFlow(unittest.TestCase):
@@ -85,6 +88,8 @@ class HttpFlow(unittest.TestCase):
     def test_actual_c_guards_and_named_mutations(self):
         source = (ROOT / 'src/serving/http/server.c').read_text(encoding='utf-8')
         driver = (ROOT / 'test/formal_http_flow.c').read_text(encoding='utf-8')
+        fixture = (ROOT / 'test/formal_http_fixture.h').read_text(encoding='utf-8')
+        once = '    if (j->failed)\n        return;\n    j->failed = true;\n'
         blocked = 'if (status == JB_TRANSPORT_BLOCKED)\n                break;'
         early = ('        if (!j->begun) {\n            j->begun = true;\n'
                  '            (void)jb_http_begin(s, j->connection, 200, "application/json", NULL, NULL);\n'
@@ -109,7 +114,8 @@ class HttpFlow(unittest.TestCase):
             ('begin-early', source.replace('        if (!j->collected) {\n',
                 early + '        if (!j->collected) {\n', 1), 'CollectAfterCleanup'),
             ('error-abort', source.replace('        if (j->begun)\n            (void)s->config.network->abort_response',
-                '        if (true)\n            (void)s->config.network->abort_response', 1), 'FailureHasStatus')]
+                '        if (true)\n            (void)s->config.network->abort_response', 1), 'FailureHasStatus'),
+            ('reabort', source.replace(once, ''), 'FailOnce')]
         with tempfile.TemporaryDirectory(prefix='jb-http-flow-mutation-') as folder:
             folder = Path(folder)
             for name, text, failure in mutations:
@@ -117,8 +123,11 @@ class HttpFlow(unittest.TestCase):
                     self.assertNotEqual(source, text, 'Mutation no longer matches production code')
                 core = folder / (name + '.c')
                 core.write_text(text, encoding='utf-8')
+                header = folder / ('fixture-' + name + '.h')
+                header.write_text(fixture.replace('../src/serving/http/server.c', core.as_posix()),
+                                  encoding='utf-8')
                 test = folder / ('driver-' + name + '.c')
-                test.write_text(driver.replace('../src/serving/http/server.c', core.as_posix())
+                test.write_text(driver.replace('formal_http_fixture.h', header.as_posix())
                                 .replace('../src/serving/core.c', (ROOT / 'src/serving/core.c').as_posix()),
                                 encoding='utf-8')
                 binary = folder / name

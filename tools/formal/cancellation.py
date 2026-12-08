@@ -3,7 +3,8 @@
 # Copied from inkleberry 1354ea0 tools/formal/cancellation.py; shared-component candidate.
 # Adapted: binds Jev Bush's provider (cancel-flag exchange and request-state CAS,
 # no seal); exports request_cancel and request_run tables plus forced races;
-# ordered trace triggers per check; tool pins from formal/tools.json.
+# ordered trace triggers per check; the terminal state published after the
+# session release; tool pins from formal/tools.json.
 """Check provider cancellation against the real C, TLC and Lean."""
 import argparse
 import hashlib
@@ -18,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 MODEL = ROOT / 'formal/cancellation'
 CANCEL_DOMAIN = [[s, f] for s in range(5) for f in range(2)]
 RUN_DOMAIN = [[s, f, b, o] for s in range(5) for f in range(2) for b in range(2) for o in range(4)]
-RACES = ('late_accept', 'double_cancel', 'early_cancel', 'rerun', 'busy', 'reuse', 'poison')
+RACES = ('late_accept', 'double_cancel', 'early_cancel', 'rerun', 'busy', 'reuse', 'poison',
+         'terminal_last')
 
 
 def run(command, **kwargs):

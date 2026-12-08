@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 # Copied from inkleberry 1354ea0 test/formal_cancellation.py; shared-component candidate.
 # Adapted: an independent oracle over the exported tables and forced races, and
-# executed C mutations of src/infer/provider.c, one per model invariant.
+# executed C mutations of src/infer/provider.c, one per model invariant
+# (2026-12-08: terminal state published last; the old order is a mutant).
 """Independent cancellation oracle and executed C mutations of the real provider."""
 import argparse
 import importlib.util
@@ -18,6 +19,12 @@ proof = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proof)
 CC, FLAGS = ['cc'], []
 OK, REQUEST, INTERNAL, CANCELLED, INVALID = 0, 4, 6, 7, 33
+# The run's epilogue in src/infer/provider.c: release, then publish.
+TAIL = ('    atomic_store(&session->running, 0);\n'
+        '    atomic_store(&request->state, status == JB_OK                ? JB_REQUEST_COMPLETED\n'
+        '                                  : status == JB_ERROR_CANCELLED ? JB_REQUEST_CANCELLED\n'
+        '                                                                 : JB_REQUEST_FAILED);\n'
+        '    return result;\n')
 
 
 def decisions(data):
@@ -74,6 +81,10 @@ def decisions(data):
     # the run completed. ACCEPTED, yet COMPLETED; the flag shows in the result.
     if data['late_accept'] != [1, 2, OK, 1, 1]:
         raise ValueError('AcceptedMayComplete')
+    # The terminal state is published after the session's running flag is
+    # released, so a caller that observes it may close the request.
+    if data['terminal_last'] != [0, 0]:
+        raise ValueError('TerminalLast')
 
 
 class Cancellation(unittest.TestCase):
@@ -127,21 +138,25 @@ class Cancellation(unittest.TestCase):
                 'if (!atomic_load(&request->cancel))\n        status = jb_session_run_json',
                 'if (1)\n        status = jb_session_run_json'), 'EarlyCancelNoDecision'),
             ('classify', source.replace(
-                'status == JB_ERROR_CANCELLED ? JB_REQUEST_CANCELLED : JB_REQUEST_FAILED',
-                'JB_REQUEST_CANCELLED'), 'CancelledImpliesFlag'),
-            ('release', source.replace(
-                '        atomic_store(&request->state, JB_REQUEST_COMPLETED);\n',
-                '        atomic_store(&request->state, JB_REQUEST_COMPLETED);\n'
-                '        atomic_store(&session->running, 0);\n').replace(
-                '    atomic_store(&session->running, 0);\n    return result;',
-                '    return result;'), 'RunningReleased'),
+                ': status == JB_ERROR_CANCELLED ? JB_REQUEST_CANCELLED\n'
+                '                                                                 : JB_REQUEST_FAILED',
+                ': JB_REQUEST_CANCELLED'), 'CancelledImpliesFlag'),
+            ('release', source.replace(TAIL, TAIL.replace(
+                '    atomic_store(&session->running, 0);\n', '')).replace(
+                '        result = jb_infer_ok(error);\n',
+                '        result = jb_infer_ok(error);\n'
+                '        atomic_store(&session->running, 0);\n'), 'RunningReleased'),
+            ('order', source.replace(TAIL, TAIL.replace(
+                '    atomic_store(&session->running, 0);\n', '').replace(
+                '    return result;\n', '    atomic_store(&session->running, 0);\n'
+                '    return result;\n')), 'TerminalLast'),
             ('runonce', source.replace(
                 '!atomic_compare_exchange_strong(&request->state, &expected, JB_REQUEST_RUNNING)',
                 '!((void)expected, atomic_store(&request->state, JB_REQUEST_RUNNING), 1)'),
              'RunOnce'),
             ('exclusive', source.replace(
-                '!atomic_compare_exchange_strong(&session->running, &idle, 1)',
-                '!((void)idle, atomic_store(&session->running, 1), 1)'), 'OneRunPerSession')]
+                '!atomic_compare_exchange_strong(&session->running, &idle, 1)) {',
+                '!((void)idle, atomic_store(&session->running, 1), 1)) {'), 'OneRunPerSession')]
         with tempfile.TemporaryDirectory(prefix='jb-cancel-mutants-') as folder:
             folder = Path(folder)
             for name, text, failure in mutations:

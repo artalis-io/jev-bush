@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 # Copied from inkleberry 1354ea0 test/formal_handles.py; shared-component candidate.
 # Adapted: an independent oracle over Jev Bush's provider guards and windows,
-# and executed C mutations of src/infer/provider.c, one per model mutant, plus
-# the proposed session_clear_cache fix.
+# and executed C mutations of src/infer/provider.c, one per model mutant
+# (2026-12-08: clear_cache claims the session and the terminal state is
+# published last; the old code of each is a mutant).
 """Independent handles oracle and executed C mutations of the real provider."""
 import argparse
 import importlib.util
@@ -71,14 +72,14 @@ def decisions(data):
     for poisoned, state in data['session_info']:
         if state != (2 if poisoned else 1):
             raise ValueError('SessionInfo')
-    # Caller obligation, not a guard: after the terminal store request_close
-    # succeeds while the run has yet to release the session's running flag.
-    if data['epilogue_close'] != [OK, OK, 0]:
-        raise ValueError('CallerObligation')
-    # Finding: a run starting between clear_cache's check and its prefix drop
-    # decides while the prefix is dropped (MC_Finding_ClearCache).
-    if data['clear_race'] != [OK, OK, 1, 0]:
-        raise ValueError('KnownClearCacheRace')
+    # The terminal state is published last: when the run releases the
+    # session the request is still RUNNING, so a close then is refused.
+    if data['epilogue_close'] != [INVALID, OK, 1]:
+        raise ValueError('TerminalLast')
+    # clear_cache claims the session: a run starting during the prefix drop
+    # is refused and never decides against a dropped entry.
+    if data['clear_race'] != [OK, INVALID, 0, 0]:
+        raise ValueError('PrefixExclusive')
 
 
 class Handles(unittest.TestCase):
@@ -122,20 +123,20 @@ class Handles(unittest.TestCase):
         free_then_uncharge = ('    jb_session_free(session->session);\n'
                               '    jb_infer_free(&model->allocator, session);\n'
                               '    atomic_fetch_sub(&model->sessions, 1);\n')
-        check_running = ('    if (atomic_load(&session->running))\n'
-                         '        return jb_infer_fail(error, JB_INFER_INVALID_STATE, '
-                         'JB_STAGE_VALIDATE,\n'
-                         '                             "a request is running on this session");\n'
-                         '    jb_infer_drop_prefix(session);\n'
-                         '    return jb_infer_ok(error);\n')
-        claim_running = ('    unsigned idle = 0;\n'
-                         '    if (!atomic_compare_exchange_strong(&session->running, &idle, 1))\n'
-                         '        return jb_infer_fail(error, JB_INFER_INVALID_STATE, '
-                         'JB_STAGE_VALIDATE,\n'
-                         '                             "a request is running on this session");\n'
-                         '    jb_infer_drop_prefix(session);\n'
-                         '    atomic_store(&session->running, 0);\n'
-                         '    return jb_infer_ok(error);\n')
+        clear = source[source.index('static jb_status jb_infer_session_clear_cache'):
+                       source.index('static jb_status jb_infer_session_close')]
+        check_only = clear.replace(
+            '    unsigned idle = 0;\n'
+            '    if (!atomic_compare_exchange_strong(&session->running, &idle, 1))\n',
+            '    if (atomic_load(&session->running))\n').replace(
+            '    atomic_store(&session->running, 0);\n', '')
+        tail = ('    atomic_store(&session->running, 0);\n'
+                '    atomic_store(&request->state, status == JB_OK                ? JB_REQUEST_COMPLETED\n'
+                '                                  : status == JB_ERROR_CANCELLED ? JB_REQUEST_CANCELLED\n'
+                '                                                                 : JB_REQUEST_FAILED);\n'
+                '    return result;\n')
+        store_first = tail.replace('    atomic_store(&session->running, 0);\n', '').replace(
+            '    return result;\n', '    atomic_store(&session->running, 0);\n    return result;\n')
         mutations = [
             ('correct', source, None),
             ('parent', source.replace('if (atomic_load(&(*handle)->sessions))',
@@ -153,7 +154,8 @@ class Handles(unittest.TestCase):
                 '    atomic_fetch_sub(&model->sessions, 1);\n'
                 '    jb_session_free(session->session);\n'
                 '    jb_infer_free(&model->allocator, session);\n')), 'SessionParent'),
-            ('clear-claim', source.replace(check_running, claim_running), 'KnownClearCacheRace')]
+            ('order', source.replace(tail, store_first), 'TerminalLast'),
+            ('clear-check', source.replace(clear, check_only), 'PrefixExclusive')]
         with tempfile.TemporaryDirectory(prefix='jb-handles-mutants-') as folder:
             folder = Path(folder)
             for name, text, failure in mutations:
@@ -177,9 +179,12 @@ class Handles(unittest.TestCase):
                             decisions(data)
                     else:
                         decisions(data)
-                if name == 'clear-claim':
-                    # The proposed fix: the racing run finds the session claimed.
-                    self.assertEqual(data['clear_race'], [OK, INVALID, 0, 0])
+                if name == 'clear-check':
+                    # The old code: the run decides while the prefix is dropped.
+                    self.assertEqual(data['clear_race'], [OK, OK, 1, 0])
+                if name == 'order':
+                    # The old order: a close at the release finds a terminal state.
+                    self.assertEqual(data['epilogue_close'], [OK, OK, 0])
 
 
 if __name__ == '__main__':

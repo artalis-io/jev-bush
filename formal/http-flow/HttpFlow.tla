@@ -6,9 +6,11 @@
 \* Frames slices of at most 64 KiB; a failed result before headers is answered
 \* with its status. A begun response whose answer or transport bytes make no
 \* progress for the stall limit is aborted (StallDecision, from the C table).
+\* A response fails once: a stall tick after an abort or error reply whose close
+\* is still deferred does nothing (jb_http_fail's failed flag; Reabort undoes it).
 EXTENDS Naturals, Sequences, FlowData
 CONSTANTS Clients, Frames, Errors, Failures, DropBlocked, ReplayError, EarlyRelease,
-          EarlyBegin, Stuck, StallAnswer
+          EarlyBegin, Stuck, StallAnswer, Reabort
 VARIABLES cursor, outcome, begun, errored, issued, buffer, sent, drained, blocked, attempted,
           closed, finishing, retiring, done, released, partial, replayed, completed, aborting,
           aborts, event
@@ -104,8 +106,8 @@ BeginEarly(c) == /\ EarlyBegin /\ ~begun[c] /\ ~closed[c] /\ outcome[c] = "none"
                  /\ UNCHANGED <<cursor,outcome,errored,issued,buffer,sent,drained,blocked,
                                 attempted,closed,finishing,retiring,done,released,partial,
                                 replayed,completed,aborting,aborts>>
-\* A stall abort; it does not exclude a response already aborting (see review).
-Stall(c) == /\ StallReady(c)
+Failed(c) == aborting[c] \/ errored[c]
+Stall(c) == /\ StallReady(c) /\ (~Failed(c) \/ Reabort)
             /\ \E closeNow \in BOOLEAN: closed' = [closed EXCEPT ![c] = closeNow]
             /\ finishing' = [finishing EXCEPT ![c] = TRUE]
             /\ aborting' = [aborting EXCEPT ![c] = TRUE]
@@ -166,5 +168,6 @@ NoDeferredAbortWitness == ~(\E c \in C: aborting[c] /\ ~closed[c] /\ partial[c] 
 NoCleanupWitness == ~(retiring[1] /\ ~done[1] /\ released[1] = 0)
 NoErrorReplyWitness == ~(\E c \in C: errored[c] /\ completed[c])
 NoStallWitness == ~(\E c \in C: aborting[c] /\ buffer[c] > 0 /\ Len(sent[c]) = 0 /\ partial[c] = 0)
-NoReabortWitness == ~(\E c \in C: aborts[c] >= 2)
+\* One abort, one cancel and one recorded error cause per response.
+FailOnce == \A c \in C: aborts[c] <= 1
 ==================================================================

@@ -19,6 +19,6 @@ def requestCloseDomain : List (List Nat) := [[0], [1], [2], [3], [4]]
 def requestClose : List (List Nat) := [[0, 0, 0, 0, 2], [1, 33, 1, 1, 0], [2, 0, 0, 0, 2], [3, 0, 0, 0, 2], [4, 0, 0, 0, 2]]
 def composition : List Nat := [33, 33, 33, 0, 33, 0, 0, 1, 1, 0]
 def unchargeRace : List Nat := [33, 0, 1]
-def epilogueClose : List Nat := [0, 0, 0]
-def clearRace : List Nat := [0, 0, 1, 0]
+def epilogueClose : List Nat := [33, 0, 1]
+def clearRace : List Nat := [0, 33, 0, 0]
 end JevBushHandles

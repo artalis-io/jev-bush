@@ -22,6 +22,9 @@ theorem stallCoversAnswer : stall.map (fun r => r[0]!) = List.range 8 ∧
 -- answered with its status and no answer; only a collected answer gets 200.
 theorem collectGated : collect =
   [[0,0,0,0,0,0], [1,0,0,0,0,0], [2,1,200,1,1,0], [3,1,503,0,1,0], [4,1,504,0,1,0]] := by decide
+-- A response fails once: after a write error or a stall abort whose close is
+-- deferred, later stall periods neither abort again nor rewrite the first cause.
+theorem failOnce : fail = [[0,1,1], [1,1,1]] := by decide
 #print axioms fullDomains
 #print axioms complete
 #print axioms blockedRetains
@@ -30,4 +33,5 @@ theorem collectGated : collect =
 #print axioms singleAttempt
 #print axioms stallCoversAnswer
 #print axioms collectGated
+#print axioms failOnce
 end JevBushHttpFlow

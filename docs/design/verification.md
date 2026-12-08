@@ -81,7 +81,7 @@ provider, which Jev Bush reimplemented.
 
 | Scope | Binds | What changes in Jev Bush |
 | --- | --- | --- |
-| cancellation | `src/infer/provider.c` | Inkleberry's model covers its provider's cancel control word against the run's atomic seal. Jev Bush's provider uses an exchanged cancel flag and a state CAS (`PREPARED` to `RUNNING`), checked between layers. Re-derive the race on that code: an accepted cancel never completes normally, a late cancel is `TOO_LATE` |
+| cancellation | `src/infer/provider.c` | Inkleberry's model covers its provider's cancel control word against the run's atomic seal. Jev Bush's provider uses an exchanged cancel flag and a state CAS (`PREPARED` to `RUNNING`), checked between layers. Re-derive the race on that code. Without a seal, an accepted cancel may still end completed or failed (the run finished before its next layer check); a cancel after the terminal state is `TOO_LATE`, and a cancel before the run starts means no decision runs |
 | handles | `src/infer/provider.c` | Model, session and request counts and close guards of Jev Bush's provider |
 | shutdown | `core.c`, `server.c`, `serve.c` | Drain, join and teardown are unchanged, but `jb-serve` links the provider directly, so the module-retention branches go |
 | deadlines | `core.c`, `server.c`, `transport.c`, `serve.c` | The emit callback keeps a complete result even after a stop. The transport cutoff sits 2 s behind the deadline instead of 1 ms. Re-derive the clock-ordering argument for that margin |

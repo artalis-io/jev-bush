@@ -75,6 +75,14 @@
     ]
   },
   {
+    "name": "MC_Buggy_Order",
+    "expect": "TerminalLast",
+    "events": [
+      "DecisionStarted",
+      "TerminalStored"
+    ]
+  },
+  {
     "name": "MC_Witness_AcceptedCompleted",
     "expect": "NoAcceptedCompleted",
     "events": [

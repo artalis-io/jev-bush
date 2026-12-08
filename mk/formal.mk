@@ -169,7 +169,8 @@ formal-deadlines-check: formal-deadlines-data-check
 
 # HTTP collected-answer writes, backpressure, stall, disconnect and retirement. The
 # driver includes the real core and coordinator and links the HTTP archive.
-$(FORMAL_DIR)/http-flow: test/formal_http_flow.c test/serving_provider.h $(SERVING) \
+$(FORMAL_DIR)/http-flow: test/formal_http_flow.c test/formal_http_fixture.h test/serving_provider.h \
+	$(SERVING) \
 	$(SERVING_HEADERS) src/serving/http/server.c $(SERVING_HTTP_PRIVATE) $(SERVING_HTTP_HEADERS) \
 	$(SERVING_DIR)/libjb-serving-http.a
 	@mkdir -p $(dir $@)
