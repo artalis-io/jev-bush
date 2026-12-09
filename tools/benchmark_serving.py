@@ -253,7 +253,9 @@ def physical_cores():
     CPUs, else `lscpu -p=CPU,CORE,SOCKET`; each core is represented by its lowest
     logical CPU and the cores are ordered by that CPU, so a contiguous slice of
     the list is a set of distinct physical cores (SMT siblings stay idle).
-    Elsewhere every logical CPU counts as a core and the receipt says so."""
+    Only CPUs in the process's affinity mask count, so `taskset -c 4-63` keeps
+    the sweep off cores 0-3. Elsewhere every logical CPU counts as a core and
+    the receipt says so."""
     found = {}
     sysfs = Path('/sys/devices/system/cpu')
     try:
@@ -262,12 +264,14 @@ def physical_cores():
         for part in text.split(','):
             lo, _, hi = part.partition('-')
             online.update(range(int(lo), int(hi or lo) + 1))
+        if hasattr(os, 'sched_getaffinity'):
+            online &= os.sched_getaffinity(0)  # honour taskset / cpusets
         for cpu in sorted(online):
             topology = sysfs / f'cpu{cpu}' / 'topology'
             key = (int((topology / 'physical_package_id').read_text()),
                    int((topology / 'core_id').read_text()))
             found.setdefault(key, cpu)
-        source = 'sysfs topology (physical_package_id, core_id)'
+        source = 'sysfs topology (physical_package_id, core_id) within the affinity mask'
     except (OSError, ValueError):
         found = {}
     if not found and shutil.which('lscpu'):
