@@ -212,9 +212,9 @@ Design: [CPU serving qualification](design/cpu-serving-qualification.md).
 | --- | --- | --- |
 | 8 | Eight-hour soak of `jb-serve` on `core` (load mix, disturbances, answer equality, accounting, resources, shutdown) | **Done**: [serving-soak-2026-12-09](validation/serving-soak-2026-12-09.md) passed; the first run failed on a tool oracle |
 | 9 | Process-scaling benchmark at a fixed 64-core budget; microbatching decision | **Done**: [serving-scaling-2026-12-09](validation/serving-scaling-2026-12-09.md) (60 cores beside vLLM); microbatching closed at 1.017× |
-| 10 | Operations guide and runnable HTTP examples, sized from 9 | Done, pending review: [operating jb-serve](serving-operations.md), [`examples/http/`](../examples/http/README.md) (`make http-examples-check`) |
+| 10 | Operations guide and runnable HTTP examples, sized from 9 | **Done**: [operating jb-serve](serving-operations.md), [`examples/http/`](../examples/http/README.md) (`make http-examples-check`) |
 | 11 | Unattended release gate (pull-based on `core`, signed tags only; approved) | **Done**: installed on `core`; proven with `v0.5.0-rc1` ([receipt](validation/model-release-v0.5.0-rc1.md)) |
-| 12 | Release 0.5.0 with soak, scaling and gate receipts | Not started |
+| 12 | Release 0.5.0 with soak, scaling and gate receipts | **Done**, pending review and tag ([release notes](release-notes/v0.5.0.md)) |
 
 Later: CUDA serving with its GPU reservation guard, as a separate qualification
 milestone.
