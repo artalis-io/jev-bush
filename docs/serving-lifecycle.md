@@ -77,9 +77,17 @@ them. The worker checks the total deadline before it prepares the request, and
 again after creating and publishing it, just before the run, so an expired
 request never runs. A principal-change clear between those checks can let a
 request be created after its deadline; it is then stopped before the run
-(formal/prefix-scope). While a cancellation holds the active slot, admission is not ready.
-Successful cooperative cleanup restores availability. A cancelled queued job
-never enters the provider.
+(formal/prefix-scope). A cancelled queued job never enters the provider.
+
+**Readiness.** `jb_serving_ready` is bound, healthy and not draining; `submit`
+and `dispatch` use the same gate. A stopping active job does not make the core
+unready: while a cancelled run unwinds (up to one transformer layer), new work
+is admitted, subject to the queued, retained and per-principal limits, and
+waits in the queue; `dispatch` answers `BUSY` until the slot is free. If the
+unwinding leaves the session unusable (a failed native cancel, or a run that
+ends in anything but a cancellation), healthy is cleared before the slot is
+released, so the queued work fails as `PROVIDER` at the next tick without
+entering the provider (formal/admission).
 
 **Outcomes.**
 

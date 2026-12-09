@@ -1,0 +1,49 @@
+{
+  "model": "jev-latest",
+  "input": "I was charged twice this month and need the duplicate reversed before Friday.",
+  "questions": [
+    {
+      "name": "is_billing",
+      "type": "predicate",
+      "instructions": "This is a billing issue."
+    },
+    {
+      "name": "route",
+      "type": "choice",
+      "instructions": "Choose the team that should own this request.",
+      "choices": [
+        {
+          "value": "billing",
+          "description": "Handles charges, invoices, payments, and refunds."
+        },
+        {
+          "value": "technical",
+          "description": "Handles product failures and account access."
+        },
+        {
+          "value": "general",
+          "description": "Handles requests that fit neither specialist team."
+        }
+      ]
+    },
+    {
+      "name": "urgency",
+      "type": "score",
+      "instructions": "Score how urgently the request needs action.",
+      "levels": [
+        {
+          "label": "routine",
+          "description": "Routine; no stated deadline."
+        },
+        {
+          "label": "soon",
+          "description": "Time-sensitive but not immediately harmful."
+        },
+        {
+          "label": "immediate",
+          "description": "Immediate action is needed to prevent material harm."
+        }
+      ]
+    }
+  ]
+}

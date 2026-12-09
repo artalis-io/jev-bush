@@ -1,0 +1,27 @@
+{
+  "repo": "artalis-io/jev-bush",
+  "workdir": "~/.local/state/jev-bush-release-gate",
+  "model": "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+  "dataset": "~/.cache/jev-bush-release-gate/openjev-test.jsonl",
+  "threads": 32,
+  "allowed_fingerprints": ["3D441DD7D59720F49CEC8E34F0F8DBD206844EC1"],
+  "maintainer_key": "~/.config/jev-bush-release-gate/maintainer.asc",
+  "token_file": "~/.config/jev-bush-release-gate/token",
+  "ignore_tags": ["v0.4.0"],
+  "load": {
+    "max_loadavg_1m": 16.0,
+    "busy_cpu_percent": 100,
+    "max_busy_processes": 0,
+    "max_gpu_compute_apps": 0,
+    "ignore_commands": [],
+    "sample_seconds": 2
+  },
+  "keep_runs": 5,
+  "max_attempts": 2,
+  "step_timeouts": {
+    "build": 3600,
+    "golden-invariance": 5400,
+    "qualify-http": 5400
+  },
+  "host_label": "core"
+}

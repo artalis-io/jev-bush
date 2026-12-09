@@ -374,6 +374,64 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(metrics['jb_serving_jobs_total{outcome="cancelled"}'], 1)
         self.assertEqual(host.post('/v1/systemone', self.systemone())[0], 200)
 
+    def disconnect_while_running(self, host, state):
+        """Start a decision, wait until it runs, then drop the client. The
+        double takes 300 ms to unwind the cancellation (one layer)."""
+        connection = socket.create_connection(('127.0.0.1', host.port))
+        body = json.dumps(self.systemone(state)).encode()
+        connection.sendall(b'POST /v1/systemone HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n'
+                           b'Content-Length: %d\r\n\r\n' % len(body) + body)
+        deadline = time.monotonic() + 5
+        while host.metrics()['jb_serving_active_jobs'] != 1:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.01)
+        connection.close()
+        time.sleep(.05)  # the loop sees the disconnect and cancels; the run is still unwinding
+
+    def test_admitted_while_cancellation_unwinds(self):
+        host = self.host()
+        self.disconnect_while_running(host, '__slow_unwind__')
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            queued = pool.submit(host.post, '/v1/systemone', self.systemone())
+            for _ in range(10):  # readiness holds while the cancelled run unwinds
+                status, _, body = host.request(path='/health/ready')
+                self.assertEqual((status, json.loads(body)), (200, {'status': 'ready'}))
+                time.sleep(.01)
+            self.assertEqual(host.metrics()['jb_serving_ready'], 1)
+            status, _, data = queued.result()
+        self.assertEqual(status, 200, data)
+        deadline = time.monotonic() + 3
+        while (metrics := host.metrics())['jb_serving_jobs_retired_total'] != 2:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.01)
+        self.assertEqual(metrics['jb_serving_jobs_total{outcome="cancelled"}'], 1)
+        self.assertEqual(metrics['jb_serving_jobs_admitted_total'], 2)
+        self.assertEqual(host.request(path='/health/ready')[0], 200)
+        summary = host.stop()
+        self.assertEqual((summary['runs'], summary['completed'], summary['poisoned']), (2, 1, False))
+
+    def test_cancellation_that_breaks_the_session_fails_queued_work(self):
+        host = self.host()
+        self.disconnect_while_running(host, '__unwind_fail__')
+        status, headers, data = host.post('/v1/systemone', self.systemone())
+        # Admitted behind the cancellation, then failed when it left the
+        # session unusable: the engine-failure 503, not "worker not ready".
+        self.assertEqual((status, headers['retry-after']), (503, '2'), data)
+        self.assertEqual(data['detail'], {'error_type': 'api_error',
+                                          'message': 'inference backend unavailable'})
+        deadline = time.monotonic() + 3  # jobs are accounted at retirement
+        while (metrics := host.metrics())['jb_serving_jobs_retired_total'] != 2:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.01)
+        self.assertEqual(metrics['jb_serving_jobs_total{outcome="cancelled"}'], 1)
+        self.assertEqual(metrics['jb_serving_jobs_admitted_total'], 2)
+        self.assertEqual(metrics['jb_serving_jobs_total{outcome="provider"}'], 1)
+        self.assertEqual(metrics['jb_serving_ready'], 0)
+        status, _, body = host.request(path='/health/ready')
+        self.assertEqual((status, json.loads(body)), (503, {'status': 'unready'}))
+        summary = host.stop()
+        self.assertEqual((summary['runs'], summary['poisoned']), (1, True))
+
     def test_body_limit(self):
         host = self.host()
         status, _, _ = host.request('POST', '/v1/systemone', b'{' + b' ' * (300 * 1024) + b'}',

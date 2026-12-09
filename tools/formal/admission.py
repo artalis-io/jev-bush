@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 # Copied from inkleberry 1354ea0 tools/formal/admission.py; shared-component candidate.
+# Adapted: an ordered trace trigger for MC_Witness_StoppingAdmit.
 """Check admission guards and teardown ownership against C, TLC and Lean."""
 import argparse
 import hashlib
@@ -120,7 +121,8 @@ def proofs(args):
         triggers = {'MC_Buggy_Admission':['Shutdown','Admitted'],
                     'MC_Buggy_Expiry':['Clock','Scanned','Claimed'],
                     'MC_Buggy_Count':['Admitted','QueuedCancelled'],
-                    'MC_Buggy_Stale':['Retired','Admitted','StaleCancel']}
+                    'MC_Buggy_Stale':['Retired','Admitted','StaleCancel'],
+                    'MC_Witness_StoppingAdmit':['Admitted','Claimed','ActiveCancelled','Admitted']}
         if name in triggers:
             cursor = 0
             for trigger in triggers[name]:

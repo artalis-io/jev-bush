@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
+# Original Jev Bush unit. Ticks the release gate; each tick exits quickly when
+# no signed tag lacks a receipt.
+[Unit]
+Description=Jev Bush pull-based release gate timer
+
+[Timer]
+# First tick shortly after boot (or after `enable --now`), then 30 minutes after
+# the previous tick finished, so a long gate run never overlaps the next tick.
+OnBootSec=15min
+OnActiveSec=2min
+OnUnitInactiveSec=30min
+RandomizedDelaySec=2min
+# Persistent= only affects OnCalendar= timers; monotonic timers need none.
+
+[Install]
+WantedBy=timers.target

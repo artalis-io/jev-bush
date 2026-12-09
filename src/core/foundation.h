@@ -120,7 +120,7 @@
 #define JB_PRINTF(f, a)
 #endif
 
-#define JB_VERSION "0.4.0"
+#define JB_VERSION "0.5.0"
 #define JB_MAX_CTX 4096
 #define JB_MAX_CAND 255
 #define JB_MAX_JSON (64u * 1024u * 1024u)

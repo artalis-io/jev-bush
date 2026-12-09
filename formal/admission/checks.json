@@ -46,5 +46,9 @@
   {
     "name": "MC_Buggy_Admission",
     "expect": "NoAdmissionAfterShutdown"
+  },
+  {
+    "name": "MC_Witness_StoppingAdmit",
+    "expect": "SeenStoppingAdmit"
   }
 ]

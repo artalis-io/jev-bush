@@ -45,3 +45,63 @@ NVFP4 checkpoint:
   through `deploy/activate.sh`, clean stop and full cleanup. Passed.
 
 The serving benchmark is optional and has no receipt.
+
+## 0.5.0 serving qualification
+
+- [Serving soak, 8 December 2026](serving-soak-2026-12-08.md): **Failed** on
+  one gate, `answers_and_statuses`. Two over-context requests sent just as a
+  saturation burst began got 529 instead of 400. That is the server's documented
+  order: context length is checked after admission. The tool's rule was wrong
+  and is fixed. Over the 8 hours there were 6,364 decisions, every 200 equal to
+  `jb decide` byte for byte, and no 503s from cancellations. Accounting,
+  readiness, bursts, shutdown and the resource trends passed: RSS fell 0.9 MiB/h
+  and descriptors stayed flat. A vLLM service shared the host's GPUs.
+- [Serving soak, 9 December 2026](serving-soak-2026-12-09.md): **Passed**, all
+  seven gates. It ran the corrected tool on the same binaries.
+  - 6,313 decisions; every 200 equal to `jb decide`.
+  - Disturbances: 110 disconnects, 116 cancellations, 47 bursts, 43
+    over-context 400s and 116 over-context 529s at capacity.
+  - No 503s from cancellations; ready throughout.
+  - Shutdown: exit 0 in 1.4 s.
+  - Anonymous memory flat at 18.6 GiB. RSS fell 14 GiB at 2.9 h when the kernel
+    reclaimed file-backed checkpoint pages.
+  - 0.21 decisions/s with 4 clients on 32 cores: p50 16 s, p95 34 s, p99 80 s.
+  - The load clients retried immediately on 529, so the server answered about
+    24,000 extra 529s while bursts drained. It counted them exactly. The tool
+    now honours `Retry-After: 1`.
+- [Process-scaling sweep, 9 December 2026](serving-scaling-2026-12-09.md):
+  **Passed** after rescoring. Budget: physical cores 4–63 (60), with cores 0–3
+  left to a vLLM service.
+  - Throughput rises with processes: 0.27 decisions/s at 1×60, 0.42 at 2×30,
+    0.52 at 4×15, 0.54 at 6×10, at the best point with no 504. The sweep ran
+    `jb-serve` with its defaults, so the 504s at higher client counts were
+    mostly queue-wait expiries (`JB_SERVE_QUEUE_MS`, 30 s), not the 120 s
+    deadline. With `QUEUED=2`, raise `QUEUE_MS` above the longest decision;
+    [operations](../serving-operations.md#capacity-and-sizing) gives the
+    arithmetic.
+  - Recommendation: 6 processes × 10 threads, 1 client per process,
+    `JB_SERVE_QUEUED=2`, `JB_SERVE_RETAINED=4`.
+  - Memory: each process holds about 18.6 GiB of private memory; the 17.5 GiB
+    checkpoint mapping is shared, so per-process PSS falls from 36.2 GiB to
+    21.5 GiB.
+  - Answers identical across shapes.
+  - Microbatching: 1.017× (bar 1.3×), so the `JB_SERVE_MICROBATCH` item is
+    closed.
+  - Rescored with `tools/benchmark_serving.py --rescore`. The run counted
+    504s at over-capacity points as failures, and the recommendation
+    rule let such points count; they are now measured separately and excluded.
+    Its microbatching comparison included `timing_ms`; a 4-row spot check shows
+    identical answers.
+- The three serving receipts above recorded git's error as their source
+  revision, because the build tree on `core` was a `git archive` export. Each
+  now states the revision (`8404306`) and the tool versions; the tools take
+  `JB_SOURCE_REVISION` for exported trees.
+- [Unattended release gate, `v0.5.0-rc1`](model-release-v0.5.0-rc1.md), with
+  its [HTTP qualification](http-qualification-v0.5.0-rc1.md): **Passed**.
+  - The pull-based gate on `core` found the signed pre-release tag on its own,
+    verified the maintainer's signature, built commit `a051f5b` in a fresh
+    directory, and checked the model and dataset against the tag's own digests.
+  - It ran the strict golden and 40-row invariance, library faults and
+    concurrency, provider checks and `qualify-http` (13 of 13).
+  - It uploaded these receipts to the release in 21 minutes, with no operator
+    action, beside a vLLM service.

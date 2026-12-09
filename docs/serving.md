@@ -33,6 +33,10 @@ front of it for anything else.
 licenses, and the service templates under `share/jev-bush/`. `make install`
 does not include the server.
 
+To deploy, size, monitor and upgrade it, see
+[operating jb-serve](serving-operations.md). Runnable clients (curl, Python
+with retries, the OpenAI SDK) are in [`examples/http/`](../examples/http/README.md).
+
 ## Routes
 
 | Route | Auth | Behaviour |
@@ -41,7 +45,7 @@ does not include the server.
 | `POST /v1/decisions` | Yes | OpenAI Decisions request and response, translated as `openjev/decisions.py` does |
 | `GET /v1/models` | Yes | `openjev-latest` and the served model |
 | `GET /health` | No | `{"status":"ok"}`, or 503 `{"status":"engine_dead"}` once the worker can no longer serve |
-| `GET /health/live`, `GET /health/ready` | No | Process liveness and readiness (from Inkleberry) |
+| `GET /health/live`, `GET /health/ready` | No | Process liveness and readiness (from Inkleberry): ready while the worker is bound, healthy and not draining |
 | `GET /metrics` | Yes | Prometheus text: admission, outcomes, queue/run histograms, tokens, prefix reuse, HTTP errors |
 
 There is no `/v1/chat/completions`: Jev Bush reads decisions and does not
@@ -147,8 +151,9 @@ queue (`JB_SERVE_QUEUED`, `JB_SERVE_RETAINED`, `JB_SERVE_PER_PRINCIPAL`) and
 served FIFO. A queued request expires after `JB_SERVE_QUEUE_MS`; a running one
 is cancelled at its deadline (`JB_SERVE_DEADLINE_MS`) within one transformer
 layer and answered with 504. A client that disconnects cancels its decision
-the same way. The transport's own cutoff sits 2 s behind the deadline as a
-safety net.
+the same way. While a cancelled decision unwinds, the server stays ready: new
+requests are admitted and queue behind it. The transport's own cutoff sits 2 s
+behind the deadline as a safety net.
 
 A request error the library raises before inference began is the client's
 (400) and the worker keeps serving. Any other failure leaves the session
@@ -196,7 +201,7 @@ systemd when it listens, keeps the watchdog while ready, and drains on SIGTERM.
 
 | Check | Covers |
 | --- | --- |
-| `make serving-check` (in `make check`) | Lifecycle core with a barrier-controlled fake provider; supervisor fencing; the OpenJev fixtures and behaviours over real sockets; configuration and credentials |
+| `make serving-check` (in `make check`) | Lifecycle core with a barrier-controlled fake provider; supervisor fencing; the OpenJev fixtures and behaviours over real sockets; configuration and credentials; the `examples/http/` clients (`make http-examples-check`) |
 | `make serving-sanitize`, `make serving-thread-sanitize` | The same under ASan/UBSan and TSan |
 | `make serving-install-check` (in `make install-check`) | Installed server, licenses and templates |
 | `make lint` | Transport/library boundaries, dependency pins and the copy register |

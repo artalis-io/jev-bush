@@ -15,8 +15,12 @@ Charge(p) == Cardinality({j \in R : P(j) = p})
 Free == S \ {slot[j] : j \in R}
 Mask == 1 + (IF drain THEN 4 ELSE 0) + 2 + (IF active # 0 THEN 8 ELSE 0) + (IF busy THEN 16 ELSE 0) + (IF active # 0 /\ active \in stopped THEN 64 ELSE 0)
 CanClaim == DispatchDecision(Mask) = 1 /\ Q # {}
+\* jb_serving_ready, read from the exported dispatch table: NOT_READY (2) for
+\* this bound, healthy mask exactly when the core is not ready. submit and
+\* dispatch share the gate; busy and expiry bits never make it NOT_READY.
+Ready == DispatchDecision(1 + (IF drain THEN 4 ELSE 0) + 2 + (IF active # 0 THEN 8 ELSE 0) + (IF active # 0 /\ active \in stopped THEN 64 ELSE 0)) # 2
 Init == phase = [j \in J |-> 0] /\ slot = [j \in J |-> 0] /\ terminal = [j \in J |-> FALSE] /\ done = [j \in J |-> FALSE] /\ stopped = {} /\ blocked = {} /\ created = {} /\ ran = {} /\ next = 0 /\ q = 0 /\ active = 0 /\ busy = FALSE /\ work = "idle" /\ goCreate = FALSE /\ goRun = FALSE /\ scan = FALSE /\ scannedAt = 0 /\ now = 0 /\ drain = FALSE /\ releases = [j \in J |-> 0] /\ staleSeen = FALSE /\ staleTouched = FALSE /\ badExpiry = FALSE /\ rejected = FALSE /\ badAdmission = FALSE /\ event = "Init"
-Admit == /\ ~scan /\ (~drain \/ BugAdmission) /\ now = 0 /\ (active = 0 \/ active \notin stopped) /\ next < Requests /\ q < QueueCap /\ Free # {} /\ Charge(P(next+1)) < PrincipalCap
+Admit == /\ ~scan /\ (Ready \/ BugAdmission) /\ now = 0 /\ next < Requests /\ q < QueueCap /\ Free # {} /\ Charge(P(next+1)) < PrincipalCap
  /\ phase' = ([phase EXCEPT ![next+1] = 1])
  /\ slot' = ([slot EXCEPT ![next+1] = CHOOSE a \in Free : TRUE])
  /\ next' = (next+1)
@@ -138,6 +142,8 @@ StaleCancel(a,b) == /\ ~scan /\ phase[a] = 4 /\ b \in Q /\ slot[a] = slot[b]
  /\ UNCHANGED <<slot,created,ran,next,active,busy,work,goCreate,goRun,scan,scannedAt,now,drain,releases,badExpiry,rejected,badAdmission>>
 Next == (Admit) \/ (Clock) \/ (\E j \in J : CancelQueued(j)) \/ (\E j \in J : RepeatCancel(j)) \/ (CancelActive) \/ (Scan) \/ (Claim) \/ (Return) \/ (Shutdown) \/ (Reject) \/ (WorkerStart) \/ (CheckCreate) \/ (Create) \/ (CheckRun) \/ (Run) \/ (Complete) \/ (Tail) \/ (\E j \in J : Retire(j)) \/ (\E a,b \in J : StaleCancel(a,b))
 NoAdmissionAfterShutdown == ~badAdmission
+\* A stopping active job does not make the core unready (only shutdown does here).
+ReadyWhileStopping == ~drain => Ready
 QueueBalance == q = Cardinality(Q)
 Capacity == q <= QueueCap /\ Cardinality(R) <= Slots /\ (\A p \in {1,2} : Charge(p) <= PrincipalCap)
 SlotIsolation == \A a,b \in R : slot[a] = slot[b] => a = b
@@ -152,6 +158,7 @@ DrainProgress == drain ~> Quiescent
 SeenRun == ran = {}
 SeenStale == ~staleSeen
 SeenReject == ~rejected
+SeenStoppingAdmit == ~(event = "Admitted" /\ active # 0 /\ active \in stopped)
 SeenQuota == ~(next < Requests /\ Cardinality(R) < Slots /\ q < QueueCap /\ Charge(P(next+1)) >= PrincipalCap)
 Spec == Init /\ [][Next]_vars
 Fair == Spec /\ WF_vars(Claim) /\ WF_vars(Return) /\ WF_vars(WorkerStart) /\ WF_vars(CheckCreate) /\ WF_vars(Create) /\ WF_vars(CheckRun) /\ WF_vars(Run) /\ WF_vars(Complete) /\ WF_vars(Tail)

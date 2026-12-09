@@ -80,8 +80,14 @@ grace expires. Then the transport stops, the worker unbinds and closes its
 session and model, and the server is destroyed.
 
 The provider is linked into `jb-serve`, so no code module is unloaded under a
-live worker. A poisoned or unresponsive lifecycle exits nonzero for external
-supervision. It never force-frees handles underneath a running worker.
+live worker. An unusable session or a provider fault does not end the process: the core
+clears `healthy`, queued work fails with 503, and `/health` and
+`/health/ready` answer 503 while `/health/live` stays 200. Under the
+`jev-bush@` unit the readiness watchdog pings stop, so systemd stops the
+service and restarts it (`Restart=on-failure`); outside systemd, a supervisor
+must act on `/health/ready`. Only a failed request close stops the server
+itself. It never force-frees handles underneath a running worker. See
+[operations](serving-operations.md).
 
 ## Validation
 

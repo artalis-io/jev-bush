@@ -10,7 +10,7 @@ SERVING_CFLAGS = $(CFLAGS) $(WARNFLAGS) $(HARDEN_CFLAGS) $(HARDEN_EXE_CFLAGS) -I
 THREAD_LIBS = -pthread
 
 .PHONY: serving serving-check serving-dependency-check serving-boundary-check \
-	serving-sanitize serving-thread-sanitize serving-options-check
+	serving-sanitize serving-thread-sanitize serving-options-check http-examples-check
 
 serving-dependency-check:
 	$(PYTHON) tools/check_serving_dependencies.py
@@ -100,6 +100,13 @@ serving-check: $(SERVING_DIR)/serving-test $(SERVING_DIR)/serving-http-host jb-s
 	$(PYTHON) test/serving_http.py $(SERVING_DIR)/serving-http-host
 	./jb-serve --version
 	$(MAKE) qualify-http-dry-run
+
+# examples/http (curl, standard-library and OpenAI SDK clients) against the fake,
+# so the examples in docs/serving-operations.md cannot drift from the API.
+http-examples-check: $(SERVING_DIR)/serving-http-host
+	$(PYTHON) test/http_examples.py $(SERVING_DIR)/serving-http-host
+
+serving-check: http-examples-check
 
 check: serving-check
 

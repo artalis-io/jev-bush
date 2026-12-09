@@ -205,11 +205,11 @@ jb_serving_status jb_serving_destroy(jb_serving **pointer) {
     return JB_SERVING_OK;
 }
 
+/* A stopping active job does not make the server unready: new work queues
+ * behind it, and dispatch waits for the slot. A cancellation that leaves the
+ * session unusable clears healthy, which fails the queue at the next tick. */
 int jb_serving_ready(const jb_serving *s) {
-    if (!s || !atomic_load(&s->bound) || !atomic_load(&s->healthy) || atomic_load(&s->draining))
-        return 0;
-    unsigned active = atomic_load(&s->active);
-    return !active || !atomic_load(&s->jobs[active - 1].reason);
+    return s && atomic_load(&s->bound) && atomic_load(&s->healthy) && !atomic_load(&s->draining);
 }
 
 jb_serving_status jb_serving_submit(jb_serving *s, const jb_serving_envelope *e,

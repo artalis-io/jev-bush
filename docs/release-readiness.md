@@ -3,8 +3,8 @@
 <!-- Copied from inkleberry 23eecb5 docs/release-readiness.md; shared-component candidate.
      Adapted: one row per Jev Bush claim; no GPU, profile, context or model-quality rows. -->
 
-Evidence index reviewed **8 December 2026**, for the v0.4.0 candidate (roadmap
-phase 6). It lists the evidence that exists. It does not qualify every commit,
+Evidence index reviewed **9 December 2026**, for the v0.5.0 candidate (roadmap
+milestones 8–12). It lists the evidence that exists. It does not qualify every commit,
 host or thread placement. Each receipt names its source revision, checkpoint
 and tokenizer digests, compiler, CPU and placement. A release candidate must
 match those inputs or be qualified again. Phase 7's release record points here.
@@ -13,7 +13,9 @@ match those inputs or be qualified again. Phase 7's release record points here.
 lifecycle have CPU, CI and formal evidence. On 8 December 2026 the model-backed
 release gate and the HTTP qualification passed on `core` with the pinned
 checkpoint ([receipts](validation/README.md)). The systemd service drill passed
-the same day on `core`. The serving benchmark is optional.
+the same day on `core`. For 0.5.0, `jb-serve` passed an eight-hour soak, a
+process-scaling sweep measured throughput and memory per shape, and the
+pull-based release gate ran unattended on a signed pre-release.
 
 ## Claims
 
@@ -25,7 +27,9 @@ the same day on `core`. The serving benchmark is optional.
 | **OpenJev compatibility fixtures.** 50 exchanges recorded from OpenJev 1.1.0 replayed over real sockets; documented divergences tested on their own | `make serving-check` (`test/serving_http.py`, `test/fixtures/openjev/fixtures.json`), also under ASan/UBSan and TSan; [serving](serving.md#compatibility-evidence) | Done (CPU provider double) | OpenJev's engine behaviour; answers from the model (next row) |
 | **HTTP qualification.** Every `/v1/systemone` and `/v1/decisions` answer from `jb-serve` on the checkpoint equals `jb decide` on the same request bytes; concurrency, rejection, auth, disconnects, deadline and drain behave as documented | `make qualify-http MODEL=… THREADS=…` (`tools/qualify_http.py`). The tool's dry run against the fake (`make qualify-http-dry-run`) passes every lifecycle action | Done: [http-qualification-2026-12-08](validation/http-qualification-2026-12-08.md), 13 of 13 actions on `core`, 32 threads | Model quality; other thread placements or hosts than the receipt's; non-ASCII `/v1/decisions` translation; long-run stability |
 | **Service qualification.** The `jev-bush@` user service installs, passes `--check-config`, notifies READY/STATUS, restarts after a crash, activates a second release and rolls back through `deploy/activate.sh` | `make qualify-service …` (`tools/qualify_service.py`), run by hand on a Linux host with a user systemd manager | Done: [service-qualification-2026-12-08](validation/service-qualification-2026-12-08.md) on `core` | Reboot and boot-time start, the hardening drop-in, watchdog expiry, failed-start rollback |
-| **Benchmark.** Decision latency and throughput per process and for several processes with explicit `OMP_*` placement | `make benchmark-serving …` (`tools/benchmark_serving.py`) | Not claimed (tooling ships; a receipt is optional for v0.4.0) | Any throughput or latency figure until a dated receipt exists |
+| **Benchmark.** Decision throughput, latency and memory per process for several processes at a fixed core budget with explicit `OMP_*` placement | `make scaling-sweep MODEL=…` (`tools/benchmark_serving.py --sweep`) | Done: [serving-scaling-2026-12-09](validation/serving-scaling-2026-12-09.md), 60 cores on `core` beside a vLLM service | Figures for other hosts, core budgets or request mixes; points with queue-wait or deadline 504s |
+| **Soak.** Eight hours of a disturbed load mix (disconnects, cancellations, overload bursts, over-context requests): every answer equals `jb decide`, accounting is exact, readiness holds, memory and descriptors do not grow, SIGTERM under load is clean | `make soak-serving MODEL=… THREADS=…` (`tools/soak_serving.py`); its dry run is in `make serving-check` | Done: [serving-soak-2026-12-09](validation/serving-soak-2026-12-09.md); the first run is kept as Failed ([serving-soak-2026-12-08](validation/serving-soak-2026-12-08.md), a tool rule) | Longer runs; several processes under soak; other hosts |
+| **Unattended release gate.** For tags signed by the maintainer key only: the model-backed gate and `qualify-http` run on the qualification host with no operator, and the receipts are uploaded to the release | `tools/release_gate.py`, [deploy/release-gate](../deploy/release-gate/README.md), `test/release_gate.py` in `make check` | Done: [model-release-v0.5.0-rc1](validation/model-release-v0.5.0-rc1.md) | Host availability; a second qualification host |
 
 ## Status meanings
 

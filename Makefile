@@ -240,3 +240,4 @@ clean:
 include mk/serving.mk
 include mk/formal.mk
 include mk/qualification.mk
+include mk/release-gate.mk

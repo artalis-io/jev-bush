@@ -577,6 +577,64 @@ static void jb_serving_test_control_failure(bool poisoned) {
     jb_serving_test_end(&t);
 }
 
+/* A stopping active job leaves the server ready: new work is admitted and
+ * queues behind it. Mode 0: a clean cancellation, then the queued job runs.
+ * Mode 1: the cancelled run fails while unwinding. Mode 2: a second native
+ * cancel fails. Both leave the session unusable, and the queued job fails
+ * as a provider fault without reaching the provider. */
+static void jb_serving_test_admit_while_cancelling(unsigned mode) {
+    jb_serving_test t;
+    jb_serving_test_init(&t);
+    t.pause = JB_TEST_RUN;
+    if (mode == 1)
+        t.unwind_fail = JB_ERROR_INTERNAL;
+    jb_serving_test_start(&t);
+    jb_serving_id a = jb_serving_test_submit(&t, "alice"), next;
+    jb_serving_test_dispatch(&t, a);
+    pthread_t worker = jb_serving_test_thread(&t);
+    jb_serving_test_wait(&t, JB_TEST_RUN);
+    assert(jb_serving_cancel(t.server, a, JB_SERVING_REASON_CANCEL, NULL, NULL) == JB_SERVING_OK);
+    assert(jb_serving_ready(t.server));
+    jb_serving_metrics m;
+    assert(jb_serving_metrics_get(t.server, &m) == JB_SERVING_OK && m.ready && m.active);
+    jb_serving_id b = jb_serving_test_submit(&t, "bob"); /* was NOT_READY */
+    assert(jb_serving_dispatch(t.server, &next) == JB_SERVING_BUSY);
+    if (mode == 2) {
+        t.cancel_fail = JB_ERROR_INTERNAL;
+        assert(jb_serving_cancel(t.server, a, JB_SERVING_REASON_DEADLINE, NULL, NULL) ==
+               JB_SERVING_PROVIDER_ERROR);
+        assert(!jb_serving_ready(t.server));
+    }
+    jb_serving_test_release(&t, JB_TEST_RUN);
+    assert(!pthread_join(worker, NULL));
+    jb_serving_result r = jb_serving_test_get(&t, a);
+    assert(r.cleanup_complete && r.native_called);
+    if (!mode) {
+        assert(r.reason == JB_SERVING_REASON_CANCEL && r.native_status == JB_ERROR_CANCELLED);
+        assert(jb_serving_ready(t.server));
+        jb_serving_test_dispatch(&t, b);
+        jb_serving_test_step(&t);
+        r = jb_serving_test_get(&t, b);
+        assert(r.cleanup_complete && !r.reason && r.native_status == JB_OK);
+        assert(atomic_load(&t.runs) == 2);
+    } else {
+        assert(r.reason == JB_SERVING_REASON_CANCEL);
+        assert(mode != 1 || r.native_status == JB_ERROR_INTERNAL);
+        assert(mode != 2 || r.cancel_status == JB_ERROR_INTERNAL);
+        assert(!jb_serving_ready(t.server));
+        assert(jb_serving_dispatch(t.server, &next) == JB_SERVING_NOT_READY);
+        r = jb_serving_test_get(&t, b);
+        assert(r.cleanup_complete && r.reason == JB_SERVING_REASON_PROVIDER && !r.native_called);
+        assert(atomic_load(&t.runs) == 1 && atomic_load(&t.creates) == 1);
+        jb_serving_envelope e = jb_serving_test_envelope(&t, "carol");
+        assert(jb_serving_submit(t.server, &e, &next) == JB_SERVING_NOT_READY);
+        e.release(e.owner, e.owner);
+    }
+    assert(jb_serving_retire(t.server, a) == JB_SERVING_OK);
+    assert(jb_serving_retire(t.server, b) == JB_SERVING_OK);
+    jb_serving_test_end(&t);
+}
+
 static void jb_serving_test_unresponsive(const char *path) {
     jb_serving_test t;
     jb_serving_test_init(&t);
@@ -851,6 +909,8 @@ int main(int argc, char **argv) {
     jb_serving_test_metrics_saturation();
     jb_serving_test_control_failure(false);
     jb_serving_test_control_failure(true);
+    for (unsigned mode = 0; mode < 3; mode++)
+        jb_serving_test_admit_while_cancelling(mode);
     jb_serving_test_rejected_requests();
     jb_serving_test_before_native();
     jb_serving_test_registry_full();
