@@ -20,7 +20,8 @@ Disturbances, injected by the clients from their seeded streams:
     random 10-70% of the recent large-request latency so the job is queued or
     running, then resets;
   * rejection (--reject-rate, 0.5%): an over-context request that must get 400
-    with the library's message;
+    with the library's message, or 529 with Retry-After: 1 if it arrives while
+    the server is full (context length is checked after admission);
   * saturation burst (every --burst-seconds, 10 min): --burst-size (default
     retained + queued) large requests sent at once. Every response must be 200
     (equal to its reference) or 529 with Retry-After: 1, and at least one 529
@@ -529,6 +530,16 @@ class Soak:
         if c is None:
             return
         status, headers, data = self.receive(c)
+        if status == 529:
+            # Context length is checked by the library after admission, so a
+            # full server answers 529 first. A request chosen just before a
+            # burst can arrive during it; that is the documented order.
+            self.count('reject_overloaded', status)
+            if headers.get('retry-after') != '1':
+                self.fail('529 without Retry-After: 1', request='over-context',
+                          sequence=sequence, request_id=headers.get('x-request-id'),
+                          retry_after=headers.get('retry-after'))
+            return
         self.count('reject', status)
         detail = ''
         try:

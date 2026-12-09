@@ -45,3 +45,14 @@ NVFP4 checkpoint:
   through `deploy/activate.sh`, clean stop and full cleanup. Passed.
 
 The serving benchmark is optional and has no receipt.
+
+## 0.5.0 serving qualification
+
+- [Serving soak, 8 December 2026](serving-soak-2026-12-08.md): **Failed** on
+  one gate, `answers_and_statuses`. Two over-context requests sent just as a
+  saturation burst began got 529 instead of 400. That is the server's documented
+  order: context length is checked after admission. The tool's rule was wrong
+  and is fixed. Over the 8 hours there were 6,364 decisions, every 200 equal to
+  `jb decide` byte for byte, and no 503s from cancellations. Accounting,
+  readiness, bursts, shutdown and the resource trends passed: RSS fell 0.9 MiB/h
+  and descriptors stayed flat. A vLLM service shared the host's GPUs.

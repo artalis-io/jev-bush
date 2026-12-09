@@ -206,7 +206,9 @@ and records what it saw either way. Then it:
    seeded mix (small/medium/large 0.5/0.35/0.15, `--mix`), with disturbances:
    2% disconnects straight after sending, 2% cancellations (a large request
    reset after 10–70% of the recent large-request latency, so it is queued or
-   running), 0.5% over-context requests, and a burst of retained + queued large
+   running), 0.5% over-context requests (400, or 529 with `Retry-After: 1`
+   if one arrives while the server is full, since context length is checked
+   after admission), and a burst of retained + queued large
    requests every 10 minutes. Rates and intervals have options (`--help`).
    A disturbance kind not seen by a quarter of the run is injected once (again
    if a forced cancellation came too late); the receipt lists these.
