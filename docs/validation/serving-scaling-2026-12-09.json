@@ -1,0 +1,2953 @@
+{
+  "format_version": 1,
+  "tool": "tools/benchmark_serving.py --sweep",
+  "date": "2026-12-09",
+  "mode": "model",
+  "scope": "Process-scaling sweep of jb-serve at a fixed CPU budget",
+  "seed": 6006,
+  "budget_cores": 60,
+  "shapes": [
+    "1x60",
+    "2x30",
+    "4x15",
+    "6x10"
+  ],
+  "clients_per_process": [
+    1,
+    2,
+    4
+  ],
+  "warmup_seconds": 60,
+  "seconds": 600,
+  "mix": "0.5,0.35,0.15",
+  "topology": {
+    "source": "sysfs topology (physical_package_id, core_id) within the affinity mask",
+    "physical_cores": 60,
+    "logical_cpus": 128,
+    "mapping": "process i of P x T gets cores [i*T, (i+1)*T) of the ordered physical-core list; OMP_PLACES lists one logical CPU per core, OMP_PROC_BIND=close, and the process affinity is set to the same CPUs"
+  },
+  "host_load": {
+    "load_average": [
+      0.1,
+      0.18,
+      0.17
+    ],
+    "max_load": 2.0,
+    "processes_over_one_core": [],
+    "cpu_method": "per-process CPU time over 1 s from /proc/PID/stat",
+    "gpu_compute_processes": [
+      "3913734, VLLM::Worker_TP0, 87064 MiB",
+      "3913735, VLLM::Worker_TP1, 87064 MiB"
+    ],
+    "competing": true,
+    "reasons": [
+      "2 GPU compute process(es)"
+    ],
+    "allowed_shared": true
+  },
+  "build": {
+    "git_revision": "840430601c5301f96978f6a69e1642e03b22f2ab",
+    "git_dirty": null,
+    "git_modified_files": 2,
+    "version": "0.4.0",
+    "compiler": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "server": {
+      "path": "/data/scratch/jb-soak-0.5.0/jev-bush/jb-serve",
+      "sha256": "795eaec3296b6e79aa28b489274a1cc4df4f366e0d09d712603c34ccacfd77cd",
+      "version": "Jev Bush serving 0.4.0"
+    },
+    "platform": {
+      "system": "Linux",
+      "release": "7.2.15-76070215-generic",
+      "machine": "x86_64",
+      "cpu": "AMD Ryzen Threadripper 9980X 64-Cores",
+      "cpus": 128,
+      "python": "3.12.3"
+    },
+    "jb": {
+      "path": "/data/scratch/jb-soak-0.5.0/jev-bush/jb",
+      "sha256": "bdbd8204f004f09244feb58f0d9e79d99f8dd3c3580e41baf2a29b6f55222a41",
+      "version": "Jev Bush 0.4.0 -- Please clap.",
+      "selftest": "{\"selftest\":\"ok\",\"kernels\":\"avx512-exact\"}"
+    },
+    "git_revision_recorded": "fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).",
+    "provenance": "Binaries built on core from `git archive 8404306` (no .git, so the tool recorded git's error); tools/benchmark_serving.py and tools/soak_serving.py as at 0b675cd. Revision stated by the operator, 9 December 2026."
+  },
+  "model": {
+    "directory": "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+    "shards": [
+      "model-00001-of-00002.safetensors",
+      "model-00002-of-00002.safetensors"
+    ],
+    "golden_fixture_checkpoint": "nvidia/DiffusionGemma-26B-A4B-IT-NVFP4",
+    "tokenizer_sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
+    "weights_sha256": [
+      "24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554",
+      "5015731988fbfc21042032ed9ea4c9af335bfe70bcd7529d09b8f2438d5fdd0e"
+    ]
+  },
+  "corpus": {
+    "small-0": "c2d4bb60236f7ad1770b4b5fbd827dfd4b756b302b66c96b6091a09e641ddc99",
+    "medium-0": "b19c13b43896080e368ada99bf162cb369a987d6c1b562fcb32e592b403ddd35",
+    "medium-1": "c359e8a9dd49a20f2fd9360dbf8e11e4076297f00eb9e5f0b181d857d1a77d77",
+    "medium-2": "bd48a9da8bad9db009fc4a11e3747c2f6b4446a92ebb3ccdb0d0e9039bbdc01c",
+    "medium-3": "fa84ed317a7b5779498bf7723a0180f7b5610e84cd3fca0764f066e6ab4d7f5b",
+    "medium-4": "6f7933c9eacd95830c02170fbb36c08dbc06eeb9f298bdc9acb126b077366296",
+    "medium-5": "f7b465560640d03a18d15d126a09adc14bb99b8a64bf8962f7d53a749a340515",
+    "medium-6": "ffdefa94388003ce2201cd158f1686900938dafa0e691ad3d3723c054a406b1f",
+    "medium-7": "5d6e3e55e65d3d89dfabbbb3cf590bcb086d0bada1688b66ad40d239f20c8f42",
+    "medium-8": "01019d6dfaf050e01520a46d96edfd14d3805e6c033cfb26a5705bb965290911",
+    "medium-9": "fc1d65620353c3a028c2fb720414e3a9b9e90e5893a5259c85f0d0b020be9149",
+    "medium-10": "ba647b9a4bb08d6657d1bda46c94f1494e9eea9e624f55c4aca44fc4dcba88f1",
+    "medium-11": "fa34d8a86c518811f64062d6a5854d97d31b6570da27ba4ffd5964929230969e",
+    "medium-12": "db09746b96e77b0f47d843a1c27ee3b419261f74f869d04f9196807711d398d7",
+    "medium-13": "410bd09b2e9316044946a1c009cf4a7cf2e160f316b48c836bdab6b212105b59",
+    "medium-14": "0af02d79b0c886665f1868282dd61587a52c4b82c4d175d69e73ab622cc521a1",
+    "large-0": "0f09516046f8958593c178e70f495ca9c2227d86e87a606b98f40f4cf170b16c",
+    "large-1": "6ac821f52b11f92785ec1c1b425903bf3879db413eff9b28dee246c5addad439",
+    "large-2": "3408516577e85578336fb5f6f74d3ae8fc3fd6af7314a57b3123c92bee624178",
+    "large-3": "42d7ebfccd6cd27130a08cffeececb210b09cc70312017c7f820131149ee9e82",
+    "large-4": "67b47d3768c59288400a39ae798430684f39389603cdbdeb3a73bf859a795c2a",
+    "large-5": "3d9de7e8bc687878ba5dccf27659e131a816688c60b0e0e12d94b3dec0229c04",
+    "large-6": "10f5ec67b64a1ca71db2032ad4bf8ff0035fa688de7632b02a9b4ee0fd052368",
+    "large-7": "0a42209bb8048804754b2f2c3066f58b2e2f54d3a7ed1bbabd4441d599453ded"
+  },
+  "server_limits": {
+    "retained": 16,
+    "queued": 8,
+    "per_principal": 8,
+    "note": "jb-serve defaults"
+  },
+  "points": [
+    {
+      "clients_per_process": 1,
+      "clients": 1,
+      "decisions": 165,
+      "throughput_per_second": 0.275,
+      "latency_seconds": {
+        "count": 165,
+        "minimum": 1.2933984809787944,
+        "maximum": 10.500721046933904,
+        "mean": 3.606433069848484,
+        "p50": 3.1444659529952332,
+        "p95": 9.641032686107792,
+        "p99": 10.472935358993709
+      },
+      "by_size": {
+        "small": {
+          "count": 81,
+          "minimum": 1.2933984809787944,
+          "maximum": 1.3048924340400845,
+          "mean": 1.2994444506288862,
+          "p50": 1.2994701530551538,
+          "p95": 1.3045953110558912,
+          "p99": 1.3048924340400845
+        },
+        "medium": {
+          "count": 60,
+          "minimum": 2.941937986994162,
+          "maximum": 5.347392736934125,
+          "mean": 4.334246444331559,
+          "p50": 3.9973262239946052,
+          "p95": 5.3326452049659565,
+          "p99": 5.347392736934125
+        },
+        "large": {
+          "count": 24,
+          "minimum": 8.695806144969538,
+          "maximum": 10.500721046933904,
+          "mean": 9.572986223506936,
+          "p50": 9.454670315957628,
+          "p95": 10.472935358993709,
+          "p99": 10.500721046933904
+        }
+      },
+      "processes": 1,
+      "threads": 60,
+      "shape": "1x60",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.50703599397093
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38826336256,
+          "pss_bytes": 38824084480,
+          "smaps": {
+            "Rss": 38826336256,
+            "Pss": 38824084480,
+            "Shared_Clean": 2301952,
+            "Shared_Dirty": 0,
+            "Private_Clean": 18824904704,
+            "Private_Dirty": 19999129600,
+            "Anonymous": 19999129600
+          },
+          "threads": 63,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 0,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 2,
+      "clients": 2,
+      "decisions": 156,
+      "throughput_per_second": 0.26,
+      "latency_seconds": {
+        "count": 156,
+        "minimum": 2.5926818719599396,
+        "maximum": 20.961950232042,
+        "mean": 7.5772813337471465,
+        "p50": 6.451741748023778,
+        "p95": 14.418847901048139,
+        "p99": 20.148505082936026
+      },
+      "by_size": {
+        "small": {
+          "count": 71,
+          "minimum": 2.5926818719599396,
+          "maximum": 11.797796903993003,
+          "mean": 4.775234894997532,
+          "p50": 2.6137711430201307,
+          "p95": 11.725454949075356,
+          "p99": 11.797796903993003
+        },
+        "medium": {
+          "count": 62,
+          "minimum": 4.2328536179848015,
+          "maximum": 15.127111734007485,
+          "mean": 8.616906363043874,
+          "p50": 7.9254468460567296,
+          "p95": 13.906085385009646,
+          "p99": 15.127111734007485
+        },
+        "large": {
+          "count": 23,
+          "minimum": 9.984737698105164,
+          "maximum": 20.961950232042,
+          "mean": 13.42460939178304,
+          "p50": 11.802498431992717,
+          "p95": 20.148505082936026,
+          "p99": 20.961950232042
+        }
+      },
+      "processes": 1,
+      "threads": 60,
+      "shape": "1x60",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.50703599397093
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38826565632,
+          "pss_bytes": 38824313856,
+          "smaps": {
+            "Rss": 38826565632,
+            "Pss": 38824313856,
+            "Shared_Clean": 2301952,
+            "Shared_Dirty": 0,
+            "Private_Clean": 18824904704,
+            "Private_Dirty": 19999358976,
+            "Anonymous": 19999358976
+          },
+          "threads": 63,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 0,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 4,
+      "clients": 4,
+      "decisions": 162,
+      "throughput_per_second": 0.27,
+      "latency_seconds": {
+        "count": 162,
+        "minimum": 5.193771863938309,
+        "maximum": 33.55729168502148,
+        "mean": 14.801836645853689,
+        "p50": 14.311257477966137,
+        "p95": 26.1955743849976,
+        "p99": 31.87828315293882
+      },
+      "by_size": {
+        "small": {
+          "count": 82,
+          "minimum": 5.193771863938309,
+          "maximum": 27.093228364014067,
+          "mean": 13.200950860209115,
+          "p50": 12.648091910989024,
+          "p95": 23.025065352907404,
+          "p99": 27.093228364014067
+        },
+        "medium": {
+          "count": 55,
+          "minimum": 7.08553657704033,
+          "maximum": 27.458329324028455,
+          "mean": 14.527608850672419,
+          "p50": 13.615254725096747,
+          "p95": 24.750330050010234,
+          "p99": 27.458329324028455
+        },
+        "large": {
+          "count": 25,
+          "minimum": 13.332037498010322,
+          "maximum": 33.55729168502148,
+          "mean": 20.656043172166683,
+          "p50": 18.283320219954476,
+          "p95": 31.87828315293882,
+          "p99": 33.55729168502148
+        }
+      },
+      "processes": 1,
+      "threads": 60,
+      "shape": "1x60",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.50703599397093
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38826827776,
+          "pss_bytes": 38824576000,
+          "smaps": {
+            "Rss": 38826827776,
+            "Pss": 38824576000,
+            "Shared_Clean": 2301952,
+            "Shared_Dirty": 0,
+            "Private_Clean": 18824904704,
+            "Private_Dirty": 19999621120,
+            "Anonymous": 19999621120
+          },
+          "threads": 63,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 0,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 1,
+      "clients": 2,
+      "decisions": 230,
+      "throughput_per_second": 0.38333333333333336,
+      "latency_seconds": {
+        "count": 230,
+        "minimum": 1.6178488080622628,
+        "maximum": 16.310882856021635,
+        "mean": 5.3003022396273956,
+        "p50": 5.380046067992225,
+        "p95": 15.10613620991353,
+        "p99": 15.98275822692085
+      },
+      "by_size": {
+        "small": {
+          "count": 110,
+          "minimum": 1.6178488080622628,
+          "maximum": 1.6902799049858004,
+          "mean": 1.655083693375557,
+          "p50": 1.6518599060364068,
+          "p95": 1.6857172680320218,
+          "p99": 1.6901518600061536
+        },
+        "medium": {
+          "count": 85,
+          "minimum": 3.9079269400099292,
+          "maximum": 7.791310547036119,
+          "mean": 6.177108308259288,
+          "p50": 5.6150154549395666,
+          "p95": 7.553936174954288,
+          "p99": 7.791310547036119
+        },
+        "large": {
+          "count": 35,
+          "minimum": 12.841954888077453,
+          "maximum": 16.310882856021635,
+          "mean": 14.62731721831286,
+          "p50": 14.774057241040282,
+          "p95": 16.048104599001817,
+          "p99": 16.310882856021635
+        }
+      },
+      "processes": 2,
+      "threads": 30,
+      "shape": "2x30",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.10879387904424,
+        49.52051533397753
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38825910272,
+          "pss_bytes": 29411205120,
+          "smaps": {
+            "Rss": 38825910272,
+            "Pss": 29411205120,
+            "Shared_Clean": 18827227136,
+            "Shared_Dirty": 0,
+            "Private_Clean": 65536,
+            "Private_Dirty": 19998617600,
+            "Anonymous": 19998617600
+          },
+          "threads": 33,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826135552,
+          "pss_bytes": 29411354624,
+          "smaps": {
+            "Rss": 38826135552,
+            "Pss": 29411354624,
+            "Shared_Clean": 18827317248,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998818304,
+            "Anonymous": 19998818304
+          },
+          "threads": 33,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 0,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 2,
+      "clients": 4,
+      "decisions": 253,
+      "throughput_per_second": 0.4216666666666667,
+      "latency_seconds": {
+        "count": 253,
+        "minimum": 3.2570283940294757,
+        "maximum": 27.86687806691043,
+        "mean": 9.413391098881181,
+        "p50": 8.343448853003792,
+        "p95": 20.684092964045703,
+        "p99": 22.83895282400772
+      },
+      "by_size": {
+        "small": {
+          "count": 131,
+          "minimum": 3.2570283940294757,
+          "maximum": 17.711653520935215,
+          "mean": 6.555760081841447,
+          "p50": 5.589789647026919,
+          "p95": 16.411014902987517,
+          "p99": 17.66455316101201
+        },
+        "medium": {
+          "count": 97,
+          "minimum": 5.541342851007357,
+          "maximum": 22.83895282400772,
+          "mean": 10.717745249700906,
+          "p50": 9.003186634974554,
+          "p95": 20.52117800503038,
+          "p99": 22.83895282400772
+        },
+        "large": {
+          "count": 25,
+          "minimum": 14.370738927973434,
+          "maximum": 27.86687806691043,
+          "mean": 19.326483522988855,
+          "p50": 20.44478060596157,
+          "p95": 23.00918157293927,
+          "p99": 27.86687806691043
+        }
+      },
+      "processes": 2,
+      "threads": 30,
+      "shape": "2x30",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.10879387904424,
+        49.52051533397753
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38825926656,
+          "pss_bytes": 29411221504,
+          "smaps": {
+            "Rss": 38825926656,
+            "Pss": 29411221504,
+            "Shared_Clean": 18827227136,
+            "Shared_Dirty": 0,
+            "Private_Clean": 65536,
+            "Private_Dirty": 19998633984,
+            "Anonymous": 19998633984
+          },
+          "threads": 33,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826430464,
+          "pss_bytes": 29411649536,
+          "smaps": {
+            "Rss": 38826430464,
+            "Pss": 29411649536,
+            "Shared_Clean": 18827317248,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19999113216,
+            "Anonymous": 19999113216
+          },
+          "threads": 33,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 0,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 4,
+      "clients": 8,
+      "decisions": 236,
+      "throughput_per_second": 0.3933333333333333,
+      "latency_seconds": {
+        "count": 236,
+        "minimum": 5.335759932058863,
+        "maximum": 42.96906938299071,
+        "mean": 19.220026701277366,
+        "p50": 18.793157921987586,
+        "p95": 34.37828288192395,
+        "p99": 40.327518530073576
+      },
+      "by_size": {
+        "small": {
+          "count": 122,
+          "minimum": 5.335759932058863,
+          "maximum": 31.285799270961434,
+          "mean": 14.550428733347006,
+          "p50": 12.239781466079876,
+          "p95": 27.219753027078696,
+          "p99": 30.970913411001675
+        },
+        "medium": {
+          "count": 79,
+          "minimum": 9.161394628928974,
+          "maximum": 36.66506399796344,
+          "mean": 21.168069291590193,
+          "p50": 20.134223336004652,
+          "p95": 33.22624371899292,
+          "p99": 36.66506399796344
+        },
+        "large": {
+          "count": 35,
+          "minimum": 19.28448232798837,
+          "maximum": 42.96906938299071,
+          "mean": 31.099900628499952,
+          "p50": 32.08871712698601,
+          "p95": 40.46190974093042,
+          "p99": 42.96906938299071
+        }
+      },
+      "processes": 2,
+      "threads": 30,
+      "shape": "2x30",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.10879387904424,
+        49.52051533397753
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38825959424,
+          "pss_bytes": 29411254272,
+          "smaps": {
+            "Rss": 38825959424,
+            "Pss": 29411254272,
+            "Shared_Clean": 18827227136,
+            "Shared_Dirty": 0,
+            "Private_Clean": 65536,
+            "Private_Dirty": 19998666752,
+            "Anonymous": 19998666752
+          },
+          "threads": 33,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826692608,
+          "pss_bytes": 29411911680,
+          "smaps": {
+            "Rss": 38826692608,
+            "Pss": 29411911680,
+            "Shared_Clean": 18827317248,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19999375360,
+            "Anonymous": 19999375360
+          },
+          "threads": 33,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 11,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 1,
+      "clients": 4,
+      "decisions": 237,
+      "throughput_per_second": 0.395,
+      "latency_seconds": {
+        "count": 237,
+        "minimum": 2.2826286419294775,
+        "maximum": 34.8137952190591,
+        "mean": 10.121878977257852,
+        "p50": 3.951055958052166,
+        "p95": 31.993407258065417,
+        "p99": 34.28648008406162
+      },
+      "by_size": {
+        "small": {
+          "count": 122,
+          "minimum": 2.2826286419294775,
+          "maximum": 4.324986739899032,
+          "mean": 3.156134825060526,
+          "p50": 3.2010547280078754,
+          "p95": 3.821049274993129,
+          "p99": 4.185503873974085
+        },
+        "medium": {
+          "count": 82,
+          "minimum": 7.788657641038299,
+          "maximum": 19.618519756011665,
+          "mean": 12.41514404938789,
+          "p50": 11.923619844950736,
+          "p95": 16.14795985398814,
+          "p99": 19.618519756011665
+        },
+        "large": {
+          "count": 33,
+          "minimum": 23.285665950970724,
+          "maximum": 34.8137952190591,
+          "mean": 30.175607784936968,
+          "p50": 31.525140809011646,
+          "p95": 34.52710442489479,
+          "p99": 34.8137952190591
+        }
+      },
+      "processes": 4,
+      "threads": 15,
+      "shape": "4x15",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18
+        ],
+        [
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48
+        ],
+        [
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.77568040299229,
+        50.10812331200577,
+        49.655943818972446,
+        49.79605529794935
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38825816064,
+          "pss_bytes": 24704828416,
+          "smaps": {
+            "Rss": 38825816064,
+            "Pss": 24704828416,
+            "Shared_Clean": 18827284480,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998531584,
+            "Anonymous": 19998531584
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825783296,
+          "pss_bytes": 24704785408,
+          "smaps": {
+            "Rss": 38825783296,
+            "Pss": 24704785408,
+            "Shared_Clean": 18827304960,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998478336,
+            "Anonymous": 19998478336
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825844736,
+          "pss_bytes": 24704840704,
+          "smaps": {
+            "Rss": 38825844736,
+            "Pss": 24704840704,
+            "Shared_Clean": 18827309056,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998535680,
+            "Anonymous": 19998535680
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825840640,
+          "pss_bytes": 24704807936,
+          "smaps": {
+            "Rss": 38825840640,
+            "Pss": 24704807936,
+            "Shared_Clean": 18827329536,
+            "Shared_Dirty": 0,
+            "Private_Clean": 8192,
+            "Private_Dirty": 19998502912,
+            "Anonymous": 19998502912
+          },
+          "threads": 18,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 0,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 2,
+      "clients": 8,
+      "decisions": 309,
+      "throughput_per_second": 0.515,
+      "latency_seconds": {
+        "count": 309,
+        "minimum": 4.498954836977646,
+        "maximum": 45.64464850106742,
+        "mean": 15.56294112317573,
+        "p50": 13.638857373036444,
+        "p95": 34.417050260002725,
+        "p99": 37.27740238199476
+      },
+      "by_size": {
+        "small": {
+          "count": 150,
+          "minimum": 4.498954836977646,
+          "maximum": 28.564119726070203,
+          "mean": 10.517740288711309,
+          "p50": 8.581692420062609,
+          "p95": 26.83887723798398,
+          "p99": 28.53058051201515
+        },
+        "medium": {
+          "count": 123,
+          "minimum": 8.019351677037776,
+          "maximum": 37.78995775198564,
+          "mean": 17.549766574079566,
+          "p50": 14.75814451801125,
+          "p95": 34.451162234996445,
+          "p99": 37.150995934032835
+        },
+        "large": {
+          "count": 36,
+          "minimum": 23.49534932896495,
+          "maximum": 45.64464850106742,
+          "mean": 29.796290976189386,
+          "p50": 28.287791952956468,
+          "p95": 37.381870312965475,
+          "p99": 45.64464850106742
+        }
+      },
+      "processes": 4,
+      "threads": 15,
+      "shape": "4x15",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18
+        ],
+        [
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48
+        ],
+        [
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.77568040299229,
+        50.10812331200577,
+        49.655943818972446,
+        49.79605529794935
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38825947136,
+          "pss_bytes": 24704959488,
+          "smaps": {
+            "Rss": 38825947136,
+            "Pss": 24704959488,
+            "Shared_Clean": 18827284480,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998662656,
+            "Anonymous": 19998662656
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826184704,
+          "pss_bytes": 24705186816,
+          "smaps": {
+            "Rss": 38826184704,
+            "Pss": 24705186816,
+            "Shared_Clean": 18827304960,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998879744,
+            "Anonymous": 19998879744
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826016768,
+          "pss_bytes": 24705012736,
+          "smaps": {
+            "Rss": 38826016768,
+            "Pss": 24705012736,
+            "Shared_Clean": 18827309056,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998707712,
+            "Anonymous": 19998707712
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826065920,
+          "pss_bytes": 24705033216,
+          "smaps": {
+            "Rss": 38826065920,
+            "Pss": 24705033216,
+            "Shared_Clean": 18827329536,
+            "Shared_Dirty": 0,
+            "Private_Clean": 8192,
+            "Private_Dirty": 19998728192,
+            "Anonymous": 19998728192
+          },
+          "threads": 18,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 0,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 4,
+      "clients": 16,
+      "decisions": 285,
+      "throughput_per_second": 0.475,
+      "latency_seconds": {
+        "count": 285,
+        "minimum": 8.534308367990889,
+        "maximum": 55.349380200961605,
+        "mean": 26.58287502376183,
+        "p50": 25.534713413915597,
+        "p95": 45.78712120302953,
+        "p99": 51.93411222100258
+      },
+      "by_size": {
+        "small": {
+          "count": 130,
+          "minimum": 8.534308367990889,
+          "maximum": 32.24180645192973,
+          "mean": 20.714256674681717,
+          "p50": 19.79456538602244,
+          "p95": 31.369423600961454,
+          "p99": 32.205932145006955
+        },
+        "medium": {
+          "count": 108,
+          "minimum": 12.528166132047772,
+          "maximum": 41.531943546957336,
+          "mean": 27.196976521070745,
+          "p50": 25.27503959205933,
+          "p95": 39.613870311994106,
+          "p99": 40.38343135197647
+        },
+        "large": {
+          "count": 47,
+          "minimum": 27.94810245500412,
+          "maximum": 55.349380200961605,
+          "mean": 41.40409680399697,
+          "p50": 41.4639142829692,
+          "p95": 51.93411222100258,
+          "p99": 55.349380200961605
+        }
+      },
+      "processes": 4,
+      "threads": 15,
+      "shape": "4x15",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18
+        ],
+        [
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48
+        ],
+        [
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        46.77568040299229,
+        50.10812331200577,
+        49.655943818972446,
+        49.79605529794935
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38826254336,
+          "pss_bytes": 24705266688,
+          "smaps": {
+            "Rss": 38826254336,
+            "Pss": 24705266688,
+            "Shared_Clean": 18827284480,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998969856,
+            "Anonymous": 19998969856
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826426368,
+          "pss_bytes": 24705428480,
+          "smaps": {
+            "Rss": 38826426368,
+            "Pss": 24705428480,
+            "Shared_Clean": 18827304960,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19999121408,
+            "Anonymous": 19999121408
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826274816,
+          "pss_bytes": 24705270784,
+          "smaps": {
+            "Rss": 38826274816,
+            "Pss": 24705270784,
+            "Shared_Clean": 18827309056,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998965760,
+            "Anonymous": 19998965760
+          },
+          "threads": 18,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826369024,
+          "pss_bytes": 24705336320,
+          "smaps": {
+            "Rss": 38826369024,
+            "Pss": 24705336320,
+            "Shared_Clean": 18827329536,
+            "Shared_Dirty": 0,
+            "Private_Clean": 8192,
+            "Private_Dirty": 19999031296,
+            "Anonymous": 19999031296
+          },
+          "threads": 18,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 50,
+      "deadline_exceeded_lower_bound": true
+    },
+    {
+      "clients_per_process": 1,
+      "clients": 6,
+      "decisions": 326,
+      "throughput_per_second": 0.5433333333333333,
+      "latency_seconds": {
+        "count": 326,
+        "minimum": 2.8437527569476515,
+        "maximum": 37.80054482596461,
+        "mean": 11.037030752181172,
+        "p50": 3.1457973439246416,
+        "p95": 35.4091983839171,
+        "p99": 37.48305788100697
+      },
+      "by_size": {
+        "small": {
+          "count": 168,
+          "minimum": 2.8437527569476515,
+          "maximum": 3.185721897985786,
+          "mean": 2.989186996827595,
+          "p50": 2.954412559978664,
+          "p95": 3.14377905393485,
+          "p99": 3.177110370947048
+        },
+        "medium": {
+          "count": 109,
+          "minimum": 7.580999755067751,
+          "maximum": 16.649471182958223,
+          "mean": 13.196751940025683,
+          "p50": 13.67480054590851,
+          "p95": 16.156499480013736,
+          "p99": 16.45200690603815
+        },
+        "large": {
+          "count": 49,
+          "minimum": 28.909857046906836,
+          "maximum": 37.80054482596461,
+          "mean": 33.82536016900463,
+          "p50": 34.22621948097367,
+          "p95": 37.54182739998214,
+          "p99": 37.80054482596461
+        }
+      },
+      "processes": 6,
+      "threads": 10,
+      "shape": "6x10",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ],
+        [
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        [
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43
+        ],
+        [
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53
+        ],
+        [
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        47.094952550018206,
+        50.156366934999824,
+        49.861586034996435,
+        49.88464165700134,
+        50.03458083700389,
+        50.196886611985974
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38825648128,
+          "pss_bytes": 23135966208,
+          "smaps": {
+            "Rss": 38825648128,
+            "Pss": 23135966208,
+            "Shared_Clean": 18827210752,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998437376,
+            "Anonymous": 19998437376
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825742336,
+          "pss_bytes": 23136020480,
+          "smaps": {
+            "Rss": 38825742336,
+            "Pss": 23136020480,
+            "Shared_Clean": 18827268096,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998474240,
+            "Anonymous": 19998474240
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825639936,
+          "pss_bytes": 23135905792,
+          "smaps": {
+            "Rss": 38825639936,
+            "Pss": 23135905792,
+            "Shared_Clean": 18827284480,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998355456,
+            "Anonymous": 19998355456
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825811968,
+          "pss_bytes": 23136054272,
+          "smaps": {
+            "Rss": 38825811968,
+            "Pss": 23136054272,
+            "Shared_Clean": 18827329536,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998482432,
+            "Anonymous": 19998482432
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825668608,
+          "pss_bytes": 23135927296,
+          "smaps": {
+            "Rss": 38825668608,
+            "Pss": 23135927296,
+            "Shared_Clean": 18827304960,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998363648,
+            "Anonymous": 19998363648
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825684992,
+          "pss_bytes": 23135991808,
+          "smaps": {
+            "Rss": 38825684992,
+            "Pss": 23135991808,
+            "Shared_Clean": 18827223040,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998461952,
+            "Anonymous": 19998461952
+          },
+          "threads": 13,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 0,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 2,
+      "clients": 12,
+      "decisions": 346,
+      "throughput_per_second": 0.5766666666666667,
+      "latency_seconds": {
+        "count": 346,
+        "minimum": 3.583783244015649,
+        "maximum": 51.68552545399871,
+        "mean": 17.78838836957231,
+        "p50": 16.657947533065453,
+        "p95": 40.779333516955376,
+        "p99": 48.82951597904321
+      },
+      "by_size": {
+        "small": {
+          "count": 174,
+          "minimum": 3.583783244015649,
+          "maximum": 32.97600491903722,
+          "mean": 10.561491252735374,
+          "p50": 6.320967655978166,
+          "p95": 19.217684578034095,
+          "p99": 31.659103399026208
+        },
+        "medium": {
+          "count": 134,
+          "minimum": 9.897683985996991,
+          "maximum": 45.16409772494808,
+          "mean": 20.681055349482,
+          "p50": 18.829301116988063,
+          "p95": 31.62497306498699,
+          "p99": 40.779333516955376
+        },
+        "large": {
+          "count": 38,
+          "minimum": 32.61780856503174,
+          "maximum": 51.68552545399871,
+          "mean": 40.67951265961777,
+          "p50": 40.28486991894897,
+          "p95": 49.87629182101227,
+          "p99": 51.68552545399871
+        }
+      },
+      "processes": 6,
+      "threads": 10,
+      "shape": "6x10",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ],
+        [
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        [
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43
+        ],
+        [
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53
+        ],
+        [
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        47.094952550018206,
+        50.156366934999824,
+        49.861586034996435,
+        49.88464165700134,
+        50.03458083700389,
+        50.196886611985974
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38825746432,
+          "pss_bytes": 23136064512,
+          "smaps": {
+            "Rss": 38825746432,
+            "Pss": 23136064512,
+            "Shared_Clean": 18827210752,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998535680,
+            "Anonymous": 19998535680
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825918464,
+          "pss_bytes": 23136196608,
+          "smaps": {
+            "Rss": 38825918464,
+            "Pss": 23136196608,
+            "Shared_Clean": 18827268096,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998650368,
+            "Anonymous": 19998650368
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825943040,
+          "pss_bytes": 23136208896,
+          "smaps": {
+            "Rss": 38825943040,
+            "Pss": 23136208896,
+            "Shared_Clean": 18827284480,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998658560,
+            "Anonymous": 19998658560
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825832448,
+          "pss_bytes": 23136074752,
+          "smaps": {
+            "Rss": 38825832448,
+            "Pss": 23136074752,
+            "Shared_Clean": 18827329536,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998502912,
+            "Anonymous": 19998502912
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825848832,
+          "pss_bytes": 23136107520,
+          "smaps": {
+            "Rss": 38825848832,
+            "Pss": 23136107520,
+            "Shared_Clean": 18827304960,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998543872,
+            "Anonymous": 19998543872
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825828352,
+          "pss_bytes": 23136135168,
+          "smaps": {
+            "Rss": 38825828352,
+            "Pss": 23136135168,
+            "Shared_Clean": 18827223040,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998605312,
+            "Anonymous": 19998605312
+          },
+          "threads": 13,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 35,
+      "deadline_exceeded_lower_bound": false
+    },
+    {
+      "clients_per_process": 4,
+      "clients": 24,
+      "decisions": 348,
+      "throughput_per_second": 0.58,
+      "latency_seconds": {
+        "count": 348,
+        "minimum": 8.688575677922927,
+        "maximum": 67.44007397803944,
+        "mean": 28.157767757480354,
+        "p50": 24.738837876007892,
+        "p95": 52.51358709402848,
+        "p99": 64.31049212801736
+      },
+      "by_size": {
+        "small": {
+          "count": 181,
+          "minimum": 8.688575677922927,
+          "maximum": 32.884793187025934,
+          "mean": 20.562447394282962,
+          "p50": 20.594781638938002,
+          "p95": 31.685420935973525,
+          "p99": 32.72934733098373
+        },
+        "medium": {
+          "count": 120,
+          "minimum": 16.27046580100432,
+          "maximum": 46.593194306013174,
+          "mean": 30.73676165386569,
+          "p50": 30.203371179057285,
+          "p95": 41.4727195269661,
+          "p99": 44.90311878698412
+        },
+        "large": {
+          "count": 47,
+          "minimum": 37.742979920934886,
+          "maximum": 67.44007397803944,
+          "mean": 50.82316601646945,
+          "p50": 51.23071862303186,
+          "p95": 65.45125066803303,
+          "p99": 67.44007397803944
+        }
+      },
+      "processes": 6,
+      "threads": 10,
+      "shape": "6x10",
+      "placement": [
+        [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ],
+        [
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        [
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43
+        ],
+        [
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53
+        ],
+        [
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63
+        ]
+      ],
+      "startup_seconds": [
+        47.094952550018206,
+        50.156366934999824,
+        49.861586034996435,
+        49.88464165700134,
+        50.03458083700389,
+        50.196886611985974
+      ],
+      "memory": [
+        {
+          "rss_bytes": 38825922560,
+          "pss_bytes": 23136240640,
+          "smaps": {
+            "Rss": 38825922560,
+            "Pss": 23136240640,
+            "Shared_Clean": 18827210752,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998711808,
+            "Anonymous": 19998711808
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825971712,
+          "pss_bytes": 23136249856,
+          "smaps": {
+            "Rss": 38825971712,
+            "Pss": 23136249856,
+            "Shared_Clean": 18827268096,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998703616,
+            "Anonymous": 19998703616
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38826192896,
+          "pss_bytes": 23136458752,
+          "smaps": {
+            "Rss": 38826192896,
+            "Pss": 23136458752,
+            "Shared_Clean": 18827284480,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998908416,
+            "Anonymous": 19998908416
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825897984,
+          "pss_bytes": 23136140288,
+          "smaps": {
+            "Rss": 38825897984,
+            "Pss": 23136140288,
+            "Shared_Clean": 18827329536,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998568448,
+            "Anonymous": 19998568448
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825902080,
+          "pss_bytes": 23136160768,
+          "smaps": {
+            "Rss": 38825902080,
+            "Pss": 23136160768,
+            "Shared_Clean": 18827304960,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998597120,
+            "Anonymous": 19998597120
+          },
+          "threads": 13,
+          "source": "/proc"
+        },
+        {
+          "rss_bytes": 38825914368,
+          "pss_bytes": 23136221184,
+          "smaps": {
+            "Rss": 38825914368,
+            "Pss": 23136221184,
+            "Shared_Clean": 18827223040,
+            "Shared_Dirty": 0,
+            "Private_Clean": 0,
+            "Private_Dirty": 19998691328,
+            "Anonymous": 19998691328
+          },
+          "threads": 13,
+          "source": "/proc"
+        }
+      ],
+      "page_cache": {
+        "available": true,
+        "method": "mincore",
+        "resident_bytes": 18823855888,
+        "total_bytes": 18823855888,
+        "share": 1.0
+      },
+      "failures": [],
+      "deadline_exceeded": 50,
+      "deadline_exceeded_lower_bound": true
+    }
+  ],
+  "servers": [
+    {
+      "shape": "1x60",
+      "index": 0,
+      "cpus": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "60",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18},{19},{20},{21},{22},{23},{24},{25},{26},{27},{28},{29},{30},{31},{32},{33},{34},{35},{36},{37},{38},{39},{40},{41},{42},{43},{44},{45},{46},{47},{48},{49},{50},{51},{52},{53},{54},{55},{56},{57},{58},{59},{60},{61},{62},{63}"
+      },
+      "startup_seconds": 46.50703599397093
+    },
+    {
+      "shape": "2x30",
+      "index": 0,
+      "cpus": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "30",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18},{19},{20},{21},{22},{23},{24},{25},{26},{27},{28},{29},{30},{31},{32},{33}"
+      },
+      "startup_seconds": 46.10879387904424
+    },
+    {
+      "shape": "2x30",
+      "index": 1,
+      "cpus": [
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "30",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{34},{35},{36},{37},{38},{39},{40},{41},{42},{43},{44},{45},{46},{47},{48},{49},{50},{51},{52},{53},{54},{55},{56},{57},{58},{59},{60},{61},{62},{63}"
+      },
+      "startup_seconds": 49.52051533397753
+    },
+    {
+      "shape": "4x15",
+      "index": 0,
+      "cpus": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "15",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18}"
+      },
+      "startup_seconds": 46.77568040299229
+    },
+    {
+      "shape": "4x15",
+      "index": 1,
+      "cpus": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "15",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{19},{20},{21},{22},{23},{24},{25},{26},{27},{28},{29},{30},{31},{32},{33}"
+      },
+      "startup_seconds": 50.10812331200577
+    },
+    {
+      "shape": "4x15",
+      "index": 2,
+      "cpus": [
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "15",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{34},{35},{36},{37},{38},{39},{40},{41},{42},{43},{44},{45},{46},{47},{48}"
+      },
+      "startup_seconds": 49.655943818972446
+    },
+    {
+      "shape": "4x15",
+      "index": 3,
+      "cpus": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "15",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{49},{50},{51},{52},{53},{54},{55},{56},{57},{58},{59},{60},{61},{62},{63}"
+      },
+      "startup_seconds": 49.79605529794935
+    },
+    {
+      "shape": "6x10",
+      "index": 0,
+      "cpus": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "10",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{4},{5},{6},{7},{8},{9},{10},{11},{12},{13}"
+      },
+      "startup_seconds": 47.094952550018206
+    },
+    {
+      "shape": "6x10",
+      "index": 1,
+      "cpus": [
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "10",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{14},{15},{16},{17},{18},{19},{20},{21},{22},{23}"
+      },
+      "startup_seconds": 50.156366934999824
+    },
+    {
+      "shape": "6x10",
+      "index": 2,
+      "cpus": [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "10",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{24},{25},{26},{27},{28},{29},{30},{31},{32},{33}"
+      },
+      "startup_seconds": 49.861586034996435
+    },
+    {
+      "shape": "6x10",
+      "index": 3,
+      "cpus": [
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "10",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{34},{35},{36},{37},{38},{39},{40},{41},{42},{43}"
+      },
+      "startup_seconds": 49.88464165700134
+    },
+    {
+      "shape": "6x10",
+      "index": 4,
+      "cpus": [
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "10",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{44},{45},{46},{47},{48},{49},{50},{51},{52},{53}"
+      },
+      "startup_seconds": 50.03458083700389
+    },
+    {
+      "shape": "6x10",
+      "index": 5,
+      "cpus": [
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ],
+      "placement": {
+        "OMP_NUM_THREADS": "10",
+        "OMP_PROC_BIND": "close",
+        "OMP_PLACES": "{54},{55},{56},{57},{58},{59},{60},{61},{62},{63}"
+      },
+      "startup_seconds": 50.196886611985974
+    }
+  ],
+  "failures": [],
+  "passed": true,
+  "page_cache_before": {
+    "available": true,
+    "method": "mincore",
+    "resident_bytes": 18823855888,
+    "total_bytes": 18823855888,
+    "share": 1.0
+  },
+  "answers_identical_across_shapes": {
+    "compared": 24,
+    "identical": true,
+    "note": "informational: thread counts differ between shapes"
+  },
+  "recommendation": {
+    "processes": 6,
+    "threads": 10,
+    "placement": [
+      [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      [
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ],
+      [
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43
+      ],
+      [
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53
+      ],
+      [
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ]
+    ],
+    "clients_per_process": 1,
+    "throughput_per_second": 0.5433333333333333,
+    "p95_seconds": 35.4091983839171,
+    "limits_per_process": {
+      "JB_SERVE_QUEUED": 2,
+      "JB_SERVE_RETAINED": 4,
+      "JB_SERVE_PER_PRINCIPAL": 4
+    },
+    "server_defaults": {
+      "retained": 16,
+      "queued": 8,
+      "per_principal": 8,
+      "note": "jb-serve defaults"
+    },
+    "rule": "Only points where every request was answered (no deadline 504, no failure) count. Shape: the highest-throughput such point of each P x T; among shapes within 5% of the best, the fewest processes (less memory, fewer model loads). Concurrency c: the fewest clients per process reaching 95% of that shape's best throughput. Limits per process: QUEUED = 2c (a burst of twice the saturating concurrency waits instead of getting 529, while one decision runs at a time), RETAINED = QUEUED + 2 (the running decision and one finished answer awaiting delivery), PER_PRINCIPAL = RETAINED. Placement: each process on its own physical cores, as measured."
+  },
+  "microbatching": {
+    "threads": 10,
+    "cpus": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "rows": 64,
+    "schema": "one medium soak request (its questions); states vary",
+    "runs": {
+      "load_only": {
+        "seconds": 4.992973156040534,
+        "rows": 0,
+        "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "microbatch_1": {
+        "seconds": 165.88836933206767,
+        "rows": 64,
+        "output_sha256": "e78cc8010ea2e845d07d78864b511c861348f0c5aef350083e34188c7c124cf2"
+      },
+      "microbatch_4": {
+        "seconds": 163.20780802203808,
+        "rows": 64,
+        "output_sha256": "21948e6899e829aeed7ca9e5ba7ee34895e67e793f46455ffc3c96d3d7b15d28"
+      }
+    },
+    "rows_per_second_1": 0.3977739669442188,
+    "rows_per_second_4": 0.4045132686464311,
+    "throughput_ratio": 1.016942540895738,
+    "identical_rows": null,
+    "threshold": 1.3,
+    "decision": "closed: the batch path gains less than 1.3x",
+    "method": "wall time of each run minus the wall time of loading the model and evaluating an empty file",
+    "identical_rows_invalid": "The sweep compared whole output lines, including timing_ms, so 0/64 is not an answer comparison. Corrected tool compares rows without timing_ms. Spot check on core, same binary, 9 December 2026: 4 medium rows at JB_MICROBATCH=1 and 4, 10 threads, every field but timing_ms identical (4/4)."
+  },
+  "page_cache_after": {
+    "available": true,
+    "method": "mincore",
+    "resident_bytes": 18823855888,
+    "total_bytes": 18823855888,
+    "share": 1.0
+  },
+  "recommendation_previous": {
+    "processes": 6,
+    "threads": 10,
+    "placement": [
+      [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      [
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ],
+      [
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43
+      ],
+      [
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53
+      ],
+      [
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63
+      ]
+    ],
+    "clients_per_process": 2,
+    "throughput_per_second": 0.5766666666666667,
+    "p95_seconds": 40.779333516955376,
+    "limits_per_process": {
+      "JB_SERVE_QUEUED": 4,
+      "JB_SERVE_RETAINED": 6,
+      "JB_SERVE_PER_PRINCIPAL": 6
+    },
+    "server_defaults": {
+      "retained": 16,
+      "queued": 8,
+      "per_principal": 8,
+      "note": "jb-serve defaults"
+    },
+    "rule": "Shape: the highest-throughput point of each P x T; among shapes within 5% of the best, the fewest processes (less memory, fewer model loads). Concurrency c: the fewest clients per process reaching 95% of that shape's best throughput. Limits per process: QUEUED = 2c (a burst of twice the saturating concurrency waits instead of getting 529, while one decision runs at a time), RETAINED = QUEUED + 2 (the running decision and one finished answer awaiting delivery), PER_PRINCIPAL = RETAINED. Placement: each process on its own physical cores, as measured."
+  },
+  "rescored": {
+    "date": "2026-12-09",
+    "tool_revision": "0b675cd3764b67fb3ce152d5cbc7bdb1b597ab42",
+    "note": "146 deadline 504s moved from failures to deadline_exceeded; latency percentiles cover answered requests only, so points with deadline 504s understate their tail"
+  }
+}

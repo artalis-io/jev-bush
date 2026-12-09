@@ -211,7 +211,7 @@ Design: [CPU serving qualification](design/cpu-serving-qualification.md).
 | # | Milestone | Status |
 | --- | --- | --- |
 | 8 | Eight-hour soak of `jb-serve` on `core` (load mix, disturbances, answer equality, accounting, resources, shutdown) | **Done**: [serving-soak-2026-12-09](validation/serving-soak-2026-12-09.md) passed; the first run failed on a tool oracle |
-| 9 | Process-scaling benchmark at a fixed 64-core budget; microbatching decision | Not started |
+| 9 | Process-scaling benchmark at a fixed 64-core budget; microbatching decision | **Done**: [serving-scaling-2026-12-09](validation/serving-scaling-2026-12-09.md) (60 cores beside vLLM); microbatching closed at 1.017× |
 | 10 | Operations guide and runnable HTTP examples, sized from 9 | Not started |
 | 11 | Unattended release gate (pull-based on `core`, signed tags only; approved) | In progress |
 | 12 | Release 0.5.0 with soak, scaling and gate receipts | Not started |

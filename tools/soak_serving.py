@@ -272,8 +272,12 @@ def cpu_hogs(group):
     code, text = run_text(['ps', '-A', '-o', 'pid=,pgid=,%cpu=,comm='])
     for line in text.splitlines():
         parts = line.split(None, 3)
-        if len(parts) == 4 and int(parts[1]) != group and float(parts[2]) > 100:
-            hogs.append(dict(pid=int(parts[0]), command=parts[3], cores=float(parts[2]) / 100))
+        try:  # a command name with a newline continues on a line of its own
+            pid, pgid, cpu = int(parts[0]), int(parts[1]), float(parts[2])
+        except (IndexError, ValueError):
+            continue
+        if len(parts) == 4 and pgid != group and cpu > 100:
+            hogs.append(dict(pid=pid, command=parts[3], cores=cpu / 100))
     return hogs, 'ps %cpu (decaying average)'
 
 
@@ -1011,6 +1015,7 @@ def markdown(report):
     lines += ['', '## Identity and host', '',
               f'- Source `{build["git_revision"]}`' + (' (modified working tree)'
                                                        if build['git_dirty'] else '')
+              + (f' ({build["provenance"]})' if build.get('provenance') else '')
               + f'; version {build["version"]}; {build["compiler"]}',
               f'- Server `{build["server"]["version"]}`, sha256 `{build["server"]["sha256"]}`',
               f'- Host {p["system"]} {p["release"]} {p["machine"]}, {p["cpu"]}, {p["cpus"]} logical CPUs',

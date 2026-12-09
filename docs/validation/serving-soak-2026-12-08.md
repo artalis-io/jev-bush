@@ -104,8 +104,7 @@ SIGTERM with 4 request(s) in flight: responses `{"503": 4}`, exit 0 after 1.066 
 
 ## Identity and host
 
-- Source `fatal: not a git repository (or any parent up to mount point /)
-Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).` (modified working tree); version 0.4.0; cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+- Source `840430601c5301f96978f6a69e1642e03b22f2ab` (Binaries built on core from `git archive 8404306` (no .git, so the tool recorded git's error); tools/soak_serving.py as at 8404306. Revision stated by the operator, 9 December 2026.); version 0.4.0; cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
 - Server `Jev Bush serving 0.4.0`, sha256 `795eaec3296b6e79aa28b489274a1cc4df4f366e0d09d712603c34ccacfd77cd`
 - Host Linux 7.2.15-76070215-generic x86_64, AMD Ryzen Threadripper 9980X 64-Cores, 128 logical CPUs
 - Thread placement `{"OMP_PROC_BIND": "close", "OMP_PLACES": "cores", "OMP_NUM_THREADS": "32"}`

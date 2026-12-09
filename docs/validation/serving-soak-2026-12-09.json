@@ -58,8 +58,8 @@
     "allowed_shared": true
   },
   "build": {
-    "git_revision": "fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).",
-    "git_dirty": true,
+    "git_revision": "840430601c5301f96978f6a69e1642e03b22f2ab",
+    "git_dirty": null,
     "git_modified_files": 2,
     "version": "0.4.0",
     "compiler": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
@@ -81,7 +81,9 @@
       "sha256": "bdbd8204f004f09244feb58f0d9e79d99f8dd3c3580e41baf2a29b6f55222a41",
       "version": "Jev Bush 0.4.0 -- Please clap.",
       "selftest": "{\"selftest\":\"ok\",\"kernels\":\"avx512-exact\"}"
-    }
+    },
+    "git_revision_recorded": "fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).",
+    "provenance": "Binaries built on core from `git archive 8404306` (no .git, so the tool recorded git's error); tools/soak_serving.py as at c1e26d3. Revision stated by the operator, 9 December 2026."
   },
   "model": {
     "directory": "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",

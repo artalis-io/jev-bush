@@ -357,7 +357,7 @@ def closed_loop(clients, pool, per_server, warmup, seconds, seed, answers, failu
     by_size = {size: [(n, b) for n, s, b in pool if s == size] for size in ('small', 'medium', 'large')}
     weights = [float(v) for v in DEFAULT_MIX.split(',')]
     lock = threading.Lock()
-    done = []
+    done, deadline = [], []
     started = time.monotonic()
     measure_from, until = started + warmup, started + warmup + seconds
 
@@ -375,6 +375,12 @@ def closed_loop(clients, pool, per_server, warmup, seconds, seed, answers, failu
                     failures.append(f'{name}: {type(error).__name__}: {error}'[:300])
                 continue
             end = time.monotonic()
+            if status == 504 and DEADLINE_TEXT in data:
+                # Over capacity: queue wait plus run time passed the deadline.
+                # Measured, not a defect; the point cannot be recommended.
+                with lock:
+                    deadline.append(name)
+                continue
             if status != 200:
                 with lock:
                     failures.append(f'{name}: HTTP {status} {data[:120]!r}')
@@ -394,6 +400,7 @@ def closed_loop(clients, pool, per_server, warmup, seconds, seed, answers, failu
         t.join()
     latencies = [d[0] for d in done]
     return dict(clients_per_process=per_server, clients=len(threads), decisions=len(done),
+                deadline_exceeded=len(deadline),
                 throughput_per_second=len(done) / seconds,
                 latency_seconds=summary(latencies),
                 by_size={size: summary([d[0] for d in done if d[1] == size]) for size in by_size})
@@ -433,7 +440,11 @@ def microbatch(args, work, threads, cpus):
     load = runs['load_only']['seconds']
     work1, work4 = one['seconds'] - load, four['seconds'] - load
     ratio = work1 / work4 if work4 > 0 else None
-    same = sum(a == b for a, b in zip(one['lines'], four['lines']))
+    def answer(line):  # timing_ms differs on every run; the rest must not
+        row = json.loads(line)
+        row.pop('timing_ms', None)
+        return row
+    same = sum(answer(a) == answer(b) for a, b in zip(one['lines'], four['lines']))
     for r in runs.values():
         del r['lines']
     return dict(threads=threads, cpus=cpus, rows=len(rows),
@@ -448,10 +459,18 @@ def microbatch(args, work, threads, cpus):
                        'and evaluating an empty file')
 
 
+DEADLINE_TEXT = b'Request deadline exceeded'
+
+
+def eligible(point):
+    """A point counts only if every request in it was answered within its deadline."""
+    return not point.get('failures') and not point.get('deadline_exceeded')
+
+
 def recommend(points, limits):
     """The deployment shape the data supports, and the rule that chose it."""
     best = {}
-    for point in points:
+    for point in filter(eligible, points):
         key = (point['processes'], point['threads'])
         if point['throughput_per_second'] > best.get(key, {}).get('throughput_per_second', -1):
             best[key] = point
@@ -460,7 +479,7 @@ def recommend(points, limits):
     top = max(p['throughput_per_second'] for p in best.values())
     near = [p for p in best.values() if p['throughput_per_second'] >= .95 * top]
     chosen = min(near, key=lambda p: (p['processes'], -p['throughput_per_second']))
-    shape = [p for p in points if (p['processes'], p['threads']) ==
+    shape = [p for p in filter(eligible, points) if (p['processes'], p['threads']) ==
              (chosen['processes'], chosen['threads'])]
     saturating = min((p for p in shape if p['throughput_per_second'] >=
                       .95 * chosen['throughput_per_second']),
@@ -475,7 +494,9 @@ def recommend(points, limits):
         limits_per_process=dict(JB_SERVE_QUEUED=queued, JB_SERVE_RETAINED=queued + 2,
                                 JB_SERVE_PER_PRINCIPAL=queued + 2),
         server_defaults=limits,
-        rule=('Shape: the highest-throughput point of each P x T; among shapes within 5% of '
+        rule=('Only points where every request was answered (no deadline 504, no failure) '
+              'count. Shape: the highest-throughput such point of each P x T; among shapes '
+              'within 5% of '
               'the best, the fewest processes (less memory, fewer model loads). Concurrency c: '
               'the fewest clients per process reaching 95% of that shape\'s best throughput. '
               'Limits per process: QUEUED = 2c (a burst of twice the saturating concurrency '
@@ -567,6 +588,7 @@ def sweep(args, work):
                 print(json.dumps(dict(shape=shape, clients_per_process=level,
                                       rps=round(result['throughput_per_second'], 3),
                                       p95=result['latency_seconds'].get('p95'),
+                                      deadline_exceeded=result['deadline_exceeded'],
                                       failures=len(failures))), flush=True)
             for s in servers:
                 code, _ = s.stop(args.shutdown_timeout)
@@ -600,6 +622,37 @@ def sweep(args, work):
     return report
 
 
+def rescore(path):
+    """Re-derive a sweep receipt's verdict and recommendation with the current rule.
+
+    Receipts written before deadline 504s were separated listed them as
+    failures (at most 50 per point). They move to deadline_exceeded, marked as a
+    lower bound when the list was capped. The measurements are not touched; the
+    previous recommendation is kept under recommendation_previous."""
+    report = json.loads(path.read_text())
+    moved = 0
+    for point in report['points']:
+        if 'deadline_exceeded' in point:
+            continue
+        kept = [f for f in point['failures'] if DEADLINE_TEXT.decode() not in f]
+        point['deadline_exceeded'] = len(point['failures']) - len(kept)
+        point['deadline_exceeded_lower_bound'] = len(point['failures']) >= 50
+        moved += point['deadline_exceeded']
+        point['failures'] = kept
+    report['failures'] = [f for f in report['failures'] if DEADLINE_TEXT.decode() not in f]
+    report['recommendation_previous'] = report.get('recommendation')
+    report['recommendation'] = recommend(report['points'], report['server_limits'])
+    report['passed'] = not report['failures'] and bool(report['points'])
+    report['rescored'] = dict(
+        date=datetime.date.today().isoformat(), tool_revision=subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() or None,
+        note=f'{moved} deadline 504s moved from failures to deadline_exceeded; latency '
+             'percentiles cover answered requests only, so points with deadline 504s '
+             'understate their tail')
+    path.write_text(json.dumps(report, indent=2) + '\n')
+    path.with_suffix('.md').write_text(sweep_markdown(report))
+    return report
+
+
 def sweep_markdown(report):
     def f(v, d=4):
         return '' if v is None else f'{v:.{d}f}'
@@ -611,14 +664,16 @@ def sweep_markdown(report):
              f'{", ".join(report["shapes"])}; {report["warmup_seconds"]} s warm-up and '
              f'{report["seconds"]} s measured per point; soak mix {report["mix"]} without '
              f'disturbances; seed {report["seed"]}.', '',
-             '| P × T | Clients/process | Decisions | Per second | p50 s | p95 s | p99 s | '
-             'Startup s (max) | RSS MiB/process (max) | PSS MiB/process (max) |',
-             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+             '| P × T | Clients/process | Decisions | Deadline 504s | Per second | p50 s | p95 s | '
+             'p99 s | Startup s (max) | RSS MiB/process (max) | PSS MiB/process (max) |',
+             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     for p in report['points']:
         lat = p['latency_seconds']
         rss = [m['rss_bytes'] for m in p['memory'] if m.get('rss_bytes')]
         pss = [m['pss_bytes'] for m in p['memory'] if m.get('pss_bytes')]
-        lines.append(f'| {p["shape"]} | {p["clients_per_process"]} | {p["decisions"]} | '
+        missed = p.get('deadline_exceeded', 0)
+        missed = f'≥{missed}' if p.get('deadline_exceeded_lower_bound') else str(missed)
+        lines.append(f'| {p["shape"]} | {p["clients_per_process"]} | {p["decisions"]} | {missed} | '
                      f'{p["throughput_per_second"]:.3f} | {f(lat.get("p50"))} | '
                      f'{f(lat.get("p95"))} | {f(lat.get("p99"))} | '
                      f'{max(p["startup_seconds"]):.2f} | '
@@ -650,7 +705,9 @@ def sweep_markdown(report):
                      f'{f(mb["rows_per_second_1"], 3)} rows/s with JB_MICROBATCH=1, '
                      f'{f(mb["rows_per_second_4"], 3)} with 4 — ratio '
                      f'{f(mb["throughput_ratio"], 3)} (threshold 1.3): **{mb["decision"]}**. '
-                     f'{mb["identical_rows"]}/{mb["rows"]} rows identical. {mb["method"]}.')
+                     + (f'{mb["identical_rows"]}/{mb["rows"]} rows identical (timing_ms '
+                        'excluded). ' if mb.get('identical_rows') is not None else
+                        f'{mb.get("identical_rows_invalid", "")} ') + f'{mb["method"]}.')
     t = report['topology']
     build = report['build']
     pl = build['platform']
@@ -660,6 +717,7 @@ def sweep_markdown(report):
               f'({t["source"]}); {t["mapping"]}.',
               f'- Source `{build["git_revision"]}`' + (' (modified working tree)'
                                                        if build['git_dirty'] else '')
+              + (f' ({build["provenance"]})' if build.get('provenance') else '')
               + f'; {build["compiler"]}; {pl["system"]} {pl["machine"]}, {pl["cpu"]}.',
               f'- Competing load before the run: load average {hl["load_average"]}, '
               f'{len(hl["processes_over_one_core"])} other process(es) over one core'
@@ -700,6 +758,8 @@ def main():
     sweep_options = p.add_argument_group('sweep (§2)')
     sweep_options.add_argument('--sweep', action='store_true',
                                help='fixed-budget P x T process-scaling sweep')
+    sweep_options.add_argument('--rescore', type=Path, metavar='RECEIPT',
+                               help='re-derive a sweep receipt\'s verdict and recommendation')
     sweep_options.add_argument('--budget-cores', type=int,
                                help='physical cores split between processes (64; dry run 4)')
     sweep_options.add_argument('--shapes', help='PxT list using the whole budget '
@@ -714,6 +774,10 @@ def main():
                                help='run despite competing load (recorded)')
     p.add_argument('--child', action='store_true', help=argparse.SUPPRESS)
     args = p.parse_args()
+    if args.rescore:
+        report = rescore(args.rescore)
+        print(json.dumps(dict(passed=report['passed'], recommendation=report['recommendation'])))
+        return 0 if report['passed'] else 1
     if args.sweep:
         sweep_main(p, args)
         return

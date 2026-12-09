@@ -374,9 +374,14 @@ def cpu_model():
 
 def build_identity(server, jb):
     git = lambda *a: run_text(['git', '-C', str(ROOT), *a])
-    status = git('status', '--porcelain', '--untracked-files=no')
+    repository = (ROOT / '.git').exists()
+    status = git('status', '--porcelain', '--untracked-files=no') if repository else ''
     identity = dict(
-        git_revision=git('rev-parse', 'HEAD'), git_dirty=bool(status),
+        # An exported tree (git archive) has no .git: the operator states the
+        # revision it came from in JB_SOURCE_REVISION.
+        git_revision=git('rev-parse', 'HEAD') if repository
+        else os.environ.get('JB_SOURCE_REVISION') or None,
+        git_dirty=bool(status) if repository else None,
         git_modified_files=len(status.splitlines()) if status else 0,
         version=(ROOT / 'VERSION').read_text().strip(),
         compiler=run_text([os.environ.get('CC', 'cc'), '--version']).splitlines()[0],
