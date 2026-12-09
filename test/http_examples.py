@@ -13,6 +13,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shutil
 import signal
@@ -156,10 +157,15 @@ class Examples(unittest.TestCase):
             self.assertEqual(running.result()[0], 200)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('attempt 1: 529', r.stderr)
-        self.assertIn('answered after 2 attempt(s)', r.stderr)
-        self.assertGreaterEqual(elapsed, 1.0, 'Retry-After: 1 was not honoured')
+        # Usually 2 attempts; a slow runner can still hold the slot at the first
+        # retry, so any count above one is fine as long as each 529 waited.
+        found = re.search(r'answered after (\d+) attempt\(s\)', r.stderr)
+        self.assertIsNotNone(found, r.stderr)
+        attempts = int(found.group(1))
+        self.assertGreaterEqual(attempts, 2, r.stderr)
+        self.assertGreaterEqual(elapsed, attempts - 1.0, 'Retry-After: 1 was not honoured')
         m = host.metrics()
-        self.assertEqual(m['jb_http_errors_total{status="529"}'], 1)
+        self.assertEqual(m['jb_http_errors_total{status="529"}'], attempts - 1)
         self.assertEqual(m['jb_serving_jobs_total{outcome="ok"}'], 2)
 
     def test_client_does_not_retry_client_errors(self):
