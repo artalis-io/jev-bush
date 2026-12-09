@@ -26,6 +26,8 @@ Disturbances, injected by the clients from their seeded streams:
     retained + queued) large requests sent at once. Every response must be 200
     (equal to its reference) or 529 with Retry-After: 1, and at least one 529
     must occur. Disconnects and cancellations pause while a burst runs.
+    A load client that gets 529 waits the Retry-After second before its next
+    request.
 A disconnect or cancellation whose response had already started arriving is
 not reset: it is read and checked like any other answer ("late").
 A disturbance kind with a non-zero rate not seen by a quarter of the run is
@@ -539,6 +541,7 @@ class Soak:
                 self.fail('529 without Retry-After: 1', request='over-context',
                           sequence=sequence, request_id=headers.get('x-request-id'),
                           retry_after=headers.get('retry-after'))
+            time.sleep(1.0)
             return
         self.count('reject', status)
         detail = ''
@@ -594,7 +597,8 @@ class Soak:
                     if disturb:
                         self.reject()
                         continue
-                self.exchange(name, size, body)
+                if self.exchange(name, size, body) == 529:
+                    stop.wait(1.0)  # honour Retry-After: 1, as clients should
             except (OSError, http.client.HTTPException, ValueError) as error:
                 self.count('error')
                 self.fail('request error', request=name,

@@ -93,6 +93,8 @@
     "docs/validation/service-qualification-2026-12-08.md",
     "docs/validation/serving-soak-2026-12-08.json",
     "docs/validation/serving-soak-2026-12-08.md",
+    "docs/validation/serving-soak-2026-12-09.json",
+    "docs/validation/serving-soak-2026-12-09.md",
     "examples/library.c",
     "examples/request.json",
     "examples/response-shape.json",

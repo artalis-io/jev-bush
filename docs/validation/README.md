@@ -56,3 +56,16 @@ The serving benchmark is optional and has no receipt.
   `jb decide` byte for byte, and no 503s from cancellations. Accounting,
   readiness, bursts, shutdown and the resource trends passed: RSS fell 0.9 MiB/h
   and descriptors stayed flat. A vLLM service shared the host's GPUs.
+- [Serving soak, 9 December 2026](serving-soak-2026-12-09.md): **Passed**, all
+  seven gates. It ran the corrected tool on the same binaries.
+  - 6,313 decisions; every 200 equal to `jb decide`.
+  - Disturbances: 110 disconnects, 116 cancellations, 47 bursts, 43
+    over-context 400s and 116 over-context 529s at capacity.
+  - No 503s from cancellations; ready throughout.
+  - Shutdown: exit 0 in 1.4 s.
+  - Anonymous memory flat at 18.6 GiB. RSS fell 14 GiB at 2.9 h when the kernel
+    reclaimed file-backed checkpoint pages.
+  - 0.21 decisions/s with 4 clients on 32 cores: p50 16 s, p95 34 s, p99 80 s.
+  - The load clients retried immediately on 529, so the server answered about
+    24,000 extra 529s while bursts drained. It counted them exactly. The tool
+    now honours `Retry-After: 1`.
