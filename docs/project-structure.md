@@ -34,7 +34,7 @@ numerical results or public ownership contracts.
 | `.claude/skills/c-audit/` | Repository audit procedure | Reports go in `docs/audits/` |
 | `eval/` | OpenJev fetch, run, score and summarize | Optional; not linked or packaged |
 | `benchmarks/` | Golden fixture and established results with provenance | Machine-readable records |
-| `examples/` | Typed library example and request/response samples | Public API consumers only |
+| `examples/` | Typed library example, request/response samples, HTTP clients (`examples/http/`) | Public API and HTTP consumers only |
 | `docs/` | Roadmap, documentation index, designs | See [docs index](README.md) |
 | `.github/workflows/` | CPU platform CI, model-backed release gate | |
 

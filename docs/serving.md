@@ -33,6 +33,10 @@ front of it for anything else.
 licenses, and the service templates under `share/jev-bush/`. `make install`
 does not include the server.
 
+To deploy, size, monitor and upgrade it, see
+[operating jb-serve](serving-operations.md). Runnable clients (curl, Python
+with retries, the OpenAI SDK) are in [`examples/http/`](../examples/http/README.md).
+
 ## Routes
 
 | Route | Auth | Behaviour |
@@ -197,7 +201,7 @@ systemd when it listens, keeps the watchdog while ready, and drains on SIGTERM.
 
 | Check | Covers |
 | --- | --- |
-| `make serving-check` (in `make check`) | Lifecycle core with a barrier-controlled fake provider; supervisor fencing; the OpenJev fixtures and behaviours over real sockets; configuration and credentials |
+| `make serving-check` (in `make check`) | Lifecycle core with a barrier-controlled fake provider; supervisor fencing; the OpenJev fixtures and behaviours over real sockets; configuration and credentials; the `examples/http/` clients (`make http-examples-check`) |
 | `make serving-sanitize`, `make serving-thread-sanitize` | The same under ASan/UBSan and TSan |
 | `make serving-install-check` (in `make install-check`) | Installed server, licenses and templates |
 | `make lint` | Transport/library boundaries, dependency pins and the copy register |

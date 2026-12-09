@@ -73,8 +73,12 @@ The serving benchmark is optional and has no receipt.
   **Passed** after rescoring. Budget: physical cores 4–63 (60), with cores 0–3
   left to a vLLM service.
   - Throughput rises with processes: 0.27 decisions/s at 1×60, 0.42 at 2×30,
-    0.52 at 4×15, 0.54 at 6×10. Points shown are those where every request met
-    the 120 s deadline.
+    0.52 at 4×15, 0.54 at 6×10, at the best point with no 504. The sweep ran
+    `jb-serve` with its defaults, so the 504s at higher client counts were
+    mostly queue-wait expiries (`JB_SERVE_QUEUE_MS`, 30 s), not the 120 s
+    deadline. With `QUEUED=2`, raise `QUEUE_MS` above the longest decision;
+    [operations](../serving-operations.md#capacity-and-sizing) gives the
+    arithmetic.
   - Recommendation: 6 processes × 10 threads, 1 client per process,
     `JB_SERVE_QUEUED=2`, `JB_SERVE_RETAINED=4`.
   - Memory: each process holds about 18.6 GiB of private memory; the 17.5 GiB
@@ -84,7 +88,7 @@ The serving benchmark is optional and has no receipt.
   - Microbatching: 1.017× (bar 1.3×), so the `JB_SERVE_MICROBATCH` item is
     closed.
   - Rescored with `tools/benchmark_serving.py --rescore`. The run counted
-    deadline 504s at over-capacity points as failures, and the recommendation
+    504s at over-capacity points as failures, and the recommendation
     rule let such points count; they are now measured separately and excluded.
     Its microbatching comparison included `timing_ms`; a 4-row spot check shows
     identical answers.

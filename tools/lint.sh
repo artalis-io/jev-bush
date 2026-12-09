@@ -7,9 +7,9 @@ python3 tools/amalgamate.py --check
 python3 tools/check_version.py
 python3 tools/check_error_boundaries.py dist/jb.c include/jb.h
 python3 tools/check_parallel_regions.py dist/jb.c
-python3 -m py_compile tools/*.py eval/*.py
+python3 -m py_compile tools/*.py eval/*.py examples/http/*.py
 
-for script in tools/*.sh .githooks/*; do
+for script in tools/*.sh .githooks/* examples/http/*.sh; do
     sh -n "$script"
 done
 
