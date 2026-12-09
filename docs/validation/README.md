@@ -96,3 +96,12 @@ The serving benchmark is optional and has no receipt.
   revision, because the build tree on `core` was a `git archive` export. Each
   now states the revision (`8404306`) and the tool versions; the tools take
   `JB_SOURCE_REVISION` for exported trees.
+- [Unattended release gate, `v0.5.0-rc1`](model-release-v0.5.0-rc1.md), with
+  its [HTTP qualification](http-qualification-v0.5.0-rc1.md): **Passed**.
+  - The pull-based gate on `core` found the signed pre-release tag on its own,
+    verified the maintainer's signature, built commit `a051f5b` in a fresh
+    directory, and checked the model and dataset against the tag's own digests.
+  - It ran the strict golden and 40-row invariance, library faults and
+    concurrency, provider checks and `qualify-http` (13 of 13).
+  - It uploaded these receipts to the release in 21 minutes, with no operator
+    action, beside a vLLM service.
