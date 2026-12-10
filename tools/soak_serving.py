@@ -1075,7 +1075,7 @@ def parse(argv=None):
     p.add_argument('--disconnect-rate', type=float, default=0.02)
     p.add_argument('--cancel-rate', type=float, default=0.02)
     p.add_argument('--reject-rate', type=float, default=0.005)
-    p.add_argument('--burst-seconds', type=float, help='seconds between bursts (600; dry: run/3)')
+    p.add_argument('--burst-seconds', type=float, help='seconds between bursts (600; dry: run/2)')
     p.add_argument('--burst-size', type=int, help='requests per burst (retained + queued)')
     p.add_argument('--sample-seconds', type=float, help='60; dry: max(0.5, run/30)')
     p.add_argument('--window-seconds', type=float, help='600; dry: run/10')
@@ -1113,7 +1113,9 @@ def parse(argv=None):
     args.queued = args.queued or (4 if dry else 8)
     args.deadline_ms = args.deadline_ms or (20000 if dry else 600000)
     args.burst_size = args.burst_size or args.retained + args.queued
-    args.burst_seconds = args.burst_seconds or (duration / 3 if dry else 600)
+    # Dry runs: one burst at half time, so a slow host still has burst-free time
+    # after the first quarter to force any disturbance not yet seen.
+    args.burst_seconds = args.burst_seconds or (duration / 2 if dry else 600)
     args.sample_seconds = args.sample_seconds or (max(.5, duration / 30) if dry else 60)
     args.window_seconds = args.window_seconds or (duration / 10 if dry else 600)
     if args.trend_after_seconds is None:
