@@ -67,8 +67,9 @@ Model runs use jb-serve's service mode (--serve) so the limits the burst must
 oversubscribe are explicit: JB_SERVE_RETAINED/QUEUED (default 16/8, the jb-serve
 defaults), PER_PRINCIPAL = RETAINED (all clients share one key, so the global
 limit is the one exercised), QUEUE_MS = DEADLINE_MS (default 10 min, so a
-queued large request is never expired by the soak itself) and SHUTDOWN_MS
-(default 30 s); the key is a 0600 file. Before a model run the tool checks for
+queued large request is never expired by the soak itself; the dry run sets the
+CPU fake's queue wait the same way) and SHUTDOWN_MS (default 30 s); the key is
+a 0600 file. Before a model run the tool checks for
 competing load (1-minute load average above --max-load, any other process using
 more than one core, any GPU compute process from nvidia-smi) and refuses unless
 --allow-shared; what it saw is recorded either way.
@@ -344,8 +345,12 @@ def start_server(args, key, work):
     if args.dry_run:
         env.update(JB_HTTP_TEST_KEY=key, JB_HTTP_TEST_RETAINED=str(args.retained),
                    JB_HTTP_TEST_QUEUED=str(args.queued),
-                   JB_HTTP_TEST_DEADLINE_MS=str(args.deadline_ms))
-        limits.update(deadline_ms=args.deadline_ms, queue_ms=5000, shutdown_ms=3000, connections=32)
+                   JB_HTTP_TEST_DEADLINE_MS=str(args.deadline_ms),
+                   JB_HTTP_TEST_QUEUE_MS=str(args.deadline_ms))
+        # QUEUE_MS = DEADLINE_MS as for the model: a queue expiry behind a burst
+        # on a slow host is not what the soak tests.
+        limits.update(deadline_ms=args.deadline_ms, queue_ms=args.deadline_ms, shutdown_ms=3000,
+                      connections=32)
         return qh.Server([str(args.server)], env, work / 'server.stderr.log', True), \
             [str(args.server)], limits
     keyfile = work / 'soak.key'
@@ -1070,7 +1075,7 @@ def parse(argv=None):
     p.add_argument('--disconnect-rate', type=float, default=0.02)
     p.add_argument('--cancel-rate', type=float, default=0.02)
     p.add_argument('--reject-rate', type=float, default=0.005)
-    p.add_argument('--burst-seconds', type=float, help='seconds between bursts (600; dry: run/3)')
+    p.add_argument('--burst-seconds', type=float, help='seconds between bursts (600; dry: run/2)')
     p.add_argument('--burst-size', type=int, help='requests per burst (retained + queued)')
     p.add_argument('--sample-seconds', type=float, help='60; dry: max(0.5, run/30)')
     p.add_argument('--window-seconds', type=float, help='600; dry: run/10')
@@ -1108,7 +1113,9 @@ def parse(argv=None):
     args.queued = args.queued or (4 if dry else 8)
     args.deadline_ms = args.deadline_ms or (20000 if dry else 600000)
     args.burst_size = args.burst_size or args.retained + args.queued
-    args.burst_seconds = args.burst_seconds or (duration / 3 if dry else 600)
+    # Dry runs: one burst at half time, so a slow host still has burst-free time
+    # after the first quarter to force any disturbance not yet seen.
+    args.burst_seconds = args.burst_seconds or (duration / 2 if dry else 600)
     args.sample_seconds = args.sample_seconds or (max(.5, duration / 30) if dry else 60)
     args.window_seconds = args.window_seconds or (duration / 10 if dry else 600)
     if args.trend_after_seconds is None:
