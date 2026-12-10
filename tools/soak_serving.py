@@ -67,8 +67,9 @@ Model runs use jb-serve's service mode (--serve) so the limits the burst must
 oversubscribe are explicit: JB_SERVE_RETAINED/QUEUED (default 16/8, the jb-serve
 defaults), PER_PRINCIPAL = RETAINED (all clients share one key, so the global
 limit is the one exercised), QUEUE_MS = DEADLINE_MS (default 10 min, so a
-queued large request is never expired by the soak itself) and SHUTDOWN_MS
-(default 30 s); the key is a 0600 file. Before a model run the tool checks for
+queued large request is never expired by the soak itself; the dry run sets the
+CPU fake's queue wait the same way) and SHUTDOWN_MS (default 30 s); the key is
+a 0600 file. Before a model run the tool checks for
 competing load (1-minute load average above --max-load, any other process using
 more than one core, any GPU compute process from nvidia-smi) and refuses unless
 --allow-shared; what it saw is recorded either way.
@@ -344,8 +345,12 @@ def start_server(args, key, work):
     if args.dry_run:
         env.update(JB_HTTP_TEST_KEY=key, JB_HTTP_TEST_RETAINED=str(args.retained),
                    JB_HTTP_TEST_QUEUED=str(args.queued),
-                   JB_HTTP_TEST_DEADLINE_MS=str(args.deadline_ms))
-        limits.update(deadline_ms=args.deadline_ms, queue_ms=5000, shutdown_ms=3000, connections=32)
+                   JB_HTTP_TEST_DEADLINE_MS=str(args.deadline_ms),
+                   JB_HTTP_TEST_QUEUE_MS=str(args.deadline_ms))
+        # QUEUE_MS = DEADLINE_MS as for the model: a queue expiry behind a burst
+        # on a slow host is not what the soak tests.
+        limits.update(deadline_ms=args.deadline_ms, queue_ms=args.deadline_ms, shutdown_ms=3000,
+                      connections=32)
         return qh.Server([str(args.server)], env, work / 'server.stderr.log', True), \
             [str(args.server)], limits
     keyfile = work / 'soak.key'
