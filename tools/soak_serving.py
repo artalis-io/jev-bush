@@ -854,9 +854,16 @@ def run_soak(args, work, checkpoint):
         deadline = time.monotonic() + 60
         while soak.in_flight < args.clients and time.monotonic() < deadline:
             time.sleep(.01)
-        with soak.gate:
-            soak.closing = True
-            in_flight = soak.in_flight
+        # Close the gate only while a request is in flight: holding it stops new
+        # sends, but fast requests can all finish between the wait above and
+        # here, and SIGTERM with nothing in flight would not test the drain.
+        while True:
+            with soak.gate:
+                if soak.in_flight >= 1 or time.monotonic() >= deadline:
+                    soak.closing = True
+                    in_flight = soak.in_flight
+                    break
+            time.sleep(.001)
         grace = limits['shutdown_ms'] / 1000
         detail = dict(in_flight=in_flight, grace_seconds=grace, slack_seconds=args.shutdown_slack)
         try:

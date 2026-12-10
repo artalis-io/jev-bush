@@ -76,8 +76,13 @@ def main() -> None:
         root = extract(built_twice("source", folder), folder / "source")
         if (root / ".git").exists() or (root / "eval").exists():
             raise SystemExit("source archive contains excluded content")
-        subprocess.run(["make", "-j4", "CC=" + args.cc, "CXX=" + args.cxx, "check", "install-check"],
-                       cwd=root, check=True, stdout=subprocess.DEVNULL)
+        # Quiet on success; on failure show the end of stdout too, where the
+        # failing target's own verdict (e.g. a soak gate) is printed.
+        built = subprocess.run(["make", "-j4", "CC=" + args.cc, "CXX=" + args.cxx, "check",
+                                "install-check"], cwd=root, stdout=subprocess.PIPE, text=True)
+        if built.returncode:
+            sys.stdout.write("".join(built.stdout.splitlines(keepends=True)[-60:]))
+            raise SystemExit(f"make check install-check in the source archive exited {built.returncode}")
 
         root = extract(built_twice("embedding", folder), folder / "embedding")
         if list(root.rglob("*.py")) or (root / "src").exists():
