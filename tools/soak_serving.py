@@ -31,9 +31,11 @@ Disturbances, injected by the clients from their seeded streams:
 A disconnect or cancellation whose response had already started arriving is
 not reset: it is read and checked like any other answer ("late").
 A disturbance kind with a non-zero rate not seen by a quarter of the run is
-injected once by the next client (a forced cancellation resets after 10-30%
-of the large-request latency, and is retried if it still came late); the
-receipt lists these as disturbances_forced, so short runs exercise every kind.
+injected once by the next client, even while a burst runs, since a burst can
+outlast a short run (a forced cancellation resets after 10-30% of the
+large-request latency, and is retried if it still came late or met a full
+server); the receipt lists these as disturbances_forced, so short runs
+exercise every kind.
 
 Every --sample-seconds (1 min) the tool scrapes /metrics and /health/ready and
 samples the server's RSS, PSS (Linux /proc/PID/smaps_rollup; unavailable on
@@ -582,13 +584,14 @@ class Soak:
             try:
                 quiet = not disturb or self.burst_active.is_set()
                 kind = None
-                if self.owed and not quiet:
+                if self.owed and disturb:
                     with self.lock:
                         kind = self.owed.pop() if self.owed else None
                         if kind:
                             self.forced.append(kind)
                             self.forcing.add(kind)
                     if kind:
+                        quiet = False  # owed: not held back by a burst
                         r = dict(disconnect=0, cancel=a.disconnect_rate,
                                  reject=a.disconnect_rate + a.cancel_rate)[kind] + 1e-12
                 if r < a.disconnect_rate:
