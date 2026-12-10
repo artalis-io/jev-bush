@@ -253,11 +253,15 @@ class Behaviour(unittest.TestCase):
     def test_sigterm_lets_admitted_decisions_finish(self):
         """SIGTERM closes admission; the running and the queued decision finish
         with 200, and both health routes say draining meanwhile."""
-        host = self.host()
+        # A drain limit and deadline well past the two 0.4 s decisions, so a
+        # slow runner cannot turn this into a test of the limit (which
+        # test_drain_limit_cancels covers); the client waits up to 10 s.
+        host = self.host(JB_HTTP_TEST_SHUTDOWN_MS='9000', JB_HTTP_TEST_DEADLINE_MS='9000')
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             slow = [pool.submit(host.post, '/v1/systemone', self.systemone('__slow__'))
                     for _ in range(2)]
             self.wait_until(lambda: host.metrics()['jb_serving_retained_jobs'] == 2, 'admission')
+            started = time.monotonic()
             host.process.send_signal(signal.SIGTERM)
             self.wait_until(lambda: host.request(path='/health/ready')[0] == 503, 'drain')
             self.assertEqual(self.health(host, '/health/ready'), (503, {'status': 'draining'}))
@@ -269,9 +273,11 @@ class Behaviour(unittest.TestCase):
             self.assertEqual(data['detail']['message'],
                              'inference backend unavailable: server draining')
             answers = [f.result() for f in slow]
+            elapsed = time.monotonic() - started
         summary = host.stop()
         self.assertEqual([a[0] for a in answers], [200, 200],
-                         [(a[0], a[2]) for a in answers if a[0] != 200] + [summary])
+                         [(a[0], a[2]) for a in answers if a[0] != 200] +
+                         [summary, f'{elapsed:.2f} s after SIGTERM'])
         self.assertEqual((summary['completed'], summary['run'], summary['unusable']), (2, 0, False))
 
     def test_second_signal_cancels(self):

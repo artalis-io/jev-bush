@@ -151,7 +151,8 @@ int main(int argc, char **argv) {
     c.answer_bytes = jb_http_test_number("JB_HTTP_TEST_ANSWER_BYTES", 1024 * 1024);
     c.deadline_ns = (uint64_t)deadline_ms * 1000000;
     c.stall_ns = UINT64_C(2000000000);
-    c.shutdown_ns = UINT64_C(3000000000);
+    c.shutdown_ns =
+        (uint64_t)jb_http_test_number("JB_HTTP_TEST_SHUTDOWN_MS", 3000) * UINT64_C(1000000);
     c.dispatch = jb_http_test_dispatch;
     c.listening = jb_http_test_listening;
     c.request_namespace = "test";
