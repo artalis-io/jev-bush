@@ -1211,9 +1211,16 @@ def main():
             write_final(report, args.report)
             raise
     write_final(report, args.report)
-    print(json.dumps(dict(passed=report['passed'], gates=report['gates'],
-                          decisions=report['decisions'], failures=report['failure_count'],
-                          report=str(args.report))))
+    verdict = dict(passed=report['passed'], gates=report['gates'],
+                   decisions=report['decisions'], failures=report['failure_count'],
+                   report=str(args.report))
+    if not report['passed']:
+        # The receipt may live in a temporary tree (test/release.py): say why here.
+        verdict.update(first_failures=report['failures'][:5],
+                       failed_checks=[c for c in report['reconciliation'] if not c['passed']],
+                       shutdown=report['shutdown'], kinds=report['kinds'],
+                       client_status=report['client_status'])
+    print(json.dumps(verdict))
     raise SystemExit(0 if report['passed'] else 1)
 
 
