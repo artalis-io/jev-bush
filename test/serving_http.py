@@ -268,8 +268,10 @@ class Behaviour(unittest.TestCase):
             self.assertEqual((status, headers['retry-after']), (503, '2'), data)
             self.assertEqual(data['detail']['message'],
                              'inference backend unavailable: server draining')
-            self.assertEqual([f.result()[0] for f in slow], [200, 200])
+            answers = [f.result() for f in slow]
         summary = host.stop()
+        self.assertEqual([a[0] for a in answers], [200, 200],
+                         [(a[0], a[2]) for a in answers if a[0] != 200] + [summary])
         self.assertEqual((summary['completed'], summary['run'], summary['unusable']), (2, 0, False))
 
     def test_second_signal_cancels(self):
