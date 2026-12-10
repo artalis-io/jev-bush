@@ -74,20 +74,21 @@ safety cutoff behind it; see
 ## Shutdown
 
 SIGINT and SIGTERM reach a signal-wait thread in `jb-serve`, which requests a
-stop. The coordinator stops admitting, the core cancels queued and active work,
-and the loop keeps pumping until every response is retired or the shutdown
-grace expires. Then the transport stops, the worker unbinds and closes its
-session and model, and the server is destroyed.
+stop. The coordinator stops admitting but keeps dispatching what it already
+admitted, and the loop keeps pumping until every response is retired. At the
+drain limit (`shutdown_ns`), on a second signal or when the session becomes
+unusable, it shuts the core down, which cancels queued and active work; the
+cancelled work then has min(`shutdown_ns`, 5 s) to retire. Then the transport
+stops, the worker unbinds and closes its session and model, and the server is
+destroyed.
 
 The provider is linked into `jb-serve`, so no code module is unloaded under a
-live worker. An unusable session or a provider fault does not end the process: the core
-clears `healthy`, queued work fails with 503, and `/health` and
-`/health/ready` answer 503 while `/health/live` stays 200. Under the
-`jev-bush@` unit the readiness watchdog pings stop, so systemd stops the
-service and restarts it (`Restart=on-failure`); outside systemd, a supervisor
-must act on `/health/ready`. Only a failed request close stops the server
-itself. It never force-frees handles underneath a running worker. See
-[operations](serving-operations.md).
+live worker. An unusable session or a provider fault clears the core's
+`healthy`: the coordinator stops admitting, the core fails what it holds with
+503, and once every response is retired the loop returns a failure, so
+`jb-serve` exits 1 and its supervisor (`Restart=on-failure` under the
+`jev-bush@` unit) starts a new process. It never force-frees handles underneath
+a running worker. See [operations](serving-operations.md).
 
 ## Validation
 

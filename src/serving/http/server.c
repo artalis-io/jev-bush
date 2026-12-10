@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include <string.h>
 #define JB_HTTP_WRITE 65536u
+/* Upper bound for cancelled decisions to retire once the drain cancels them. */
+#define JB_HTTP_CANCEL_GRACE_NS UINT64_C(5000000000)
 
 typedef struct {
     jb_serving_allocator allocator;
@@ -49,9 +51,11 @@ struct jb_http_server {
     jb_openjev_policy policy;
     char alias[128], description[512], release_date[32];
     char request_namespace[33], build_id[65], model_id[65];
-    atomic_bool stop;
-    bool closing, running, failed, pumping;
-    uint64_t shutdown_at;
+    atomic_uint stop; /* stop requests: the first closes admission, a second cancels */
+    /* closing: no admission, admitted decisions finish; cancelling: the core was
+     * shut down (or failed) and every remaining job is being cancelled. */
+    bool closing, cancelling, unusable, running, failed, pumping;
+    uint64_t shutdown_at, cancel_at;
     uint64_t requests, decision_requests, completed_responses, aborted_responses, result_limits,
         observation_drops, errors[JB_HTTP_ERROR_STATUSES];
 };
@@ -273,7 +277,7 @@ static void jb_http_metrics_reply(jb_http_server *s, jb_transport_id id, const j
         const char *name;
         uint64_t value;
     } gauges[] = {{"jb_http_retained_responses", responses},
-                  {"jb_serving_ready", m.ready},
+                  {"jb_serving_ready", m.ready && !s->closing},
                   {"jb_serving_prefix_cache_enabled", m.prefix_cache_enabled},
                   {"jb_serving_active_jobs", m.active},
                   {"jb_serving_queued_jobs", m.queued},
@@ -504,16 +508,16 @@ static void jb_http_request(void *context, jb_transport_id id, const jb_transpor
         jb_http_send(s, id, 200, "application/json", body, sizeof body - 1, NULL, &meta);
         return;
     }
-    if (jb_http_equal(req->path, "/health/ready")) {
+    bool openjev = jb_http_equal(req->path, "/health");
+    if (openjev || jb_http_equal(req->path, "/health/ready")) {
+        /* OpenJev's /health: ok, or 503 engine_dead when the engine cannot serve.
+         * A stop that is finishing admitted work says draining on both routes. */
         bool ready = !s->closing && jb_serving_ready(s->core);
-        const char *body = ready ? "{\"status\":\"ready\"}" : "{\"status\":\"unready\"}";
-        jb_http_send(s, id, ready ? 200 : 503, "application/json", body, strlen(body), NULL, &meta);
-        return;
-    }
-    if (jb_http_equal(req->path, "/health")) {
-        /* OpenJev: ok, or 503 engine_dead when the engine cannot serve. */
-        bool ready = !s->closing && jb_serving_ready(s->core);
-        const char *body = ready ? "{\"status\":\"ok\"}" : "{\"status\":\"engine_dead\"}";
+        bool draining = !ready && s->closing && !s->unusable && !jb_serving_failed(s->core);
+        const char *body = ready      ? (openjev ? "{\"status\":\"ok\"}" : "{\"status\":\"ready\"}")
+                           : draining ? "{\"status\":\"draining\"}"
+                           : openjev  ? "{\"status\":\"engine_dead\"}"
+                                      : "{\"status\":\"unready\"}";
         jb_http_send(s, id, ready ? 200 : 503, "application/json", body, strlen(body), NULL, &meta);
         return;
     }
@@ -568,7 +572,8 @@ static void jb_http_request(void *context, jb_transport_id id, const jb_transpor
     }
     if (s->closing) {
         jb_http_reject(s, id, &observation, &meta, route, NULL, 503, "api_error",
-                       "inference backend unavailable: server draining");
+                       s->unusable ? "inference backend unavailable: worker not ready"
+                                   : "inference backend unavailable: server draining");
         return;
     }
     jb_http_job *job = NULL;
@@ -750,10 +755,26 @@ static void jb_http_pump(void *context) {
     s->pumping = true;
     const jb_transport_api_v1 *n = s->config.network;
     uint64_t now = jb_http_now(s);
-    if (atomic_load(&s->stop) && !s->closing) {
+    unsigned stops = atomic_load(&s->stop);
+    if (stops && !s->closing) {
         s->closing = true;
         s->shutdown_at = now;
-        jb_serving_shutdown(s->core);
+    }
+    /* An unusable session never dispatches again: stop admitting, let the core
+     * fail what it holds, and leave the loop so the process is replaced. */
+    if (!s->unusable && jb_serving_failed(s->core)) {
+        s->unusable = true;
+        if (!s->closing) {
+            s->closing = true;
+            s->shutdown_at = now;
+        }
+    }
+    if (s->closing && !s->cancelling &&
+        (s->unusable || stops > 1 || now - s->shutdown_at >= s->config.shutdown_ns)) {
+        s->cancelling = true;
+        s->cancel_at = now;
+        if (!s->unusable)
+            jb_serving_shutdown(s->core); /* a failed core cancels its jobs itself */
     }
     jb_serving_poll(s->core);
     for (uint32_t index = 0; index < s->config.serving.retained; index++) {
@@ -876,21 +897,25 @@ static void jb_http_pump(void *context) {
             jb_http_fail(s, j, 504, JB_HTTP_ERROR_DEADLINE, "api_error", "Output stalled");
     }
     (void)jb_serving_ack(s->core);
-    if (!s->closing) {
+    if (!s->cancelling) { /* admitted work still runs while closing */
         jb_serving_id id;
         if (jb_serving_dispatch(s->core, &id) == JB_SERVING_OK)
             s->config.dispatch(s->config.worker_context);
-    } else {
+    }
+    if (s->closing) {
         bool jobs = false;
         for (uint32_t i = 0; i < s->config.serving.retained; i++)
             jobs |= s->jobs[i].used;
-        if (!jobs || now - s->shutdown_at >= s->config.shutdown_ns) {
-            s->failed = s->failed || jobs;
+        uint64_t grace = s->config.shutdown_ns < JB_HTTP_CANCEL_GRACE_NS ? s->config.shutdown_ns
+                                                                         : JB_HTTP_CANCEL_GRACE_NS;
+        if (!jobs || (s->cancelling && now - s->cancel_at >= grace)) {
+            s->failed = s->failed || jobs || s->unusable;
             n->stop(s->transport);
         }
     }
     if (s->config.pulse)
-        s->config.pulse(s->config.worker_context, !s->closing && jb_serving_ready(s->core));
+        s->config.pulse(s->config.worker_context,
+                        !s->cancelling && !s->unusable && jb_serving_ready(s->core));
     s->pumping = false;
 }
 
@@ -961,7 +986,7 @@ jb_serving_status jb_http_create(const jb_http_config *c, jb_http_server **out) 
     strcpy(s->model_id, c->model_id ? c->model_id : "unknown");
     s->alc = (yyjson_alc){jb_http_json_malloc, jb_http_json_realloc, jb_http_json_free, s};
     s->policy = (jb_openjev_policy){&s->alc, s->alias, c->max_questions};
-    atomic_init(&s->stop, false);
+    atomic_init(&s->stop, 0);
     s->jobs = jb_http_alloc(s, sizeof *s->jobs * c->serving.retained);
     if (!s->jobs) {
         jb_http_free(s, s);
@@ -1020,9 +1045,15 @@ jb_serving_status jb_http_run(jb_http_server *s) {
 
 void jb_http_stop(jb_http_server *s) {
     if (s) {
-        atomic_store(&s->stop, true);
+        unsigned stops = atomic_load(&s->stop);
+        while (stops < 2 && !atomic_compare_exchange_weak(&s->stop, &stops, stops + 1)) {
+        }
         (void)s->config.network->wake(s->transport);
     }
+}
+
+int jb_http_unusable(const jb_http_server *s) {
+    return s && s->unusable;
 }
 
 jb_serving_status jb_http_destroy(jb_http_server **pointer) {

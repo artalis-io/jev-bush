@@ -8,11 +8,19 @@
     "expect": "ok"
   },
   {
+    "name": "cancel",
+    "expect": "ok"
+  },
+  {
     "name": "retry",
     "expect": "ok"
   },
   {
     "name": "hung",
+    "expect": "ok"
+  },
+  {
+    "name": "fault",
     "expect": "ok"
   },
   {
@@ -46,5 +54,13 @@
   {
     "name": "witness-late",
     "expect": "NoLateCallbackWitness"
+  },
+  {
+    "name": "MC_Buggy_Cancel",
+    "expect": "NoCancelBeforeLimit"
+  },
+  {
+    "name": "witness-finish",
+    "expect": "NoFinishAfterStopWitness"
   }
 ]

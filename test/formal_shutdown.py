@@ -32,6 +32,22 @@ def decisions(data):
         raise ValueError('UnbindGuard: active or busy worker cannot unbind')
     if data['admission'] != [[s,int(s == 1)] for s in range(4)]:
         raise ValueError('AdmissionFreeze: draining must reject new admission')
+    # The coordinator's drain (bits: 1 first stop, 2 second stop, 4 limit
+    # reached, 8 unusable session). A stop closes admission but admitted work
+    # still dispatches; only a second stop, the limit or an unusable session
+    # cancels it.
+    for key in ('drain_close', 'drain_dispatch', 'drain_cancel'):
+        if data[key + '_domain'] != list(range(16)) or [r[0] for r in data[key]] != list(range(16)):
+            raise ValueError('DrainCoverage')
+    for state in range(16):
+        stops = (state & 1) + (state >> 1 & 1)
+        limit, unusable = bool(state & 4), bool(state & 8)
+        if data['drain_close'][state][1] != int(stops >= 1 or unusable):
+            raise ValueError('DrainClose: a stop or an unusable session closes admission')
+        if data['drain_cancel'][state][1] != int(unusable or stops == 2 or (stops == 1 and limit)):
+            raise ValueError('DrainCancel: cancel only at the limit, a second stop or a failure')
+        if data['drain_dispatch'][state][1] != int(not unusable and stops < 2):
+            raise ValueError('DrainDispatch: admitted work runs until the drain cancels it')
 
 
 class Shutdown(unittest.TestCase):
@@ -80,7 +96,17 @@ class Shutdown(unittest.TestCase):
                 'if (atomic_load(&s->worker_busy) || s->retained ||'), http, 'CoreLifetimeGuard'),
             ('drain', source.replace(' && !atomic_load(&s->draining);', ' && !false;'), http, 'AdmissionFreeze'),
             ('running', source, http.replace('if (s->running)\n        return JB_SERVING_BUSY;',
-                'if (false) return JB_SERVING_BUSY;'), 'HttpLifetimeGuard')]
+                'if (false) return JB_SERVING_BUSY;'), 'HttpLifetimeGuard'),
+            # The 0.5.0 rule: the first stop cancelled every admitted decision.
+            ('cancel-on-stop', source, http.replace(
+                '(s->unusable || stops > 1 || now - s->shutdown_at >= s->config.shutdown_ns)',
+                '(s->unusable || stops > 0)'), 'DrainCancel'),
+            ('closing-stops-dispatch', source, http.replace(
+                'if (!s->cancelling) { /* admitted work still runs while closing */',
+                'if (!s->closing) {'), 'DrainDispatch'),
+            ('unusable-ignored', source, http.replace(
+                'if (!s->unusable && jb_serving_failed(s->core)) {',
+                'if (false && jb_serving_failed(s->core)) {'), 'DrainClose')]
         with tempfile.TemporaryDirectory(prefix='jb-shutdown-mutation-') as folder:
             folder = Path(folder)
             for name, text, http_text, failure in mutations:

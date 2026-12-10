@@ -212,7 +212,10 @@ static jb_transport_status jb_shutdown_run(jb_transport *n) {
         jb_flow_close(0, 0);
     for (unsigned i = 0; i < 4 && !n->stopped; i++)
         jb_flow_tick();
-    assert(n->stopped && !n->server->failed && n->finished == 2);
+    /* A failed close leaves the core unhealthy for good: the loop reports
+     * failure so the process is replaced (0.5.1), even after the retry. */
+    assert(n->stopped && n->server->failed == (x->failures != 0) && n->finished == 2);
+    assert(jb_http_unusable(n->server) == (x->failures != 0));
     return JB_TRANSPORT_OK;
 }
 
@@ -247,7 +250,8 @@ static void jb_shutdown_scenario(unsigned pause, unsigned failures, bool timeout
     assert(!pthread_mutex_unlock(&x.gate));
     jb_transport *n = jb_flow_network;
     jb_http_server *s = n->server;
-    assert(jb_http_run(s) == (timeout ? JB_SERVING_PROVIDER_ERROR : JB_SERVING_OK));
+    jb_serving_status want = timeout || failures ? JB_SERVING_PROVIDER_ERROR : JB_SERVING_OK;
+    assert(jb_http_run(s) == want);
     if (timeout) {
         jb_shutdown_busy(&x); /* loop exit is not worker cleanup */
         jb_shutdown_busy(&x);
@@ -332,6 +336,58 @@ static void jb_shutdown_export(void) {
         atomic_store(&t.server->worker_busy, false);
         assert(jb_serving_worker_unbind(t.server) == JB_SERVING_OK);
         jb_serving_test_end(&t);
+    }
+    /* The coordinator's drain, from one admitted, not yet dispatched job. Bits:
+     * 1 first stop, 2 second stop, 4 drain limit reached, 8 unusable session.
+     * Outputs: admission closed, the job dispatched, the job cancelled by the
+     * drain (shutdown or provider reason; a deadline is not the drain's). */
+    static const char *const drain_keys[] = {"drain_close", "drain_dispatch", "drain_cancel"};
+    unsigned drain[16][3];
+    for (unsigned state = 0; state < 16; state++) {
+        jb_serving_test t;
+        jb_flow_start(&t);
+        jb_transport *n = jb_flow_network;
+        jb_http_server *s = n->server;
+        n->export_mode = true;
+        atomic_store(&t.server->worker_busy, true); /* admit without dispatching */
+        jb_flow_request(0);
+        atomic_store(&t.server->worker_busy, false);
+        jb_http_job *job = jb_http_lookup(s, jb_flow_id(0));
+        assert(job && n->dispatches == 0);
+        if (state & 1)
+            jb_http_stop(s);
+        if (state & 2)
+            jb_http_stop(s);
+        if (state & 8)
+            atomic_store(&t.server->healthy, false);
+        jb_flow_tick();
+        if (state & 4) {
+            atomic_fetch_add(&t.now, s->config.shutdown_ns);
+            jb_flow_tick();
+        }
+        unsigned reason = atomic_load(&t.server->jobs[job->job.slot].reason);
+        drain[state][0] = s->closing;
+        drain[state][1] = n->dispatches != 0;
+        bool drained = reason == JB_SERVING_REASON_SHUTDOWN;
+        drained |= reason == JB_SERVING_REASON_PROVIDER;
+        drain[state][2] = drained;
+        /* Finish the job on this thread, then retire and tear down. */
+        if (atomic_load(&t.server->active))
+            (void)jb_serving_worker_step(t.server);
+        for (unsigned i = 0; i < 4; i++)
+            jb_flow_tick();
+        if (n->clients[0].live)
+            jb_flow_close(0, 1);
+        for (unsigned i = 0; i < 4 && job->used; i++)
+            jb_flow_tick();
+        assert(!job->used);
+        jb_flow_end(&t);
+    }
+    for (unsigned k = 0; k < 3; k++) {
+        printf("],\"%s_domain\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],\"%s\":[", drain_keys[k],
+               drain_keys[k]);
+        for (unsigned state = 0; state < 16; state++)
+            printf("%s[%u,%u]", state ? "," : "", state, drain[state][k]);
     }
     printf("],\"admission_domain\":[0,1,2,3],\"admission\":[");
     for (unsigned state = 0; state < 4; state++) {

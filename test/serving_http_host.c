@@ -52,11 +52,19 @@ static void *jb_http_test_worker(void *context) {
     return NULL;
 }
 
+/* As jb-serve: the first signal lets admitted decisions finish, a second
+ * cancels them; main wakes this thread after the loop. */
 static void *jb_http_test_signal(void *context) {
     sigset_t *signals = context;
     int signal_number;
-    if (!sigwait(signals, &signal_number))
+    for (unsigned received = 0; received < 2 && !sigwait(signals, &signal_number); received++) {
+        pthread_mutex_lock(&jb_http_test_gate);
+        bool exit = jb_http_test_exit;
+        pthread_mutex_unlock(&jb_http_test_gate);
+        if (exit)
+            break;
         jb_http_stop(jb_http_test_server);
+    }
     return NULL;
 }
 
@@ -143,7 +151,8 @@ int main(int argc, char **argv) {
     c.answer_bytes = jb_http_test_number("JB_HTTP_TEST_ANSWER_BYTES", 1024 * 1024);
     c.deadline_ns = (uint64_t)deadline_ms * 1000000;
     c.stall_ns = UINT64_C(2000000000);
-    c.shutdown_ns = UINT64_C(3000000000);
+    c.shutdown_ns =
+        (uint64_t)jb_http_test_number("JB_HTTP_TEST_SHUTDOWN_MS", 3000) * UINT64_C(1000000);
     c.dispatch = jb_http_test_dispatch;
     c.listening = jb_http_test_listening;
     c.request_namespace = "test";
@@ -162,6 +171,7 @@ int main(int argc, char **argv) {
     assert(!pthread_create(&worker, NULL, jb_http_test_worker, &t));
     assert(!pthread_create(&signal_thread, NULL, jb_http_test_signal, &signals));
     jb_serving_status run = jb_http_run(jb_http_test_server);
+    bool unusable = jb_http_unusable(jb_http_test_server);
     pthread_mutex_lock(&jb_http_test_gate);
     jb_http_test_exit = true;
     pthread_cond_signal(&jb_http_test_changed);
@@ -172,18 +182,26 @@ int main(int argc, char **argv) {
     assert(jb_serving_worker_unbind(t.server) == JB_SERVING_OK);
     assert(jb_http_destroy(&jb_http_test_server) == JB_SERVING_OK);
     t.server = NULL;
-    size_t admitted = 0, rejected = 0, finished = 0, completed = 0;
+    size_t admitted = 0, rejected = 0, finished = 0, completed = 0, outcomes[16] = {0};
     for (size_t i = 0; i < jb_http_test_observation_count; i++) {
         const jb_http_observation *o = &jb_http_test_observations[i];
         admitted += o->event == JB_HTTP_ADMITTED;
         rejected += o->event == JB_HTTP_REJECTED;
         finished += o->event == JB_HTTP_FINISHED;
         completed += o->event == JB_HTTP_FINISHED && o->outcome == JB_HTTP_COMPLETED;
+        if (o->event == JB_HTTP_FINISHED && o->outcome < 16)
+            outcomes[o->outcome]++;
     }
     printf("{\"run\":%u,\"admitted\":%zu,\"rejected\":%zu,\"finished\":%zu,\"completed\":%zu,"
-           "\"runs\":%u,\"poisoned\":%s}\n",
+           "\"runs\":%u,\"poisoned\":%s,\"unusable\":%s,\"outcomes\":{",
            run, admitted, rejected, finished, completed, atomic_load(&t.runs),
-           atomic_load(&t.poisoned) ? "true" : "false");
+           atomic_load(&t.poisoned) ? "true" : "false", unusable ? "true" : "false");
+    for (unsigned i = 0, first = 1; i < 16; i++)
+        if (outcomes[i]) {
+            printf("%s\"%s\":%zu", first ? "" : ",", jb_http_outcome_name(i), outcomes[i]);
+            first = 0;
+        }
+    puts("}}");
     fflush(stdout);
     jb_serving_test_end(&t);
     return 0;
