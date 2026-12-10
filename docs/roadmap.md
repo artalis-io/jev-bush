@@ -236,10 +236,10 @@ Design: [CUDA serving qualification](design/cuda-serving.md) (adopted).
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 17 | `JB_SERVE_DEVICE=cuda`, failing closed; `JB_SERVE_CUDA_MATH=strict\|fast` | Not started |
-| 18 | GPU reservation guard: `jb-serve` startup identity and memory check; idle guard in the qualification tools | Not started |
+| 17 | `JB_SERVE_DEVICE=cuda`, failing closed; `JB_SERVE_CUDA_MATH=strict\|fast` | Done, pending review |
+| 18 | GPU reservation guard: `jb-serve` startup identity and memory check; idle guard in the qualification tools | Done, pending review |
 | 19 | CUDA HTTP qualification (strict identity, fast agreement), soak and sweep on reserved GPU 1 | Not started |
-| 20 | Release gate GPU steps when the reserved card is idle | Not started |
+| 20 | Release gate GPU steps when the reserved card is idle | Done, pending review |
 | 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | Not started |
 
 ## Decisions

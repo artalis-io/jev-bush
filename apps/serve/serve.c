@@ -210,7 +210,7 @@ static void *jb_serve_worker(void *context) {
         JB_INFER_INIT(info);
         status = a->model_info(model, &info, &error);
         h->fast_math = !status && !info.strict_math;
-        if (!status && h->service)
+        if (!status && (h->service || h->options->device_set))
             status = jb_serve_placement(h, &info);
     }
     if (!status)
@@ -283,6 +283,30 @@ static void *jb_serve_signals(void *context) {
     return NULL;
 }
 
+/* JB_SERVE_DEVICE applies: a CPU server must not pick up a GPU from a CUDA
+ * build, and a CUDA server checks its device before the model loads. */
+static int jb_serve_device_start(jb_serve_options *o) {
+    if (!o->cuda)
+        return setenv("JB_CUDA", "0", 1) ? 1 : 0;
+    jb_serve_device device;
+    char why[160];
+    uint64_t margin = (uint64_t)o->gpu_margin_mib << 20;
+    int failed = jb_serve_device_check(o->gpu_uuid, jb_serve_checkpoint_bytes(o->model), margin,
+                                       &device, why, sizeof why);
+    fprintf(stderr,
+            "{\"type\":\"device\",\"kind\":\"cuda\",\"uuid\":\"%s\",\"driver\":%d,"
+            "\"nvrtc\":%d,\"compute\":\"%d.%d\",\"free_mib\":%llu,\"total_mib\":%llu,"
+            "\"checkpoint_mib\":%llu,\"margin_mib\":%llu,\"passed\":%s}\n",
+            o->gpu_uuid, device.driver_version, device.nvrtc_version, device.compute_major,
+            device.compute_minor, (unsigned long long)(device.free_bytes >> 20),
+            (unsigned long long)(device.total_bytes >> 20),
+            (unsigned long long)(device.checkpoint_bytes >> 20),
+            (unsigned long long)(device.margin_bytes >> 20), failed ? "false" : "true");
+    if (failed)
+        fprintf(stderr, "JB_SERVE_DEVICE=cuda refused: %s\n", why);
+    return failed ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--version")) {
         printf("Jev Bush serving %s\n", jb_version());
@@ -294,16 +318,16 @@ int main(int argc, char **argv) {
     const void *table = NULL;
     if (jb_infer_get_api(JB_INFER_ABI_MAJOR, 0, &table) != JB_OK)
         return 1;
+    const jb_infer_api_v1 *api = table;
+    jb_infer_backend_info_v1 backend;
+    jb_infer_error_v1 error;
+    JB_INFER_INIT(backend);
+    JB_INFER_INIT(error);
+    if (api->backend_info(&backend, &error))
+        return 1;
+    int accelerator = (backend.compiled_features & JB_INFER_CAP_ACCELERATOR) != 0;
     if (service) {
-        const jb_infer_api_v1 *api = table;
-        jb_infer_backend_info_v1 backend;
-        jb_infer_error_v1 error;
-        JB_INFER_INIT(backend);
-        JB_INFER_INIT(error);
-        if (api->backend_info(&backend, &error))
-            return 1;
-        if (jb_serve_options_environment(
-                &options, (backend.compiled_features & JB_INFER_CAP_ACCELERATOR) != 0))
+        if (jb_serve_options_environment(&options, accelerator))
             return 2;
         if (!strcmp(argv[1], "--check-config")) {
             printf("{\"status\":\"valid\",\"port\":%u,\"model\":\"%s\",\"shards\":%u,"
@@ -311,31 +335,6 @@ int main(int argc, char **argv) {
                    options.port, options.model_name, options.shards, options.prefix_cache,
                    options.cuda ? "cuda" : "cpu", options.gpu_uuid);
             return 0;
-        }
-        /* A CPU server must not pick up a GPU from a CUDA build. */
-        if (!options.cuda && setenv("JB_CUDA", "0", 1))
-            return 1;
-        if (options.cuda) {
-            jb_serve_device device;
-            char why[160];
-            uint64_t margin = (uint64_t)options.gpu_margin_mib << 20;
-            int failed =
-                jb_serve_device_check(options.gpu_uuid, jb_serve_checkpoint_bytes(options.model),
-                                      margin, &device, why, sizeof why);
-            fprintf(stderr,
-                    "{\"type\":\"device\",\"kind\":\"cuda\",\"uuid\":\"%s\",\"driver\":%d,"
-                    "\"nvrtc\":%d,\"compute\":\"%d.%d\",\"free_mib\":%llu,\"total_mib\":%llu,"
-                    "\"checkpoint_mib\":%llu,\"margin_mib\":%llu,\"passed\":%s}\n",
-                    options.gpu_uuid, device.driver_version, device.nvrtc_version,
-                    device.compute_major, device.compute_minor,
-                    (unsigned long long)(device.free_bytes >> 20),
-                    (unsigned long long)(device.total_bytes >> 20),
-                    (unsigned long long)(device.checkpoint_bytes >> 20),
-                    (unsigned long long)(device.margin_bytes >> 20), failed ? "false" : "true");
-            if (failed) {
-                fprintf(stderr, "JB_SERVE_DEVICE=cuda refused: %s\n", why);
-                return 1;
-            }
         }
     } else {
         if (argc < 2 || argc > 3) {
@@ -356,6 +355,15 @@ int main(int argc, char **argv) {
         options.key = getenv("JB_API_KEY");
         if (options.key && (!*options.key || strlen(options.key) > 256))
             return 2;
+        /* Development mode keeps the library's own device choice unless
+         * JB_SERVE_DEVICE asks for one, which then applies as in service mode. */
+        if (getenv("JB_SERVE_DEVICE") && jb_serve_options_device(&options, accelerator))
+            return 2;
+    }
+    if (service || options.device_set) {
+        int refused = jb_serve_device_start(&options);
+        if (refused)
+            return refused;
     }
     sigset_t signals;
     sigemptyset(&signals);

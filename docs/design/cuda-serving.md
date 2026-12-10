@@ -137,6 +137,40 @@ receipts name the reservation window.
 | Guard | A startup identity and free-memory check in `jb-serve`, plus the idle guard in the qualification tools |
 | Release gate | GPU steps only when the reserved card is idle; otherwise the receipt says "GPU not qualified" and the CPU gate decides |
 
+## Implementation notes (milestones 17, 18 and 20)
+
+Where the code differs from the proposal above, and why:
+
+- **Math mode is a build property.** The library fixes strict or fast when it is
+  compiled (`-ffast-math` selects fast), not at run time. So
+  `JB_SERVE_CUDA_MATH` cannot switch it; it names the build's mode and must
+  match it (exit 2 otherwise, also at `--check-config`), and `jb-serve` checks
+  the loaded model's mode as well. Fast CUDA is therefore an opt-in fast build.
+  Making the mode a run-time switch would change the library's numerics paths
+  and is not proposed.
+- **The failure reason.** The library does not expose why CUDA failed through
+  its public API (`dg_accel_failure()` is internal and the CLI's). After a load
+  that fell back to the CPU, `jb-serve` exits 1 and points at `jb --selftest`,
+  which prints the reason, instead of logging it itself.
+- **Compiled features.** The provider's `backend_info` now reports
+  `JB_INFER_CAP_ACCELERATOR` for a CUDA build, as `model_info` already did, so
+  `jb-serve` can refuse `cuda` on a CPU build before loading anything.
+- **Development mode.** `jb-serve MODEL PORT` applies `JB_SERVE_DEVICE` when it is
+  set, so the qualification tools exercise the same fail-closed path; without
+  it, development mode keeps the library's own choice.
+- **Startup check.** `apps/serve/serve_device.c` opens the CUDA driver and NVRTC
+  by the library's names and checks: one visible device whose UUID is the
+  configured one; NVRTC not newer than the driver (the versions row of §3 moved
+  here); free memory for the checkpoint's `*.safetensors` bytes plus
+  `JB_SERVE_GPU_MARGIN_MIB` (default 2048). It is tested against a fake driver
+  (`make serve-device-check`); the real check runs in the reserved-GPU window.
+- **The release gate's GPU apps.** With a `gpu` card configured, GPU compute
+  applications no longer defer the CPU steps (vLLM keeps running on the
+  other card); without one, the old `max_gpu_compute_apps` check is unchanged.
+
+Not yet done: milestones 19 (the reserved-GPU runs, including fast agreement and
+the soak's device-memory and Xid gates) and 21 (live service checks).
+
 ## Questions
 
 1. **GPU time on `core`.** vLLM leaves about 10 GB per card, too little for the

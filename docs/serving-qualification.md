@@ -310,6 +310,32 @@ answer or a non-zero exit. `make scaling-sweep-dry-run` (part of
 per point and skips microbatching; it takes about 15 seconds and writes
 `.build/qualification/serving-scaling-dry-run.{json,md}`.
 
+## On a GPU
+
+`qualify_http.py`, `soak_serving.py` and `benchmark_serving.py` take
+`--device cuda --gpu GPU-…` (pass them in `QUALIFY_ARGS`) to run `jb-serve`
+with `JB_SERVE_DEVICE=cuda` on that one card
+([design](design/cuda-serving.md), [operations](serving-operations.md#running-on-a-gpu)).
+`jb-serve` and `jb` must be CUDA builds. The `jb decide` references still run on
+the CPU (`JB_CUDA=0`), so a strict CUDA run is compared with strict CPU
+answers byte for byte.
+
+Each run is behind the idle-GPU guard (`tools/gpu_guard.py`, after Inkleberry
+Finn's). Before the first server starts, the card must answer to its UUID, have
+no compute process, show 0% utilization and at most 256 MiB in use. During the
+run, the guard re-checks after every HTTP-qualification action, at every soak
+sample and after every sweep point: a compute process on the card that the
+tool did not start ends the run with a failed receipt instead of a skewed one.
+The sweep also re-checks that the card is idle before each shape. A busy card
+before the start is a refused run (`gpu_preflight` failed, no server started).
+Work on other GPUs is recorded but does not count as competing load. The
+receipts record the UUID, the preflight reading and, for the soak and sweep,
+GPU memory per sample or point.
+
+`tools/gpu_guard.py --gpu GPU-…` prints the preflight on its own. `make
+gpu-guard-check` (in `make serving-check`) tests the guard and the three tools
+against a fake `nvidia-smi`; no GPU.
+
 ## Receipts
 
 Every tool writes `NAME.json` (complete, machine-readable) and `NAME.md`

@@ -22,7 +22,7 @@ typedef struct {
     /* JB_SERVE_DEVICE cpu (default) or cuda; cuda needs a CUDA build and
      * CUDA_VISIBLE_DEVICES set to one GPU UUID. JB_SERVE_CUDA_MATH names the
      * build's math mode (strict or fast) and must match it. */
-    uint32_t cuda, fast_math, gpu_margin_mib;
+    uint32_t cuda, fast_math, gpu_margin_mib, device_set;
     char gpu_uuid[41];
     uint64_t watchdog_ns, notified_at;
     char hashes[JB_SERVE_MAX_SHARDS * 65];
@@ -34,6 +34,10 @@ int jb_serve_options_hashes(jb_serve_options *, int required);
 /* Packaged service mode: every setting from the environment. Loads nothing.
  * accelerator: the library was built with CUDA (provider compiled features). */
 int jb_serve_options_environment(jb_serve_options *, int accelerator);
+/* JB_SERVE_DEVICE, JB_SERVE_CUDA_MATH, JB_SERVE_GPU_MARGIN_MIB and the GPU
+ * UUID; part of the environment above, and honoured in development mode
+ * when JB_SERVE_DEVICE is set (device_set). */
+int jb_serve_options_device(jb_serve_options *, int accelerator);
 /* Nonblocking datagram, no libsystemd dependency. Missing NOTIFY_SOCKET is a no-op. */
 int jb_serve_notify(const char *message);
 #endif

@@ -104,7 +104,10 @@ class DeviceCheck(unittest.TestCase):
 
 
 class Serve(unittest.TestCase):
-    """jb-serve's own refusals that need no driver (this is a CPU build)."""
+    """jb-serve's own refusals. A CPU build refuses JB_SERVE_DEVICE=cuda (exit 2);
+    a CUDA build accepts it and then refuses a device that is not the configured
+    one (exit 1). The fake driver is always first on the library path, so no
+    real driver is ever reached."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -112,15 +115,20 @@ class Serve(unittest.TestCase):
         model = root / 'model'
         model.mkdir()
         (model / 'tokenizer.json').write_text('{}')
+        with open(model / 'model-00001-of-00001.safetensors', 'wb') as f:
+            f.truncate(MIB)
         key = root / 'key'
         key.write_text('fixture-secret\n')
         key.chmod(0o600)
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(('JB_', 'CUDA_VISIBLE_DEVICES', 'NOTIFY_SOCKET',
-                                         'WATCHDOG_', 'CREDENTIALS_DIRECTORY'))}
+                                         'WATCHDOG_', 'CREDENTIALS_DIRECTORY', 'LD_LIBRARY_PATH',
+                                         'DYLD_'))}
         self.env.update(JB_SERVE_MODEL=str(model), JB_API_KEY_FILE=str(key),
                         JB_TOKENIZER_SHA256=hashlib.sha256(b'{}').hexdigest(),
-                        JB_WEIGHTS_SHA256='1' * 64)
+                        JB_WEIGHTS_SHA256='1' * 64, JB_FAKE_CUDA_UUID='f' * 32,
+                        JB_FAKE_CUDA_FREE_MIB='30000', JB_FAKE_NVRTC='13.0',
+                        JB_FAKE_CUDA_DRIVER='13000', **{LIBRARY_PATH: str(FAKE)})
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -135,12 +143,25 @@ class Serve(unittest.TestCase):
         self.assertEqual((json.loads(r.stdout)['device'], json.loads(r.stdout)['gpu']),
                          ('cpu', ''))
 
-    def test_cpu_build_refuses_cuda(self):
-        for mode in ('--check-config', '--serve'):
-            with self.subTest(mode=mode):
-                r = self.serve(mode, JB_SERVE_DEVICE='cuda', CUDA_VISIBLE_DEVICES=UUID)
-                self.assertEqual(r.returncode, 2, r.stdout)
-                self.assertIn('this build has no CUDA', r.stderr)
+    def test_cuda_fails_closed(self):
+        """Service mode, and development mode when JB_SERVE_DEVICE is set."""
+        cuda = dict(JB_SERVE_DEVICE='cuda', CUDA_VISIBLE_DEVICES=UUID)
+        probe = self.serve('--check-config', **cuda)
+        built = probe.returncode == 0
+        if built:
+            self.assertEqual(json.loads(probe.stdout)['gpu'], UUID)
+        model = self.env['JB_SERVE_MODEL']
+        for mode in (['--check-config'], ['--serve'], [model, '0']):
+            with self.subTest(mode=mode, cuda_build=built):
+                r = self.serve(*mode, **cuda)
+                if not built:
+                    self.assertEqual(r.returncode, 2, r.stdout)
+                    self.assertIn('this build has no CUDA', r.stderr)
+                elif mode != ['--check-config']:
+                    # The fake device's UUID is not the configured one.
+                    self.assertEqual(r.returncode, 1, r.stdout)
+                    self.assertIn('not the configured GPU', r.stderr)
+                    self.assertIn('"passed":false', r.stderr)
 
 
 if __name__ == '__main__':

@@ -73,6 +73,9 @@ comma-separated), the port, limits and OpenMP placement.
 | `JB_SERVE_MODEL_NAME` | `diffusiongemma-26b` | `[A-Za-z0-9._-]`, under 128 | Name in responses |
 | `JB_SERVE_BUILD_ID` | version | `[A-Za-z0-9._-]`, up to 64 | `build_id` in logs |
 | `JB_SERVE_PREFIX_CACHE` | 0 | 0 or 1 | See [serving](serving.md#lifecycle) |
+| `JB_SERVE_DEVICE` | `cpu` | `cpu` or `cuda` | See [running on a GPU](#running-on-a-gpu) |
+| `JB_SERVE_CUDA_MATH` | `strict` | `strict` or `fast`, with `cuda` | Must name the build's math mode |
+| `JB_SERVE_GPU_MARGIN_MIB` | 2048 | 1–1048576, with `cuda` | Free GPU memory required beyond the checkpoint |
 
 Zero, empty or out-of-range values, an unknown `JB_SERVE_*` variable, and any
 of the relationships above being violated fail the configuration. Fixed in the
@@ -105,7 +108,7 @@ systemd-run --user --quiet --wait --pipe --collect \
     --property="EnvironmentFile=$cfg/$inst.env" \
     --property="LoadCredential=api-key:$cfg/$inst.key" \
     "$base/releases/$rel/bin/jb-serve" --check-config
-# {"status":"valid","port":8081,"model":"diffusiongemma-26b","shards":2,"prefix_cache":0}
+# {"status":"valid","port":8081,"model":"diffusiongemma-26b","shards":2,"prefix_cache":0,"device":"cpu","gpu":""}
 
 # DIGEST: the SHA256SUMS digest printed in step 1
 sh "$base/releases/$rel/share/jev-bush/activate.sh" "$inst" "$base/releases/$rel" DIGEST
@@ -171,6 +174,7 @@ the process restarts.
 | `jb_serving_queue_wait_seconds`, `jb_serving_first_output_seconds`, `jb_serving_run_seconds` | histogram | Buckets 0.001, 0.01, 0.1, 1, 5, 30, 120 s |
 | `jb_serving_input_tokens_total`, `jb_serving_prefill_tokens_total`, `jb_serving_prefill_seconds_total` | counter | Work done |
 | `jb_serving_prefix_*` | gauge, counters | Prefix cache, only with `JB_SERVE_PREFIX_CACHE=1` |
+| `jb_serving_device{kind,uuid,math}` | gauge | Always 1: `cpu` or `cuda`, the GPU UUID, `strict` or `fast` |
 
 ### Alerts
 
@@ -430,6 +434,39 @@ proxy, wait for `jb_serving_retained_jobs` 0, activate, and let readiness
 return it. A unit-template change needs `daemon-reload` first, and
 `activate.sh` refuses until the installed template matches.
 
+## Running on a GPU
+
+`JB_SERVE_DEVICE=cuda` serves from one GPU, and fails closed: a server asked
+for a GPU never answers from the CPU
+([design](design/cuda-serving.md)).
+
+- **A CUDA build.** The release packages are CPU builds. Build `jb-serve` with
+  `make CFLAGS='-O3 -DJB_CUDA' OMPFLAGS=-fopenmp LDLIBS='-lm -ldl -lpthread'`
+  on Linux; it loads the CUDA driver and NVRTC at run time. A CPU build refuses
+  `cuda` with exit 2, at `--check-config` too.
+- **One GPU, by UUID.** `CUDA_VISIBLE_DEVICES` must be exactly one UUID
+  (`GPU-…`, from `nvidia-smi -L`), or the configuration fails (exit 2). Several
+  processes may share a GPU where its memory allows; each still has one worker.
+- **Math mode.** `JB_SERVE_CUDA_MATH` names the build's math mode and must match
+  it: the library fixes strict or fast at compile time (`-ffast-math` gives
+  fast). Strict answers equal the CPU's bit for bit. Fast is an opt-in build,
+  qualified for agreement with strict, not identity.
+- **Startup checks.** Before the model loads, `jb-serve` checks that the visible
+  device is that UUID, that NVRTC is not newer than the driver supports (NVRTC
+  13.2 kernels do not load on a CUDA 13.0 driver), and that free GPU memory
+  covers the checkpoint's `*.safetensors` bytes plus `JB_SERVE_GPU_MARGIN_MIB`.
+  It logs one `{"type":"device",…}` line with the driver, NVRTC, compute
+  capability and memory figures. A failed check exits 1 before loading.
+- **After the load.** If the CUDA kernels did not compile or load on that device,
+  the library would run on the CPU; `jb-serve` exits 1 instead. `jb --selftest`
+  on the host reports the reason.
+- **`cpu` stays on the CPU.** With `JB_SERVE_DEVICE=cpu` (the default) a CUDA
+  build is told not to use a GPU (`JB_CUDA=0`).
+- **Development mode** (`jb-serve MODEL PORT`) keeps the library's own choice
+  unless `JB_SERVE_DEVICE` is set, which then applies as above.
+
+`/metrics` reports the device as `jb_serving_device{kind,uuid,math}`.
+
 ## Several processes behind a proxy
 
 ### Instances
@@ -516,13 +553,14 @@ was measured. Remove an instance from rotation before stopping or upgrading it
 - Binding a non-loopback address.
 - A service on Windows or macOS. macOS builds and runs `jb-serve` for
   development; the unit and `activate.sh` are Linux only.
-- CUDA serving: not qualified.
+- CUDA serving: implemented and failing closed ([above](#running-on-a-gpu)),
+  but not yet qualified on a GPU; that is 0.6.0's reserved-GPU run.
 
 ## What is checked
 
 | Check | Covers |
 | --- | --- |
-| `make serving-check` (in `make check`) | Lifecycle, OpenJev protocol, configuration, and `examples/http/` against the CPU fake (`make http-examples-check`) |
+| `make serving-check` (in `make check`) | Lifecycle, OpenJev protocol, configuration, and `examples/http/` against the CPU fake (`make http-examples-check`); `JB_SERVE_DEVICE=cuda` refusals and the startup device check against a fake CUDA driver (`make serve-device-check`); the idle-GPU guard against a fake `nvidia-smi` (`make gpu-guard-check`) |
 | [Soak receipt](validation/serving-soak-2026-12-09.md) | One process, 8 h: answers, accounting, memory and descriptor trend, SIGTERM under load |
 | [Scaling receipt](validation/serving-scaling-2026-12-09.md) | Throughput, latency, memory and startup per shape on one host |
 | `make qualify-service` ([procedure](serving-qualification.md#service-qualification-manual)) | One unit: activation, SIGKILL restart, upgrade and rollback |

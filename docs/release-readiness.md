@@ -46,7 +46,9 @@ pull-based release gate ran unattended on a signed pre-release.
   fixture and the established results in `benchmarks/`.
 - Serving on anything but loopback HTTP/1.1. There is no TLS, HTTP/2,
   pipelining or tenant isolation; one key is one trust domain.
-- CUDA serving. CUDA is qualified separately, in the library only.
+- CUDA serving. `JB_SERVE_DEVICE=cuda` fails closed and is tested against a
+  fake driver, but is not yet qualified on a GPU (0.6.0, milestone 19); CUDA is
+  qualified in the library only.
 - Windows or macOS as service targets. macOS runs `jb-serve` for development
   only.
 - Host provisioning, reboot recovery and OS policy. These belong to the

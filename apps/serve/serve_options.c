@@ -154,11 +154,12 @@ static int jb_serve_option_key(jb_serve_options *o) {
  * exactly one GPU UUID. jb-serve and the library share CFLAGS, so this
  * translation unit's math mode is the build's; the worker checks the loaded
  * model's mode as well. */
-static int jb_serve_option_device(jb_serve_options *o, int accelerator) {
+int jb_serve_options_device(jb_serve_options *o, int accelerator) {
     const char *device = getenv("JB_SERVE_DEVICE"), *math = getenv("JB_SERVE_CUDA_MATH");
     if (device && strcmp(device, "cpu") && strcmp(device, "cuda"))
         return jb_serve_option_error("JB_SERVE_DEVICE (cpu or cuda)");
     o->cuda = device && !strcmp(device, "cuda");
+    o->device_set = device != NULL;
     if (math && (!o->cuda || (strcmp(math, "strict") && strcmp(math, "fast"))))
         return jb_serve_option_error(
             "JB_SERVE_CUDA_MATH (strict or fast, with JB_SERVE_DEVICE=cuda)");
@@ -248,7 +249,7 @@ int jb_serve_options_environment(jb_serve_options *o, int accelerator) {
     int n = snprintf(path, sizeof path, "%s/tokenizer.json", o->model);
     if (n < 0 || (size_t)n >= sizeof path || !jb_serve_option_regular(path))
         return jb_serve_option_error("JB_SERVE_MODEL files");
-    if (jb_serve_option_device(o, accelerator) || jb_serve_option_key(o) ||
+    if (jb_serve_options_device(o, accelerator) || jb_serve_option_key(o) ||
         jb_serve_option_number("JB_SERVE_PORT", &o->port, 65535) ||
         jb_serve_option_number("JB_SERVE_CONNECTIONS", &o->connections, 1024) ||
         jb_serve_option_number("JB_SERVE_RETAINED", &o->retained, 1024) ||
