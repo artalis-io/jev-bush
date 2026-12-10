@@ -53,6 +53,7 @@
     "docs/deadline-timer-ordering.md",
     "docs/design/cpu-performance.md",
     "docs/design/cpu-serving-qualification.md",
+    "docs/design/cuda-serving.md",
     "docs/design/inkleberry-parity.md",
     "docs/design/provider-abi.md",
     "docs/design/request-observability.md",

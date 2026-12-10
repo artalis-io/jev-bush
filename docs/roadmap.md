@@ -219,6 +219,18 @@ Design: [CPU serving qualification](design/cpu-serving-qualification.md).
 Later: CUDA serving with its GPU reservation guard, as a separate qualification
 milestone.
 
+## 0.6.0: CUDA serving qualification
+
+Design: [CUDA serving qualification](design/cuda-serving.md) (adopted).
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| 17 | `JB_SERVE_DEVICE=cuda`, failing closed; `JB_SERVE_CUDA_MATH=strict\|fast` | Not started |
+| 18 | GPU reservation guard: `jb-serve` startup identity and memory check; idle guard in the qualification tools | Not started |
+| 19 | CUDA HTTP qualification (strict identity, fast agreement), soak and sweep on reserved GPU 1 | Not started |
+| 20 | Release gate GPU steps when the reserved card is idle | Not started |
+| 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | Not started |
+
 ## Decisions
 
 | Topic | Decision |
