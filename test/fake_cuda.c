@@ -1,0 +1,110 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
+/* A stand-in for libcuda.so.1 and libnvrtc.so, built only for
+ * test/serve_device.py and found through the library search path. Every
+ * answer comes from JB_FAKE_CUDA_* variables; JB_FAKE_CUDA_FAIL names one
+ * entry point that fails. Records nothing and touches no device. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(__GNUC__)
+#define JB_FAKE_EXPORT __attribute__((visibility("default")))
+#else
+#define JB_FAKE_EXPORT
+#endif
+
+static int fake_fails(const char *name) {
+    const char *fail = getenv("JB_FAKE_CUDA_FAIL");
+    return fail && !strcmp(fail, name);
+}
+
+static long fake_number(const char *name, long fallback) {
+    const char *value = getenv(name);
+    return value ? strtol(value, NULL, 10) : fallback;
+}
+
+static int fake_context, fake_retained;
+
+JB_FAKE_EXPORT int cuInit(unsigned flags) {
+    return flags || fake_fails("cuInit");
+}
+
+JB_FAKE_EXPORT int cuDriverGetVersion(int *version) {
+    *version = (int)fake_number("JB_FAKE_CUDA_DRIVER", 13000);
+    return fake_fails("cuDriverGetVersion");
+}
+
+JB_FAKE_EXPORT int cuDeviceGetCount(int *count) {
+    *count = (int)fake_number("JB_FAKE_CUDA_DEVICES", 1);
+    return 0;
+}
+
+JB_FAKE_EXPORT int cuDeviceGet(int *device, int ordinal) {
+    *device = ordinal;
+    return ordinal != 0;
+}
+
+JB_FAKE_EXPORT int cuDeviceGetAttribute(int *value, int attribute, int device) {
+    (void)device;
+    *value = attribute == 75 ? 12 : 0;
+    return 0;
+}
+
+/* JB_FAKE_CUDA_UUID: 32 hex digits, the device's 16 UUID bytes. */
+JB_FAKE_EXPORT int cuDeviceGetUuid_v2(unsigned char uuid[16], int device) {
+    (void)device;
+    const char *hex = getenv("JB_FAKE_CUDA_UUID");
+    if (!hex || strlen(hex) != 32)
+        return 1;
+    for (int i = 0; i < 16; i++) {
+        unsigned value;
+        if (sscanf(hex + 2 * i, "%2x", &value) != 1)
+            return 1;
+        uuid[i] = (unsigned char)value;
+    }
+    return 0;
+}
+
+JB_FAKE_EXPORT int cuDevicePrimaryCtxRetain(void **context, int device) {
+    (void)device;
+    if (fake_fails("cuDevicePrimaryCtxRetain"))
+        return 1;
+    *context = &fake_context;
+    fake_retained++;
+    return 0;
+}
+
+JB_FAKE_EXPORT int cuDevicePrimaryCtxRelease_v2(int device) {
+    (void)device;
+    fake_retained--;
+    return 0;
+}
+
+JB_FAKE_EXPORT int cuCtxGetCurrent(void **context) {
+    *context = NULL;
+    return 0;
+}
+
+JB_FAKE_EXPORT int cuCtxSetCurrent(void *context) {
+    (void)context;
+    return 0;
+}
+
+JB_FAKE_EXPORT int cuMemGetInfo_v2(size_t *free_bytes, size_t *total_bytes) {
+    *free_bytes = (size_t)fake_number("JB_FAKE_CUDA_FREE_MIB", 0) << 20;
+    *total_bytes = (size_t)98304 << 20;
+    return fake_fails("cuMemGetInfo_v2");
+}
+
+/* NVRTC: JB_FAKE_NVRTC is MAJOR.MINOR. */
+JB_FAKE_EXPORT int nvrtcVersion(int *major, int *minor) {
+    const char *version = getenv("JB_FAKE_NVRTC");
+    if (!version || sscanf(version, "%d.%d", major, minor) != 2)
+        return 1;
+    return 0;
+}
+
+/* Every retain was released, for the driver's final line. */
+JB_FAKE_EXPORT int jb_fake_cuda_balanced(void) {
+    return fake_retained == 0;
+}

@@ -158,6 +158,9 @@ int main(int argc, char **argv) {
     c.request_namespace = "test";
     c.build_id = "test-build";
     c.model_id = "test-model";
+    c.device = getenv("JB_HTTP_TEST_DEVICE");
+    c.device_uuid = getenv("JB_HTTP_TEST_DEVICE_UUID");
+    c.math = getenv("JB_HTTP_TEST_MATH");
     c.observe = jb_http_test_observe;
     if (key) {
         c.authorize = jb_http_test_authorize;

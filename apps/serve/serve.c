@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
  * Copied from inkleberry 23eecb5 apps/serve/serve.c; shared-component candidate.
- * Adapted: links libjb's provider table directly (no dlopen, no GPU, no
- * profiles or tools); verifies tokenizer.json and every shard by SHA-256.
+ * Adapted: links libjb's provider table directly (no provider dlopen, no
+ * profiles or tools); verifies tokenizer.json and every shard by SHA-256;
+ * JB_SERVE_DEVICE=cuda fails closed: a device check before the model loads
+ * (serve_device.c) and an accelerator check after it.
  *
  * Composition root: one caller-owned provider worker, replaceable network table.
  * Model assets and expected hashes are supplied externally. POSIX only. */
 #define _POSIX_C_SOURCE 200809L
 #include <serving/jb_http.h>
 #include <serving/jb_transport_keel.h>
+#include "serve_device.h"
 #include "serve_log.h"
 #include "serve_options.h"
 #include <pthread.h>
@@ -27,7 +30,7 @@ typedef struct {
     jb_status status;
     const jb_infer_api_v1 *api;
     jb_serve_options *options;
-    bool service;
+    bool service, fast_math;
     jb_http_server *http;
 } jb_serve_host;
 
@@ -126,6 +129,33 @@ static void jb_serve_library_log(void *context, jb_log_level level, const char *
             strlen(message));
 }
 
+static bool jb_serve_text(jb_infer_bytes bytes, const char *text) {
+    return bytes.data && bytes.bytes == strlen(text) && !memcmp(bytes.data, text, bytes.bytes);
+}
+
+/* Service mode: the loaded model runs where it was asked to, in the build's
+ * math mode. A CUDA build whose device or kernels failed runs on the CPU;
+ * the library does not say why, so the log points at jb --selftest. */
+static jb_status jb_serve_placement(jb_serve_host *h, const jb_infer_model_info_v1 *info) {
+    jb_serve_options *o = h->options;
+    bool on_cpu = jb_serve_text(info->accelerator, "none");
+    if (o->cuda && on_cpu) {
+        fputs("JB_SERVE_DEVICE=cuda, but the model loaded on the CPU: the CUDA kernels did not "
+              "compile or load on this device (run `jb --selftest` here for the reason)\n",
+              stderr);
+        return JB_ERROR_INTERNAL;
+    }
+    if (!o->cuda && !on_cpu) {
+        fputs("JB_SERVE_DEVICE=cpu, but the model loaded on an accelerator\n", stderr);
+        return JB_ERROR_INTERNAL;
+    }
+    if (o->cuda && (bool)o->fast_math != h->fast_math) {
+        fputs("JB_SERVE_CUDA_MATH does not match the loaded model's math mode\n", stderr);
+        return JB_ERROR_INTERNAL;
+    }
+    return JB_OK;
+}
+
 static void *jb_serve_worker(void *context) {
     jb_serve_host *h = context;
     const jb_infer_api_v1 *a = h->api;
@@ -175,6 +205,14 @@ static void *jb_serve_worker(void *context) {
         status = a->model_create(&mc, &model, &error);
     if (!status)
         status = a->model_load(model, &source, &error);
+    if (!status) {
+        jb_infer_model_info_v1 info;
+        JB_INFER_INIT(info);
+        status = a->model_info(model, &info, &error);
+        h->fast_math = !status && !info.strict_math;
+        if (!status && h->service)
+            status = jb_serve_placement(h, &info);
+    }
     if (!status)
         status = a->session_create(model, &sc, &session, &error);
     if (status)
@@ -253,14 +291,51 @@ int main(int argc, char **argv) {
     jb_serve_options options;
     jb_serve_options_defaults(&options);
     bool service = argc == 2 && (!strcmp(argv[1], "--serve") || !strcmp(argv[1], "--check-config"));
+    const void *table = NULL;
+    if (jb_infer_get_api(JB_INFER_ABI_MAJOR, 0, &table) != JB_OK)
+        return 1;
     if (service) {
-        if (jb_serve_options_environment(&options))
+        const jb_infer_api_v1 *api = table;
+        jb_infer_backend_info_v1 backend;
+        jb_infer_error_v1 error;
+        JB_INFER_INIT(backend);
+        JB_INFER_INIT(error);
+        if (api->backend_info(&backend, &error))
+            return 1;
+        if (jb_serve_options_environment(
+                &options, (backend.compiled_features & JB_INFER_CAP_ACCELERATOR) != 0))
             return 2;
         if (!strcmp(argv[1], "--check-config")) {
             printf("{\"status\":\"valid\",\"port\":%u,\"model\":\"%s\",\"shards\":%u,"
-                   "\"prefix_cache\":%u}\n",
-                   options.port, options.model_name, options.shards, options.prefix_cache);
+                   "\"prefix_cache\":%u,\"device\":\"%s\",\"gpu\":\"%s\"}\n",
+                   options.port, options.model_name, options.shards, options.prefix_cache,
+                   options.cuda ? "cuda" : "cpu", options.gpu_uuid);
             return 0;
+        }
+        /* A CPU server must not pick up a GPU from a CUDA build. */
+        if (!options.cuda && setenv("JB_CUDA", "0", 1))
+            return 1;
+        if (options.cuda) {
+            jb_serve_device device;
+            char why[160];
+            uint64_t margin = (uint64_t)options.gpu_margin_mib << 20;
+            int failed =
+                jb_serve_device_check(options.gpu_uuid, jb_serve_checkpoint_bytes(options.model),
+                                      margin, &device, why, sizeof why);
+            fprintf(stderr,
+                    "{\"type\":\"device\",\"kind\":\"cuda\",\"uuid\":\"%s\",\"driver\":%d,"
+                    "\"nvrtc\":%d,\"compute\":\"%d.%d\",\"free_mib\":%llu,\"total_mib\":%llu,"
+                    "\"checkpoint_mib\":%llu,\"margin_mib\":%llu,\"passed\":%s}\n",
+                    options.gpu_uuid, device.driver_version, device.nvrtc_version,
+                    device.compute_major, device.compute_minor,
+                    (unsigned long long)(device.free_bytes >> 20),
+                    (unsigned long long)(device.total_bytes >> 20),
+                    (unsigned long long)(device.checkpoint_bytes >> 20),
+                    (unsigned long long)(device.margin_bytes >> 20), failed ? "false" : "true");
+            if (failed) {
+                fprintf(stderr, "JB_SERVE_DEVICE=cuda refused: %s\n", why);
+                return 1;
+            }
         }
     } else {
         if (argc < 2 || argc > 3) {
@@ -287,9 +362,6 @@ int main(int argc, char **argv) {
     sigaddset(&signals, SIGTERM);
     sigaddset(&signals, SIGINT);
     if (pthread_sigmask(SIG_BLOCK, &signals, NULL))
-        return 1;
-    const void *table = NULL;
-    if (jb_infer_get_api(JB_INFER_ABI_MAJOR, 0, &table) != JB_OK)
         return 1;
     jb_serve_host host = {0};
     host.api = table;
@@ -349,6 +421,9 @@ int main(int argc, char **argv) {
     config.request_namespace = request_namespace;
     config.build_id = options.build_id ? options.build_id : jb_version();
     config.model_id = options.tokenizer_sha256 ? options.shard_sha256[0] : "unverified";
+    config.device = options.cuda ? "cuda" : "cpu";
+    config.device_uuid = options.cuda ? options.gpu_uuid : NULL;
+    config.math = host.fast_math ? "fast" : "strict";
     config.observe = jb_serve_log_observe;
     config.observation_context = log;
     config.deadline_ns = (uint64_t)options.deadline_ms * 1000000;

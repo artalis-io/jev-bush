@@ -438,7 +438,25 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(metrics['jb_serving_ready'], 1)
         self.assertEqual(metrics['jb_serving_jobs_total{outcome="ok"}'], 1)
         self.assertEqual(metrics['jb_serving_input_tokens_total'], 42)
+        self.assertEqual(metrics['jb_serving_device{kind="cpu",uuid="",math="unknown"}'], 1)
         self.assertEqual(metrics['jb_http_errors_total{status="403"}'], 1)
+
+    def test_device_metric(self):
+        """jb-serve names its device and math mode; jb_http_create refuses
+        anything else."""
+        uuid = 'GPU-0123abcd-4567-89ab-cdef-0123456789ab'
+        host = self.host(JB_HTTP_TEST_DEVICE='cuda', JB_HTTP_TEST_DEVICE_UUID=uuid,
+                         JB_HTTP_TEST_MATH='strict')
+        self.assertEqual(host.metrics()[f'jb_serving_device{{kind="cuda",uuid="{uuid}",'
+                                        'math="strict"}'], 1)
+        for values in [dict(JB_HTTP_TEST_DEVICE='gpu'), dict(JB_HTTP_TEST_MATH='exact'),
+                       dict(JB_HTTP_TEST_DEVICE_UUID='GPU "1"')]:
+            with self.subTest(values=values):
+                env = {k: v for k, v in os.environ.items() if not k.startswith('JB_HTTP_TEST_')}
+                r = subprocess.run([PROGRAM], env=dict(env, **values), capture_output=True,
+                                   timeout=30)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(r.stdout, b'')
 
     def test_disconnect_cancels(self):
         host = self.host()

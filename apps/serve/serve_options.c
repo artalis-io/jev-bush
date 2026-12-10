@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 /* Copied from inkleberry 23eecb5 apps/serve/serve_options.c; shared-component candidate.
- * Adapted: JB_SERVE_* knobs; per-shard weight hashes; no GPU, profile or policy knobs. */
+ * Adapted: JB_SERVE_* knobs; per-shard weight hashes; the device and CUDA math
+ * mode instead of GPU profiles (the one-UUID rule is Inkleberry's); no policy knobs. */
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE
 #endif
@@ -31,6 +32,7 @@ void jb_serve_options_defaults(jb_serve_options *o) {
     o->stall_ms = 5000;
     o->shutdown_ms = 30000;
     o->max_questions = 256;
+    o->gpu_margin_mib = 2048;
 }
 
 static int jb_serve_option_error(const char *name) {
@@ -148,11 +150,56 @@ static int jb_serve_option_key(jb_serve_options *o) {
     return 0;
 }
 
-int jb_serve_options_environment(jb_serve_options *o) {
-    static const char *const names[] = {
-        "MODEL",       "MODEL_NAME",    "PORT",         "CONNECTIONS",   "RETAINED",
-        "QUEUED",      "PER_PRINCIPAL", "QUEUE_MS",     "DEADLINE_MS",   "STALL_MS",
-        "SHUTDOWN_MS", "BUILD_ID",      "PREFIX_CACHE", "MAX_QUESTIONS", NULL};
+/* JB_SERVE_DEVICE, JB_SERVE_CUDA_MATH and, for cuda, CUDA_VISIBLE_DEVICES as
+ * exactly one GPU UUID. jb-serve and the library share CFLAGS, so this
+ * translation unit's math mode is the build's; the worker checks the loaded
+ * model's mode as well. */
+static int jb_serve_option_device(jb_serve_options *o, int accelerator) {
+    const char *device = getenv("JB_SERVE_DEVICE"), *math = getenv("JB_SERVE_CUDA_MATH");
+    if (device && strcmp(device, "cpu") && strcmp(device, "cuda"))
+        return jb_serve_option_error("JB_SERVE_DEVICE (cpu or cuda)");
+    o->cuda = device && !strcmp(device, "cuda");
+    if (math && (!o->cuda || (strcmp(math, "strict") && strcmp(math, "fast"))))
+        return jb_serve_option_error(
+            "JB_SERVE_CUDA_MATH (strict or fast, with JB_SERVE_DEVICE=cuda)");
+    o->fast_math = math && !strcmp(math, "fast");
+#if defined(__FAST_MATH__)
+    const unsigned built_fast = 1;
+#else
+    const unsigned built_fast = 0;
+#endif
+    if (o->cuda && o->fast_math != built_fast)
+        return jb_serve_option_error(built_fast
+                                         ? "JB_SERVE_CUDA_MATH (this build is fast: set fast)"
+                                         : "JB_SERVE_CUDA_MATH (this build is strict)");
+    if (getenv("JB_SERVE_GPU_MARGIN_MIB") && !o->cuda)
+        return jb_serve_option_error("JB_SERVE_GPU_MARGIN_MIB (with JB_SERVE_DEVICE=cuda)");
+    if (jb_serve_option_number("JB_SERVE_GPU_MARGIN_MIB", &o->gpu_margin_mib, 1048576))
+        return -1;
+    if (!o->cuda)
+        return 0;
+    if (!accelerator)
+        return jb_serve_option_error("JB_SERVE_DEVICE=cuda (this build has no CUDA)");
+    const char *gpu = getenv("CUDA_VISIBLE_DEVICES");
+    if (!gpu || strlen(gpu) != 40 || strncmp(gpu, "GPU-", 4))
+        return jb_serve_option_error("CUDA_VISIBLE_DEVICES (one UUID)");
+    for (unsigned i = 4; i < 40; i++) {
+        int separator = i == 12 || i == 17 || i == 22 || i == 27;
+        if (separator ? gpu[i] != '-'
+                      : !((gpu[i] >= '0' && gpu[i] <= '9') || (gpu[i] >= 'a' && gpu[i] <= 'f')))
+            return jb_serve_option_error("CUDA_VISIBLE_DEVICES (one UUID)");
+    }
+    memcpy(o->gpu_uuid, gpu, 41);
+    return 0;
+}
+
+int jb_serve_options_environment(jb_serve_options *o, int accelerator) {
+    static const char *const names[] = {"MODEL",         "MODEL_NAME",     "PORT",
+                                        "CONNECTIONS",   "RETAINED",       "QUEUED",
+                                        "PER_PRINCIPAL", "QUEUE_MS",       "DEADLINE_MS",
+                                        "STALL_MS",      "SHUTDOWN_MS",    "BUILD_ID",
+                                        "PREFIX_CACHE",  "MAX_QUESTIONS",  "DEVICE",
+                                        "CUDA_MATH",     "GPU_MARGIN_MIB", NULL};
     const char prefix[] = "JB_SERVE_";
     for (char **entry = environ; *entry; entry++) {
         if (strncmp(*entry, prefix, sizeof prefix - 1))
@@ -201,7 +248,8 @@ int jb_serve_options_environment(jb_serve_options *o) {
     int n = snprintf(path, sizeof path, "%s/tokenizer.json", o->model);
     if (n < 0 || (size_t)n >= sizeof path || !jb_serve_option_regular(path))
         return jb_serve_option_error("JB_SERVE_MODEL files");
-    if (jb_serve_option_key(o) || jb_serve_option_number("JB_SERVE_PORT", &o->port, 65535) ||
+    if (jb_serve_option_device(o, accelerator) || jb_serve_option_key(o) ||
+        jb_serve_option_number("JB_SERVE_PORT", &o->port, 65535) ||
         jb_serve_option_number("JB_SERVE_CONNECTIONS", &o->connections, 1024) ||
         jb_serve_option_number("JB_SERVE_RETAINED", &o->retained, 1024) ||
         jb_serve_option_number("JB_SERVE_QUEUED", &o->queued, 1024) ||

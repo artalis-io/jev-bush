@@ -8,9 +8,14 @@ SERVING_DIR = .build/serving
 # Position independent like the executables that link them.
 SERVING_CFLAGS = $(CFLAGS) $(WARNFLAGS) $(HARDEN_CFLAGS) $(HARDEN_EXE_CFLAGS) -Iinclude
 THREAD_LIBS = -pthread
+# jb-serve opens the CUDA driver with dlopen for JB_SERVE_DEVICE=cuda.
+ifeq ($(TARGET_OS),Linux)
+SERVE_LIBS = -ldl
+endif
 
 .PHONY: serving serving-check serving-dependency-check serving-boundary-check \
-	serving-sanitize serving-thread-sanitize serving-options-check http-examples-check
+	serving-sanitize serving-thread-sanitize serving-options-check http-examples-check \
+	serve-device-check
 
 serving-dependency-check:
 	$(PYTHON) tools/check_serving_dependencies.py
@@ -71,7 +76,7 @@ SERVING_LIBS = $(SERVING_DIR)/libjb-serving-http.a $(SERVING_DIR)/libjb-transpor
 
 jb-serve: $(SERVE_SOURCES) $(SERVE_HEADERS) $(SERVING_LIBS) jb.o .build/config
 	$(CC) $(SERVING_CFLAGS) $(OMPFLAGS) $(SERVE_SOURCES) $(SERVING_LIBS) jb.o \
-	  $(LDFLAGS) $(HARDEN_EXE_LDFLAGS) $(OMPFLAGS) $(THREAD_LIBS) $(LDLIBS) -o $@
+	  $(LDFLAGS) $(HARDEN_EXE_LDFLAGS) $(OMPFLAGS) $(THREAD_LIBS) $(SERVE_LIBS) $(LDLIBS) -o $@
 
 serving: jb-serve
 
@@ -93,8 +98,30 @@ $(SERVING_DIR)/serve-options-test: test/serve_options.c apps/serve/serve_options
 serving-options-check: $(SERVING_DIR)/serve-options-test
 	$(PYTHON) test/serve_options.py $(SERVING_DIR)/serve-options-test
 
+# JB_SERVE_DEVICE=cuda without a GPU: jb-serve's startup device check against
+# a fake CUDA driver and NVRTC (test/fake_cuda.c) found on the library path.
+ifeq ($(TARGET_OS),Darwin)
+FAKE_CUDA_FLAGS = -dynamiclib
+else
+FAKE_CUDA_FLAGS = -shared -fPIC
+endif
+
+$(SERVING_DIR)/fake-cuda/libcuda.so.1: test/fake_cuda.c .build/config
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(WARNFLAGS) $(FAKE_CUDA_FLAGS) test/fake_cuda.c -o $@
+	cp $@ $(dir $@)libnvrtc.so
+
+$(SERVING_DIR)/serve-device-test: test/serve_device.c apps/serve/serve_device.c \
+	apps/serve/serve_device.h .build/config
+	@mkdir -p $(dir $@)
+	$(CC) $(SERVING_CFLAGS) test/serve_device.c apps/serve/serve_device.c $(LDFLAGS) \
+	  $(HARDEN_EXE_LDFLAGS) $(SERVE_LIBS) $(LDLIBS) -o $@
+
+serve-device-check: $(SERVING_DIR)/serve-device-test $(SERVING_DIR)/fake-cuda/libcuda.so.1 jb-serve
+	$(PYTHON) test/serve_device.py $(SERVING_DIR)/serve-device-test $(SERVING_DIR)/fake-cuda ./jb-serve
+
 serving-check: $(SERVING_DIR)/serving-test $(SERVING_DIR)/serving-http-host jb-serve \
-	serving-options-check
+	serving-options-check serve-device-check
 	$(SERVING_DIR)/serving-test
 	$(PYTHON) test/serving_supervisor.py $(SERVING_DIR)/serving-test
 	$(PYTHON) test/serving_http.py $(SERVING_DIR)/serving-http-host
