@@ -130,7 +130,8 @@ int main(int argc, char **argv) {
     c.serving.retained = jb_http_test_number("JB_HTTP_TEST_RETAINED", 8);
     c.serving.queued = jb_http_test_number("JB_HTTP_TEST_QUEUED", 4);
     c.serving.per_principal = c.serving.retained;
-    c.serving.queue_wait_ns = UINT64_C(5000000000);
+    c.serving.queue_wait_ns =
+        (uint64_t)jb_http_test_number("JB_HTTP_TEST_QUEUE_MS", 5000) * UINT64_C(1000000);
     c.serving.event_bytes = jb_http_test_number("JB_HTTP_TEST_EVENT_BYTES", 65536);
     c.serving.max_envelope_bytes = 2 * 1024 * 1024;
     c.transport.struct_size = sizeof c.transport;

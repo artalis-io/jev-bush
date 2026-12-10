@@ -214,7 +214,7 @@ Design: [CPU serving qualification](design/cpu-serving-qualification.md).
 | 9 | Process-scaling benchmark at a fixed 64-core budget; microbatching decision | **Done**: [serving-scaling-2026-12-09](validation/serving-scaling-2026-12-09.md) (60 cores beside vLLM); microbatching closed at 1.017× |
 | 10 | Operations guide and runnable HTTP examples, sized from 9 | **Done**: [operating jb-serve](serving-operations.md), [`examples/http/`](../examples/http/README.md) (`make http-examples-check`) |
 | 11 | Unattended release gate (pull-based on `core`, signed tags only; approved) | **Done**: installed on `core`; proven with `v0.5.0-rc1` ([receipt](validation/model-release-v0.5.0-rc1.md)) |
-| 12 | Release 0.5.0 with soak, scaling and gate receipts | **Done**, pending review and tag ([release notes](release-notes/v0.5.0.md)) |
+| 12 | Release 0.5.0 with soak, scaling and gate receipts | **Done**: released as `v0.5.0` ([release notes](release-notes/v0.5.0.md)); gate [receipt](validation/model-release-v0.5.0.md) |
 
 Later: CUDA serving with its GPU reservation guard, as a separate qualification
 milestone.
@@ -228,7 +228,19 @@ Design: [serving behaviour fixes](design/serving-0.5.1.md).
 | 13 | SIGTERM lets admitted decisions finish; a second signal or `JB_SERVE_SHUTDOWN_MS` cancels | Done, pending review ([release notes](release-notes/v0.5.1.md)) |
 | 14 | An unusable session exits 1 so the supervisor replaces the process | Done, pending review |
 | 15 | `/health` and `/health/ready` say `draining` during a drain | Done, pending review |
-| 16 | Matching Inkleberry Finn pull request for the drain and unusable exit | Not started |
+| 16 | Matching Inkleberry Finn pull request for the drain and unusable exit | Done, pending review ([inkleberry#137](https://github.com/artalis-io/inkleberry/pull/137)) |
+
+## 0.6.0: CUDA serving qualification
+
+Design: [CUDA serving qualification](design/cuda-serving.md) (adopted).
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| 17 | `JB_SERVE_DEVICE=cuda`, failing closed; `JB_SERVE_CUDA_MATH=strict\|fast` | Not started |
+| 18 | GPU reservation guard: `jb-serve` startup identity and memory check; idle guard in the qualification tools | Not started |
+| 19 | CUDA HTTP qualification (strict identity, fast agreement), soak and sweep on reserved GPU 1 | Not started |
+| 20 | Release gate GPU steps when the reserved card is idle | Not started |
+| 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | Not started |
 
 ## Decisions
 
