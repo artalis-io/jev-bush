@@ -854,9 +854,16 @@ def run_soak(args, work, checkpoint):
         deadline = time.monotonic() + 60
         while soak.in_flight < args.clients and time.monotonic() < deadline:
             time.sleep(.01)
-        with soak.gate:
-            soak.closing = True
-            in_flight = soak.in_flight
+        # Close the gate only while a request is in flight: holding it stops new
+        # sends, but fast requests can all finish between the wait above and
+        # here, and SIGTERM with nothing in flight would not test the drain.
+        while True:
+            with soak.gate:
+                if soak.in_flight >= 1 or time.monotonic() >= deadline:
+                    soak.closing = True
+                    in_flight = soak.in_flight
+                    break
+            time.sleep(.001)
         grace = limits['shutdown_ms'] / 1000
         detail = dict(in_flight=in_flight, grace_seconds=grace, slack_seconds=args.shutdown_slack)
         try:
@@ -1204,9 +1211,16 @@ def main():
             write_final(report, args.report)
             raise
     write_final(report, args.report)
-    print(json.dumps(dict(passed=report['passed'], gates=report['gates'],
-                          decisions=report['decisions'], failures=report['failure_count'],
-                          report=str(args.report))))
+    verdict = dict(passed=report['passed'], gates=report['gates'],
+                   decisions=report['decisions'], failures=report['failure_count'],
+                   report=str(args.report))
+    if not report['passed']:
+        # The receipt may live in a temporary tree (test/release.py): say why here.
+        verdict.update(first_failures=report['failures'][:5],
+                       failed_checks=[c for c in report['reconciliation'] if not c['passed']],
+                       shutdown=report['shutdown'], kinds=report['kinds'],
+                       client_status=report['client_status'])
+    print(json.dumps(verdict))
     raise SystemExit(0 if report['passed'] else 1)
 
 
