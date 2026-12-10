@@ -23,7 +23,7 @@
 typedef struct {
     pthread_mutex_t gate;
     pthread_cond_t changed;
-    bool booted, published, bound, work, stop;
+    bool booted, published, bound, work, stop, finished;
     jb_status status;
     const jb_infer_api_v1 *api;
     jb_serve_options *options;
@@ -229,9 +229,17 @@ static void *jb_serve_signals(void *context) {
     sigaddset(&set, SIGTERM);
     sigaddset(&set, SIGINT);
     int signal_number;
-    if (!sigwait(&set, &signal_number)) {
+    /* The first signal closes admission and lets admitted decisions finish;
+     * a second cancels them. main wakes this thread once the loop has ended. */
+    for (unsigned received = 0; received < 2 && !sigwait(&set, &signal_number); received++) {
+        pthread_mutex_lock(&h->gate);
+        bool finished = h->finished;
+        pthread_mutex_unlock(&h->gate);
+        if (finished)
+            break;
         if (h->service)
-            (void)jb_serve_notify("STOPPING=1\nSTATUS=Retiring active requests");
+            (void)jb_serve_notify(received ? "STATUS=Cancelling active requests"
+                                           : "STOPPING=1\nSTATUS=Finishing admitted requests");
         jb_http_stop(h->http);
     }
     return NULL;
@@ -378,11 +386,16 @@ int main(int argc, char **argv) {
     }
     status = jb_http_run(host.http);
     if (status != JB_SERVING_OK) {
-        fputs("Serving stopped with incomplete/failed lifecycle; process restart required\n",
+        fputs(jb_http_unusable(host.http)
+                  ? "Provider session unusable; exiting so the process is restarted\n"
+                  : "Serving stopped with incomplete/failed lifecycle; process restart required\n",
               stderr);
         (void)jb_serve_log_stop(&log);
         return 1;
     }
+    pthread_mutex_lock(&host.gate);
+    host.finished = true;
+    pthread_mutex_unlock(&host.gate);
     pthread_kill(signal_thread, SIGTERM);
     pthread_join(signal_thread, NULL);
     pthread_mutex_lock(&host.gate);

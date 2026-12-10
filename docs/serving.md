@@ -44,7 +44,7 @@ with retries, the OpenAI SDK) are in [`examples/http/`](../examples/http/README.
 | `POST /v1/systemone` | Yes | OpenJev System One request and response |
 | `POST /v1/decisions` | Yes | OpenAI Decisions request and response, translated as `openjev/decisions.py` does |
 | `GET /v1/models` | Yes | `openjev-latest` and the served model |
-| `GET /health` | No | `{"status":"ok"}`, or 503 `{"status":"engine_dead"}` once the worker can no longer serve |
+| `GET /health` | No | `{"status":"ok"}`; 503 `{"status":"draining"}` during a SIGTERM drain, or `{"status":"engine_dead"}` once the worker can no longer serve |
 | `GET /health/live`, `GET /health/ready` | No | Process liveness and readiness (from Inkleberry): ready while the worker is bound, healthy and not draining |
 | `GET /metrics` | Yes | Prometheus text: admission, outcomes, queue/run histograms, tokens, prefix reuse, HTTP errors |
 
@@ -157,8 +157,12 @@ behind the deadline as a safety net.
 
 A request error the library raises before inference began is the client's
 (400) and the worker keeps serving. Any other failure leaves the session
-unusable: the worker stops admitting, `/health` turns 503 and the supervisor
-restarts the process.
+unusable: the worker stops admitting, fails what it holds with 503 and exits 1,
+and the supervisor restarts the process.
+
+On SIGTERM the server stops admitting (503 `server draining`) and lets admitted
+decisions finish; what remains at `JB_SERVE_SHUTDOWN_MS`, or on a second
+signal, is cancelled with 503.
 
 The session's schema-prefix cache is off by default. With
 `JB_SERVE_PREFIX_CACHE=1` (which requires a key), the worker keeps the entry

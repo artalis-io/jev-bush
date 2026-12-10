@@ -116,7 +116,10 @@ or polls. A caller may unbind only after active work ends; recovery means
 creating and checking the native handles again, and in `jb-serve` that means
 a process restart.
 
-**Shutdown.** `shutdown` stops admission and cancels queued and active work. Keep
+**Shutdown.** `shutdown` stops admission and cancels queued and active work. The
+HTTP coordinator calls it only when its drain cancels (the drain limit, a
+second stop or an unusable session); until then a stop closes admission at the
+HTTP layer and admitted work keeps dispatching. Keep
 pumping the loop, cleaning up on the worker and retiring notifications; then
 join and unbind the worker, retire every job, acknowledge hints and destroy.
 Never force-free a live request or session, or cancel a native thread. A

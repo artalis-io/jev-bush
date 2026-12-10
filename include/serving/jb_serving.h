@@ -128,6 +128,8 @@ jb_serving_status jb_serving_create(const jb_serving_config *, jb_serving **);
  * Failure keeps the object alive. Caller retires external watcher callbacks. */
 jb_serving_status jb_serving_destroy(jb_serving **);
 int jb_serving_ready(const jb_serving *);
+/* Nonzero once a bound worker's session is unusable; there is no recovery. */
+int jb_serving_failed(const jb_serving *);
 jb_serving_status jb_serving_submit(jb_serving *, const jb_serving_envelope *, jb_serving_id *);
 jb_serving_status jb_serving_dispatch(jb_serving *, jb_serving_id *);
 /* Initialize an optional error output with JB_INFER_INIT before calling. */

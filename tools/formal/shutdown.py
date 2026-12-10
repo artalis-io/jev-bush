@@ -34,7 +34,10 @@ def generated(driver):
     lean = 'import Std\nnamespace JevBushShutdown\n'
     tla = '----------------------- MODULE ShutdownData -----------------------\nEXTENDS Naturals\n'
     for key, size, arity, name in [('core',16,3,'CoreDecision'), ('http',4,3,'HttpDecision'),
-                                  ('unbind',4,2,'UnbindDecision'), ('admission',4,2,'AdmitDecision')]:
+                                  ('unbind',4,2,'UnbindDecision'), ('admission',4,2,'AdmitDecision'),
+                                  ('drain_close',16,2,'DrainClose'),
+                                  ('drain_dispatch',16,2,'DrainDispatch'),
+                                  ('drain_cancel',16,2,'DrainCancel')]:
         if data[key+'_domain'] != list(range(size)) or [r[0] for r in data[key]] != list(range(size)):
             raise ValueError('Missing shutdown input or full domain: ' + key)
         lean += 'def '+key+'Domain : List Nat := '+str(data[key+'_domain'])+'\n'
@@ -88,9 +91,9 @@ def proofs(args):
     env = dict(os.environ, LEAN_PATH=str(output))
     result = recorded('lean', [lean, MODEL / 'Shutdown.lean'], env=env)
     require(result)
-    if result.stdout.count('does not depend on any axioms') != 6:
+    if result.stdout.count('does not depend on any axioms') != 7:
         raise ValueError('Unexpected proof dependencies')
-    report['checks'].append({'name': 'Lean', 'theorems': 6, 'axioms': []})
+    report['checks'].append({'name': 'Lean', 'theorems': 7, 'axioms': []})
     folder = output / 'missing-row'
     folder.mkdir()
     text = (MODEL / 'ShutdownData.lean').read_text(encoding='utf-8')
@@ -122,7 +125,8 @@ def proofs(args):
         triggers = {'MC_Buggy_Join':['Unbound','CoreDestroyed'],
                     'MC_Buggy_Deadline':['Deadline','Detached','JobRetired'],
                     'MC_Buggy_Admission':['DrainApplied','Request'],
-                    'MC_Buggy_Http':['CoreDestroyed','HttpFreed']}
+                    'MC_Buggy_Http':['CoreDestroyed','HttpFreed'],
+                    'MC_Buggy_Cancel':['StopRequested','DrainCancelled']}
         if name in triggers:
             positions = [events.index(e) for e in triggers[name]]
             if positions != sorted(positions):

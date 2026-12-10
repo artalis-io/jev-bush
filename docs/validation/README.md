@@ -26,6 +26,18 @@ theorems and the rejected missing-row mutant, and the source-map hashes.
 | [shutdown](formal-shutdown-2026-12-08.json) | yes | 12 |
 | [startup](formal-startup-2026-12-08.json) | yes | 17 |
 
+## Formal models, 10 December 2026 (0.5.1)
+
+Same tools and host. The shutdown scope gained the 0.5.1 drain: closed admission
+separate from cancellation, the C-exported `Drain*` tables, and an unusable
+session ending the loop failed. The other scopes' models and tables are
+unchanged (their source maps were re-pinned with review notes); their 8 December
+receipts stand.
+
+| Scope | Passed | TLC configurations |
+| --- | --- | --- |
+| [shutdown](formal-shutdown-2026-12-10.json) | yes | 16 |
+
 ## Model-backed qualification, 8 December 2026
 
 On `core` (Threadripper 9980X, AVX-512, 32 OpenMP threads) with the pinned

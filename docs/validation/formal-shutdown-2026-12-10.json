@@ -1,0 +1,164 @@
+{
+  "scope": "shutdown",
+  "date": "2026-12-10",
+  "base_commit": "41fcde0749be1b1a01f916a39539aa8d1b77c266",
+  "working_tree": "serving-0.5.1 branch: the 0.5.1 drain and unusable exit (docs/design/serving-0.5.1.md)",
+  "host": {
+    "os": "Darwin 25.6.0",
+    "machine": "arm64",
+    "java": "Temurin 17 (scratch install)",
+    "note": "Local run with the tools pinned in formal/tools.json (TLC by SHA-256, Lean by version); CI repeats it on ubuntu-24.04."
+  },
+  "summary": {
+    "passed": true,
+    "lean_version": "Lean (version 4.19.0, arm64-apple-darwin23.6.0, commit 6caaee842e94, Release)",
+    "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+    "driver_sha256": "9f49aefb852da69c01236b7189650f6d514dc0ca0bb2a241dbfea480349da56f",
+    "runner_sha256": "321edced009b0ce75ef2203cd4c35382c14da113a24432d2c9c7b9f049c215a7",
+    "source_mapping": {
+      "scope": "Shutdown/drain, cleanup, worker quiescence/join and HTTP/core teardown. Joining and provider ownership are caller preconditions, not hidden API guards. The provider is linked, so no code module is unloaded.",
+      "files": {
+        "src/serving/core.c": "d81d98923e4b612b6e29dff378433e21ba62a3a13b4c8a9d2e210f24e529d1e4",
+        "src/serving/http/server.c": "68c60c2db9942bb72bbcf22c35ca7d3cdd443123d21ffa59b4825b0fbe409399",
+        "apps/serve/serve.c": "c1f59de2b1215bc1453622c47a87f9ff0ca2d6ba87488c7b58b1553eb9af8b3c",
+        "include/serving/jb_serving.h": "614310445e076c62c5ebcab3682e1c3a52e531594a0a20646567fb0f4e7244c9",
+        "include/serving/jb_http.h": "c76712d51cf1baf321aeabca75dfd63d44499242f8554c9e240ae3d0965289dd",
+        "include/serving/jb_transport.h": "bebe31232c6da010b5e271dd671c2f6d805959e36c0dacb0a6d2a37c74415840",
+        "docs/serving-lifecycle.md": "69eb61a4d15b9e6f043fa384db4d2b4d764c927d78662a6110174acd4618bc76",
+        "docs/serving-transport.md": "9865ee45f358218597c51fdd826f7b35ae6e35a1222c10561bfd6412686b5f3d"
+      },
+      "review": "Copied from inkleberry 1354ea0 formal/shutdown. The core's destroy, unbind and admission guards and the coordinator's run/stop/pump/destroy are unchanged in the modelled respects; the exported tables equal Inkleberry's. Changes on copy: jb-serve links its provider, so moduleLive, Unload and NoPrematureUnload are removed, EventuallyReleased is <>httpDead and the hung schedule's retention property drops its module conjunct. The driver uses test/formal_http_fixture.h: a response is one collected OpenJev result rather than SSE frames, so a result whose first request close failed is answered 503 (nothing is sent before cleanup completes). 2026-12-08 review: fixes found by the formal scopes \u2014 the core allows event_bytes up to 16 MiB (jb-serve's 1 MiB request no longer fails creation, so the real main now reaches listening), the coordinator fails a response once, and jb-serve flushes the log on its post-create error exits. Startup and teardown guards and their exported tables are unchanged. 2026-12-08 review: docs/serving-lifecycle.md now states the deadline checks precisely (before preparation, and after publication before the run) and when the session state is consulted; documentation only. 2026-12-08 review: a failed response still records its cause and cancels once, but an error reply that then stalls is aborted once (an `aborted` flag) instead of being left to the transport cutoff; aborts per response stay at most one (FailOnce). The exported fail table is unchanged: both rows abort at the first failure. 2026-12-08 review: jb_serving_ready no longer reads the active job's stop reason; readiness is bound, healthy and not draining, so work arriving while a cancellation unwinds is admitted and queued (dispatch stays BUSY until the slot is free; a cancellation that leaves the session unusable clears healthy first). docs/serving-lifecycle.md states the rule. This scope's guards and exported tables are unchanged and regenerate identically; the readiness rule is modelled in formal/admission. 2026-12-09 review: docs/serving-transport.md now states that an unusable session or provider fault clears healthy and leaves the process running (the unit's readiness watchdog restarts it), correcting a claim that the lifecycle exits; only a failed request close stops the server. Prose only: no guard or exported table changes. 2026-12-10 review (0.5.1): the coordinator's drain changed (0.5.1, docs/design/serving-0.5.1.md): a stop closes admission and admitted jobs keep dispatching; a second stop, the drain limit (shutdown_ns) or an unusable session cancels what remains, which then has min(shutdown_ns, 5 s) to retire; an unusable session makes the loop report failure (jb-serve exits 1). This is modelled in formal/shutdown (Drain* tables, NoCancelBeforeLimit, UnusableFails). The model now separates draining (closed admission) from cancelling; FinishQueued lets an admitted queued job complete after the stop (witness-finish), Escalate follows the C-exported DrainCancel table and MC_Buggy_Cancel (the 0.5.0 cancel-on-first-stop rule) violates NoCancelBeforeLimit; Fault/UnusableFails cover the unusable exit. test/formal_shutdown.py executes three C mutants of server.c: cancel-on-stop, closing-stops-dispatch and unusable-ignored. A failed close followed by a successful retry now ends the loop failed (the core never becomes healthy again). core.c adds the read-only jb_serving_failed accessor. serve.c: second signal, unusable exit message. 2026-12-10 review (0.5.1, docs): docs/serving-lifecycle.md says the HTTP coordinator calls shutdown only when its drain cancels, and docs/serving-transport.md describes the drain and the unusable exit; prose only, no guard or exported table changes."
+    },
+    "inputs": {
+      "witness-late.cfg": "77a525a3156184692b9867d3b2217799918f486944e972b1da771eaeac637f8f",
+      "MC_Buggy_Admission.cfg": "9e07a16bf13ac22c6c6663f7b70f5233a9284833d6a25e8993795f0d01853754",
+      "retry.cfg": "8bd0f55aafea1dbd030536aacf4c37cdb9f68cc4d03777548a4e10a043b8a3b7",
+      "MC_Buggy_Deadline.cfg": "0520fe624a319dfe45646f04d1a5a21b2887b5ec92ba97f6d768b1abff4d2cad",
+      "cancel.cfg": "f177b8e23e859315d2ff68271601af898f0b82381242fa938faae209c8afef4b",
+      "Shutdown.tla": "c378bc14e2708f2f1d1edb7afb690d381744cfd89f603e44aabe500981c2b123",
+      "MC_Buggy_Cancel.cfg": "93706fe4b672b2883e24c9906a1a0a9a8f45fffe79a35d3b17e3f47e9f3ebcea",
+      "ShutdownData.tla": "896949a1caee1e17d03566c149e0a3c560fdae2d15598ac86b2b882b1b4c3504",
+      "checks.json": "872a1ba0f5654e9bb177aeb2c0377d44c0afac0879592ce50b390e9bac438991",
+      "queued.cfg": "d38734c5210161b8e88c95b1e3a4fe02657f9dd3124d1b489ee5ea5391d2571c",
+      "MC_Buggy_Http.cfg": "6d855a8d37257dccd3233797dd06055cb50020ec886da98b6b52b066ffdb7d2d",
+      "fault.cfg": "781d94707bbd22bbf6cfb5dfdef9594a151bb6cc394da62c5388c5a2d19a9883",
+      "witness-retry.cfg": "c6161ace2d6b984d12e12d35896bfc5854617219a0feb8775837e770be180db0",
+      "one.cfg": "3d2a0e69437fa8e51f21ee0c82da44e756f62e8c4ba1f8245f82af73fff91ede",
+      "Shutdown.lean": "69fa2d12112fb30310e3e79cf2d7ddb1b585112f9bafe93e2e03b0d8488b125c",
+      "MC_Buggy_Join.cfg": "fa63c5cd67732f0731d9a4a5c017fb01aebb51b104039031014e059447822b41",
+      "hung.cfg": "d4f6b98fd8232e147eb366f4648683014a71c1e47d050f77a21cf75bd8db8d74",
+      "source-map.json": "58096fe0084b2b2c6a58657d0f441133ac170bd5721c26082096e67c6fef232e",
+      "witness-finish.cfg": "c9eed363de6a711848fff3d7dc64bb255b0cfcdeb8b0efe58575ff40384173cf",
+      "witness-timeout.cfg": "6d09313cc6f6f7f40969273467718876272febb713819e25aa252615a34173b4",
+      "ShutdownData.lean": "4e5f7243117074b9cbed865cd806a0fc75ce54a3e249b8bbdfeaa2dea0014098",
+      "witness-reject.cfg": "12caf22d344c5fa767f3f34b09246821c5028498cf1ff5be5d2d8b8cd8e91f32"
+    },
+    "checks": [
+      {
+        "name": "Lean",
+        "theorems": 7,
+        "axioms": []
+      },
+      {
+        "name": "Lean missing row",
+        "rejected": true
+      },
+      {
+        "name": "one",
+        "expected": "ok",
+        "seconds": 17.72875158302486,
+        "distinct_states": 23002
+      },
+      {
+        "name": "queued",
+        "expected": "ok",
+        "seconds": 9.324475375004113,
+        "distinct_states": 6054
+      },
+      {
+        "name": "cancel",
+        "expected": "ok",
+        "seconds": 46.262386875227094,
+        "distinct_states": 461425
+      },
+      {
+        "name": "retry",
+        "expected": "ok",
+        "seconds": 8.913472666405141,
+        "distinct_states": 7251
+      },
+      {
+        "name": "hung",
+        "expected": "ok",
+        "seconds": 5.326187790371478,
+        "distinct_states": 4091
+      },
+      {
+        "name": "fault",
+        "expected": "ok",
+        "seconds": 11.132305040955544,
+        "distinct_states": 16986
+      },
+      {
+        "name": "MC_Buggy_Join",
+        "expected": "NoContextBeforeJoin",
+        "seconds": 4.330593041144311,
+        "distinct_states": 10003
+      },
+      {
+        "name": "MC_Buggy_Deadline",
+        "expected": "NoJobFreeBeforeCleanup",
+        "seconds": 2.245015375316143,
+        "distinct_states": 781
+      },
+      {
+        "name": "MC_Buggy_Admission",
+        "expected": "NoAdmissionAfterDrain",
+        "seconds": 2.04616866633296,
+        "distinct_states": 20
+      },
+      {
+        "name": "witness-timeout",
+        "expected": "NoTimeoutWitness",
+        "seconds": 2.420911042019725,
+        "distinct_states": 211
+      },
+      {
+        "name": "witness-retry",
+        "expected": "NoRetryWitness",
+        "seconds": 2.0185210844501853,
+        "distinct_states": 40
+      },
+      {
+        "name": "witness-reject",
+        "expected": "NoRejectWitness",
+        "seconds": 1.9725200422108173,
+        "distinct_states": 20
+      },
+      {
+        "name": "MC_Buggy_Http",
+        "expected": "NoHttpFreeBeforeQuiescence",
+        "seconds": 5.247412207536399,
+        "distinct_states": 20407
+      },
+      {
+        "name": "witness-late",
+        "expected": "NoLateCallbackWitness",
+        "seconds": 5.43876108340919,
+        "distinct_states": 21088
+      },
+      {
+        "name": "MC_Buggy_Cancel",
+        "expected": "NoCancelBeforeLimit",
+        "seconds": 2.568142957985401,
+        "distinct_states": 20
+      },
+      {
+        "name": "witness-finish",
+        "expected": "NoFinishAfterStopWitness",
+        "seconds": 2.1908141672611237,
+        "distinct_states": 61
+      }
+    ]
+  }
+}

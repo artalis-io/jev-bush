@@ -68,7 +68,7 @@ comma-separated), the port, limits and OpenMP placement.
 | `JB_SERVE_QUEUE_MS` | 30000 | 1–600000, ≤ `DEADLINE_MS` | Longest wait in the queue |
 | `JB_SERVE_DEADLINE_MS` | 120000 | 1–3600000 | From arrival to answer |
 | `JB_SERVE_STALL_MS` | 5000 | 1–600000 | A client that stops reading its response |
-| `JB_SERVE_SHUTDOWN_MS` | 30000 | 1–60000 | Drain limit after SIGTERM |
+| `JB_SERVE_SHUTDOWN_MS` | 30000 | 1–60000 | After SIGTERM, how long admitted decisions may run before the rest is cancelled |
 | `JB_SERVE_MAX_QUESTIONS` | 256 | 1–1024 | Questions per request |
 | `JB_SERVE_MODEL_NAME` | `diffusiongemma-26b` | `[A-Za-z0-9._-]`, under 128 | Name in responses |
 | `JB_SERVE_BUILD_ID` | version | `[A-Za-z0-9._-]`, up to 64 | `build_id` in logs |
@@ -126,26 +126,28 @@ The unit, from `deploy/jev-bush@.service`:
 | --- | --- | --- |
 | `Type=notify` | | Active only once the listener is bound (`READY=1`) |
 | `TimeoutStartSec` | 600 s | Model load; about 46–50 s on the sweep host with a warm page cache |
-| `WatchdogSec`, `WatchdogSignal` | 30 s, SIGTERM | Pinged only while ready; see [recovery](#recovery-after-an-unusable-session) |
+| `WatchdogSec`, `WatchdogSignal` | 30 s, SIGTERM | Pinged while ready and while a drain finishes admitted decisions; the backstop for a hung worker |
 | `Restart`, `RestartSec` | on-failure, 5 s | Not on exit 2 (`RestartPreventExitStatus=2`: bad configuration) |
 | `StartLimitBurst`, `StartLimitIntervalSec` | 3, 600 s | Then the unit stays failed |
-| `TimeoutStopSec` | 75 s | Above the 60 s `JB_SERVE_SHUTDOWN_MS` cap; then SIGKILL to the control group |
+| `TimeoutStopSec` | 75 s | Above the longest drain (60 s `JB_SERVE_SHUTDOWN_MS` cap plus 5 s to retire cancellations); then SIGKILL to the control group |
 
 ## Health
 
 | Route | 200 | 503 | Use |
 | --- | --- | --- | --- |
 | `GET /health/live` | `{"status":"live"}` while the event loop answers | never | Process liveness only |
-| `GET /health/ready` | `{"status":"ready"}` | `{"status":"unready"}` | Routing and readiness |
-| `GET /health` | `{"status":"ok"}` | `{"status":"engine_dead"}` | OpenJev's health check |
+| `GET /health/ready` | `{"status":"ready"}` | `{"status":"draining"}` after SIGTERM, else `{"status":"unready"}` | Routing and readiness |
+| `GET /health` | `{"status":"ok"}` | `{"status":"draining"}` after SIGTERM, else `{"status":"engine_dead"}` | OpenJev's health check |
 
 `/health/ready` and `/health` use the same condition: not shutting down, and the
 worker is bound, healthy and not draining. A decision that is being cancelled
 does not make the server unready; new requests queue behind it. Both turn 503
-once the session is unusable **and** once SIGTERM has started a drain, so
-`engine_dead` does not by itself mean a fault. `/health/live` stays 200 in both
-cases: do not use it to detect an unusable session. Nothing listens until the
-model is loaded, so probes get connection refused during startup.
+while SIGTERM drains the instance, with the body `draining`, and once the
+session is unusable, with `unready` and `engine_dead`; the process then exits
+on its own (see [recovery](#recovery-after-an-unusable-session)). OpenJev has no
+drain state, so `draining` is a Jev Bush addition; clients that check only the
+status code see no change. `/health/live` stays 200 throughout. Nothing listens
+until the model is loaded, so probes get connection refused during startup.
 
 ## Metrics
 
@@ -332,41 +334,49 @@ default and honours `Retry-After`.
 
 On SIGTERM or SIGINT (`systemctl --user stop`, or the watchdog):
 
-1. systemd is told `STOPPING=1`; readiness and `/health` turn 503.
+1. systemd is told `STOPPING=1`; readiness and `/health` turn 503 with the body
+   `draining`.
 2. Admission stops: new decision requests get 503 (`server draining`,
    `Retry-After: 2`).
-3. Queued and running decisions are cancelled. Their clients get 503, or 200 if
-   the decision finished before the cancellation took effect.
-4. When every response is retired the process exits 0. If any remain after
-   `JB_SERVE_SHUTDOWN_MS` (at most 60 s), it exits 1.
+3. Decisions already admitted, running or queued, keep running in FIFO order
+   and their clients get their 200s. Queue waits still expire after
+   `JB_SERVE_QUEUE_MS`.
+4. When every response is retired the process exits 0.
+5. At `JB_SERVE_SHUTDOWN_MS` after the signal (default 30 s, at most 60 s),
+   whatever is still queued or running is cancelled and its clients get 503.
+   A second SIGTERM or SIGINT does this at once. Cancelled decisions have 5 s
+   (or `JB_SERVE_SHUTDOWN_MS`, if shorter) to retire; the process then exits 0,
+   or 1 if any remain.
 
-The drain does not let running decisions finish: it cancels them. In the soak,
-SIGTERM with 4 requests in flight gave four 503s and exit 0 after 1.4 s. To
-avoid client-visible 503s, stop routing to the instance at the proxy and wait
-for `jb_serving_retained_jobs` to reach 0 before stopping it.
+Size `JB_SERVE_SHUTDOWN_MS` for the queue you allow: with `JB_SERVE_QUEUED=8`
+and 5 s decisions, a full queue needs about 45 s, so the default 30 s cancels
+its tail. Raise it (at most 60 s; `TimeoutStopSec=75s` covers that plus the
+cancellation grace), or stop routing to the instance at the proxy and wait for
+`jb_serving_retained_jobs` to reach 0 before stopping it. Until 0.5.0, SIGTERM
+cancelled every admitted decision.
 
 ## Recovery after an unusable session
 
 A request error the library reports with the session still ready (400) and a
 clean cancellation leave the session usable. Any other failure inside the
-library marks it unusable: the worker stops
-admitting, queued requests fail with 503, `/health` reports `engine_dead`, and
-`jb_serving_jobs_total{outcome="provider"}` counts it. There is no in-process
-recovery; the process must be replaced.
+library marks it unusable: the worker stops admitting, the request and anything
+queued fail with 503, and `jb_serving_jobs_total{outcome="provider"}` counts
+them. There is no in-process recovery; the process must be replaced.
 
-`jb-serve` does not exit by itself in that state. Under the unit, the watchdog
-does it: `jb-serve` pings only while ready, so within `WatchdogSec` (30 s)
-systemd sends SIGTERM, the process drains, and `Restart=on-failure` starts it
-again after 5 s, because a watchdog timeout counts as a failure whatever the
-exit code. After three starts in 600 s the unit stays failed. The watchdog
-path has not been exercised on a live unit (see
+`jb-serve` replaces itself: it stops admitting (503 `worker not ready`),
+answers and retires every remaining response, logs `Provider session
+unusable; exiting so the process is restarted` and exits 1. Under the unit,
+`Restart=on-failure` starts it again after 5 s; after three starts in 600 s the
+unit stays failed. Outside systemd, any supervisor that restarts on a non-zero
+exit does the same. Until 0.5.0 the process stayed up and unready until the
+watchdog stopped it. The watchdog remains the backstop for a worker that hangs;
+its expiry has not been exercised on a live unit (see
 [serving qualification](serving-qualification.md#service-qualification-manual)).
-Outside systemd, restart the process when `/health/ready` stays 503 and it is
-not stopping.
 
-Exit codes: 0 clean shutdown; 1 startup failure (model, digests, listener) or an
-incomplete shutdown (`Serving stopped with incomplete/failed lifecycle;
-process restart required`); 2 invalid configuration, which is not restarted.
+Exit codes: 0 clean shutdown; 1 startup failure (model, digests, listener), an
+unusable session, or an incomplete shutdown (`Serving stopped with
+incomplete/failed lifecycle; process restart required`); 2 invalid
+configuration, which is not restarted.
 
 ## Logs
 

@@ -181,18 +181,27 @@ class Examples(unittest.TestCase):
                 self.assertIn(f'failed: HTTP {status} after 1 attempt(s)', r.stderr)
                 self.assertEqual(host.metrics()['jb_http_decision_requests_total'], before + 1)
 
-    def test_client_gives_up_within_its_budget(self):
-        """An unusable engine answers 503 with Retry-After: 2 until restarted."""
+    def test_client_retries_503_then_gives_up_within_its_budget(self):
+        """A draining server answers 503 with Retry-After: 2; once it is gone,
+        connections are refused. The client retries both until its budget."""
         host = self.host()
-        poison = dict(json.loads((EXAMPLES / 'systemone.json').read_text()), state='__poison__')
-        self.assertEqual(host.post('/v1/systemone', poison)[0], 503)
-        started = time.monotonic()
-        r = self.client(host, EXAMPLES / 'systemone.json', '--budget', '3.5')
-        elapsed = time.monotonic() - started
+        slow = dict(json.loads((EXAMPLES / 'systemone.json').read_text()), state='__slow_unwind__')
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            running = pool.submit(host.post, '/v1/systemone', slow)
+            deadline = time.monotonic() + 5
+            while host.metrics().get('jb_serving_active_jobs') != 1:
+                self.assertLess(time.monotonic(), deadline, 'slow decision never ran')
+                time.sleep(.01)
+            host.process.send_signal(signal.SIGTERM)  # drains for up to 3 s
+            started = time.monotonic()
+            r = self.client(host, EXAMPLES / 'systemone.json', '--budget', '6')
+            elapsed = time.monotonic() - started
+            self.assertEqual(running.result()[0], 503)  # cancelled at the drain limit
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn('attempt 1: 503; retrying in 2.00 s', r.stderr)
-        self.assertIn('failed: HTTP 503 after 2 attempt(s)', r.stderr)
-        self.assertLess(elapsed, 3.5 + 2)
+        self.assertIn('connection failed', r.stderr)
+        self.assertRegex(r.stderr, r'failed: connection failed after \d+ attempt\(s\)')
+        self.assertLess(elapsed, 6 + 2)
 
     def test_openai_sdk(self):
         host = self.host()

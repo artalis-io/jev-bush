@@ -70,6 +70,10 @@ typedef struct {
     const char *model_alias, *model_description, *model_release_date;
     uint32_t max_questions; /* per request, 1..1024 */
     size_t answer_bytes;    /* bounded rendered response */
+    /* After jb_http_stop, admitted decisions keep running for shutdown_ns; what
+     * remains is then cancelled and given at most min(shutdown_ns, 5 s) to
+     * retire. A second stop, or a session that becomes unusable, cancels at
+     * once. */
     uint64_t deadline_ns, stall_ns, shutdown_ns;
     /* Caller-owned worker: signal work, never run provider methods on the loop. */
     void (*dispatch)(void *);
@@ -82,8 +86,10 @@ typedef struct {
     int (*authorize)(void *, jb_infer_bytes, char *, size_t, size_t *);
     void *authorization_context;
     void (*listening)(void *, uint16_t); /* context = worker_context */
-    /* Optional nonblocking loop observer, same context; never reenter the server. */
-    void (*pulse)(void *, int ready);
+    /* Optional nonblocking loop observer, same context; never reenter the server.
+     * live is nonzero while the server is ready or still finishing admitted
+     * decisions after a stop; zero once it cancels or the session is unusable. */
+    void (*pulse)(void *, int live);
     /* Copied, bounded safe ASCII. Namespace <=32 bytes; caller supplies a unique
      * process/replica namespace for globally unique IDs. Default is server-local.
      * Build/model IDs <=64 bytes are operator identity labels, not attestations. */
@@ -99,7 +105,11 @@ jb_serving_status jb_http_create(const jb_http_config *, jb_http_server **);
 jb_serving *jb_http_core(jb_http_server *); /* worker bind/bootstrap accessor */
 uint16_t jb_http_port(const jb_http_server *);
 jb_serving_status jb_http_run(jb_http_server *);
-void jb_http_stop(jb_http_server *); /* thread-safe request; not a signal-handler API */
+/* Thread-safe request; not a signal-handler API. The first closes admission
+ * and lets admitted decisions finish; a second cancels them. */
+void jb_http_stop(jb_http_server *);
+/* After jb_http_run: nonzero if it stopped because the session became unusable. */
+int jb_http_unusable(const jb_http_server *);
 /* Requires joined/unbound worker; BUSY retains all storage on incomplete cleanup. */
 jb_serving_status jb_http_destroy(jb_http_server **);
 #ifdef __cplusplus

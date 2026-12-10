@@ -51,7 +51,7 @@
       "upstream": "include/serving/ifn_serving.h",
       "commit": "19a84b54b70436461cc92ad74ee1d017bdecab17",
       "upstream_sha256": "050a442b930c9ed7cb959004a03d0a8173b18c6eef741c19722380c5561b3fd9",
-      "divergence": "Last revision before cohorts. Typed against jb_infer_api_v1; input/prefill counters replace generated/decode; prefix_cache scopes by principal through session_clear_cache"
+      "divergence": "Last revision before cohorts. Typed against jb_infer_api_v1; input/prefill counters replace generated/decode; prefix_cache scopes by principal through session_clear_cache; declares jb_serving_failed (0.5.1)"
     },
     {
       "path": "src/serving/core.c",
@@ -59,7 +59,7 @@
       "upstream": "src/serving/core.c",
       "commit": "19a84b54b70436461cc92ad74ee1d017bdecab17",
       "upstream_sha256": "6e66000cddac87e468074e2956cb442ae6dd3107ca4bb269fee6757e1f905392",
-      "divergence": "Last revision before cohorts. One result event; request errors classified by session state; results kept across stop races; oversize results are backpressure; principal-scoped prefix clearing; readiness ignores a stopping active job (bound, healthy, not draining)"
+      "divergence": "Last revision before cohorts. One result event; request errors classified by session state; results kept across stop races; oversize results are backpressure; principal-scoped prefix clearing; readiness ignores a stopping active job (bound, healthy, not draining); read-only jb_serving_failed accessor (0.5.1)"
     },
     {
       "path": "src/serving/AGENTS.md",
@@ -74,7 +74,7 @@
       "upstream": "include/serving/ifn_http.h",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "e443bc1c556d38bb2a7187d0621c7cca2247e42d8718a1d00a4d48dc36ec425d",
-      "divergence": "Decision routes; no tools, SSE or token counting; observation counters renamed"
+      "divergence": "Decision routes; no tools, SSE or token counting; observation counters renamed; 0.5.1 drain documented, jb_http_unusable"
     },
     {
       "path": "src/serving/http/server.c",
@@ -82,7 +82,7 @@
       "upstream": "src/serving/http/server.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "ca18f667f272e17da7c7e1cbb981b5cddfebfd01ee5f44fc974189d5a5deafc0",
-      "divergence": "Generic skeleton kept; chat/SSE/tools//tokenize replaced by openjev.c; OpenJev auth, status codes and headers"
+      "divergence": "Generic skeleton kept; chat/SSE/tools//tokenize replaced by openjev.c; OpenJev auth, status codes and headers; 0.5.1 drain: admitted work finishes after a stop, cancellation at the limit or a second stop, an unusable session ends the loop failed, health says draining"
     },
     {
       "path": "src/serving/http/AGENTS.md",
@@ -97,7 +97,7 @@
       "upstream": "apps/serve/serve.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "1b8d6181dd633929d6cfb7a93eeb48ba4077d04af3aea91a8207202f182378b2",
-      "divergence": "Links libjb directly; per-shard artifact manifest; no GPU, profiles or tools; transport cutoff 2 s behind the serving deadline"
+      "divergence": "Links libjb directly; per-shard artifact manifest; no GPU, profiles or tools; transport cutoff 2 s behind the serving deadline; 0.5.1: a second signal cancels, unusable exit message"
     },
     {
       "path": "apps/serve/serve_options.c",

@@ -212,6 +212,12 @@ int jb_serving_ready(const jb_serving *s) {
     return s && atomic_load(&s->bound) && atomic_load(&s->healthy) && !atomic_load(&s->draining);
 }
 
+/* A bound worker whose session or notification failed: it never dispatches
+ * again, so the process should be replaced. Reads state; changes nothing. */
+int jb_serving_failed(const jb_serving *s) {
+    return s && atomic_load(&s->bound) && !atomic_load(&s->healthy);
+}
+
 jb_serving_status jb_serving_submit(jb_serving *s, const jb_serving_envelope *e,
                                     jb_serving_id *out) {
     if (out)

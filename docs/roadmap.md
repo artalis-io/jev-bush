@@ -219,6 +219,17 @@ Design: [CPU serving qualification](design/cpu-serving-qualification.md).
 Later: CUDA serving with its GPU reservation guard, as a separate qualification
 milestone.
 
+## 0.5.1: serving behaviour fixes
+
+Design: [serving behaviour fixes](design/serving-0.5.1.md).
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| 13 | SIGTERM lets admitted decisions finish; a second signal or `JB_SERVE_SHUTDOWN_MS` cancels | Done, pending review ([release notes](release-notes/v0.5.1.md)) |
+| 14 | An unusable session exits 1 so the supervisor replaces the process | Done, pending review |
+| 15 | `/health` and `/health/ready` say `draining` during a drain | Done, pending review |
+| 16 | Matching Inkleberry Finn pull request for the drain and unusable exit | Not started |
+
 ## Decisions
 
 | Topic | Decision |

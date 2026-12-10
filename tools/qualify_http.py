@@ -789,8 +789,10 @@ def run_campaign(args):
                                          str(error))
                 if code:
                     raise ValueError('Server exited %d after SIGTERM' % code)
-                if status not in (200, 503):
-                    raise ValueError('In-flight request answered HTTP %d during drain' % status)
+                # 0.5.1: SIGTERM closes admission and lets admitted decisions finish.
+                if status != 200:
+                    raise ValueError('In-flight request answered HTTP %d during drain '
+                                     '(a decision admitted before SIGTERM must finish)' % status)
                 detail = dict(exit_code=code, seconds=seconds, in_flight_status=status)
                 if dry and server.tail:
                     final = json.loads(server.tail[-1])

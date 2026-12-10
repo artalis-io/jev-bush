@@ -219,17 +219,92 @@ class Behaviour(unittest.TestCase):
         summary = host.stop()
         self.assertEqual(summary['completed'], 2)
 
-    def test_engine_failure(self):
+    def exited(self, host):
+        """The host left its loop by itself: an unusable session (jb-serve exits 1)."""
+        host.process.wait(timeout=10)
+        summary = host.stop()
+        self.assertTrue(summary['unusable'], summary)
+        self.assertNotEqual(summary['run'], 0)
+        self.assertEqual(summary['admitted'], summary['finished'])
+        return summary
+
+    def test_engine_failure_exits(self):
+        """The failing request gets 503; then the server exits on its own, so a
+        supervisor replaces it, instead of staying up unready."""
         host = self.host()
         status, headers, data = host.post('/v1/systemone', self.systemone('__poison__'))
         self.assertEqual(status, 503, data)
         self.assertEqual(headers['retry-after'], '2')
         self.assertEqual(data['detail']['error_type'], 'api_error')
-        status, _, body = host.request(path='/health')
-        self.assertEqual((status, json.loads(body)), (503, {'status': 'engine_dead'}))
-        status, headers, data = host.post('/v1/systemone', self.systemone())
-        self.assertEqual((status, headers['retry-after']), (503, '2'))
-        self.assertTrue(host.stop()['poisoned'])
+        summary = self.exited(host)
+        self.assertEqual((summary['runs'], summary['poisoned']), (1, True))
+        self.assertEqual(summary['outcomes'], {'backend_failure': 1})
+
+    def wait_until(self, condition, what, timeout=5):
+        deadline = time.monotonic() + timeout
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, what)
+            time.sleep(.01)
+
+    def health(self, host, path):
+        status, _, body = host.request(path=path)
+        return status, json.loads(body)
+
+    def test_sigterm_lets_admitted_decisions_finish(self):
+        """SIGTERM closes admission; the running and the queued decision finish
+        with 200, and both health routes say draining meanwhile."""
+        host = self.host()
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            slow = [pool.submit(host.post, '/v1/systemone', self.systemone('__slow__'))
+                    for _ in range(2)]
+            self.wait_until(lambda: host.metrics()['jb_serving_retained_jobs'] == 2, 'admission')
+            host.process.send_signal(signal.SIGTERM)
+            self.wait_until(lambda: host.request(path='/health/ready')[0] == 503, 'drain')
+            self.assertEqual(self.health(host, '/health/ready'), (503, {'status': 'draining'}))
+            self.assertEqual(self.health(host, '/health'), (503, {'status': 'draining'}))
+            self.assertEqual(self.health(host, '/health/live'), (200, {'status': 'live'}))
+            self.assertEqual(host.metrics()['jb_serving_ready'], 0)
+            status, headers, data = host.post('/v1/systemone', self.systemone())
+            self.assertEqual((status, headers['retry-after']), (503, '2'), data)
+            self.assertEqual(data['detail']['message'],
+                             'inference backend unavailable: server draining')
+            self.assertEqual([f.result()[0] for f in slow], [200, 200])
+        summary = host.stop()
+        self.assertEqual((summary['completed'], summary['run'], summary['unusable']), (2, 0, False))
+
+    def test_second_signal_cancels(self):
+        """A second SIGTERM cancels what the first let run (503), and the
+        server still exits 0."""
+        host = self.host()
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            running = pool.submit(host.post, '/v1/systemone', self.systemone('__slow_unwind__'))
+            self.wait_until(lambda: host.metrics()['jb_serving_active_jobs'] == 1, 'dispatch')
+            host.process.send_signal(signal.SIGTERM)
+            self.wait_until(lambda: host.request(path='/health')[0] == 503, 'drain')
+            self.assertFalse(running.done())  # the first signal does not cancel
+            host.process.send_signal(signal.SIGTERM)
+            status, headers, data = running.result()
+        self.assertEqual((status, headers['retry-after']), (503, '2'), data)
+        summary = host.stop()
+        self.assertEqual((summary['completed'], summary['run'], summary['finished']), (0, 0, 1))
+        self.assertEqual(summary['outcomes'], {'shutdown': 1})
+
+    def test_drain_limit_cancels(self):
+        """What is still running when the drain limit (3 s here) expires is
+        cancelled with 503; the process exits 0 once it has retired."""
+        host = self.host()
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            running = pool.submit(host.post, '/v1/systemone', self.systemone('__slow_unwind__'))
+            self.wait_until(lambda: host.metrics()['jb_serving_active_jobs'] == 1, 'dispatch')
+            started = time.monotonic()
+            host.process.send_signal(signal.SIGTERM)
+            status, _, data = running.result()
+            elapsed = time.monotonic() - started
+        self.assertEqual(status, 503, data)
+        self.assertGreaterEqual(elapsed, 3.0)
+        self.assertLess(elapsed, 4.9)  # before the decision's own 5 s
+        summary = host.stop()
+        self.assertEqual((summary['run'], summary['outcomes']), (0, {'shutdown': 1}))
 
     def test_request_errors_from_the_library(self):
         host = self.host()
@@ -419,18 +494,9 @@ class Behaviour(unittest.TestCase):
         self.assertEqual((status, headers['retry-after']), (503, '2'), data)
         self.assertEqual(data['detail'], {'error_type': 'api_error',
                                           'message': 'inference backend unavailable'})
-        deadline = time.monotonic() + 3  # jobs are accounted at retirement
-        while (metrics := host.metrics())['jb_serving_jobs_retired_total'] != 2:
-            self.assertLess(time.monotonic(), deadline)
-            time.sleep(.01)
-        self.assertEqual(metrics['jb_serving_jobs_total{outcome="cancelled"}'], 1)
-        self.assertEqual(metrics['jb_serving_jobs_admitted_total'], 2)
-        self.assertEqual(metrics['jb_serving_jobs_total{outcome="provider"}'], 1)
-        self.assertEqual(metrics['jb_serving_ready'], 0)
-        status, _, body = host.request(path='/health/ready')
-        self.assertEqual((status, json.loads(body)), (503, {'status': 'unready'}))
-        summary = host.stop()
-        self.assertEqual((summary['runs'], summary['poisoned']), (1, True))
+        summary = self.exited(host)  # then the server leaves for a restart
+        self.assertEqual((summary['runs'], summary['poisoned'], summary['admitted']), (1, True, 2))
+        self.assertEqual(summary['outcomes'], {'cancelled': 1, 'backend_failure': 1})
 
     def test_body_limit(self):
         host = self.host()
