@@ -105,3 +105,10 @@ The serving benchmark is optional and has no receipt.
     concurrency, provider checks and `qualify-http` (13 of 13).
   - It uploaded these receipts to the release in 21 minutes, with no operator
     action, beside a vLLM service.
+  - The pre-release has since been deleted; the signed tag and these copies
+    remain.
+- [Release gate, `v0.5.0`](model-release-v0.5.0.md), with its
+  [HTTP qualification](http-qualification-v0.5.0.md): **Passed**. The gate's
+  first run on a release: it deferred once because the host was busy, then
+  qualified commit `7324393` and attached the receipts to the release in 18
+  minutes.
