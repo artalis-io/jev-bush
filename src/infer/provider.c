@@ -137,6 +137,10 @@ static jb_status jb_infer_backend_info(jb_infer_backend_info_v1 *info, jb_infer_
     info->backend_id = jb_infer_text("artalis.jev-bush");
     info->engine_revision = jb_infer_text(jb_version());
     info->compiled_features = jb_infer_features(NULL);
+#if defined(JB_CUDA)
+    /* Compiled in; a loaded model reports whether a device is in use. */
+    info->compiled_features |= JB_INFER_CAP_ACCELERATOR;
+#endif
     info->pointer_bits = (uint32_t)(sizeof(void *) * CHAR_BIT);
     info->library_api_version = JB_API_VERSION;
     info->max_active_runs = 1;

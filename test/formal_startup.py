@@ -13,6 +13,7 @@ from pathlib import Path
 import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -93,9 +94,11 @@ def build(folder, name, source):
     binary = folder/name
     command = CC+FLAGS+['-std=c11','-O1','-Wall','-Wextra','-Werror','-pthread']
     command += ['-I'+str(ROOT/p) for p in ['include','test','vendor/yyjson','apps/serve','src/serving/http']]
-    command += [test, ROOT/'apps/serve/serve_options.c', ROOT/'apps/serve/serve_log.c']
+    command += [test, ROOT/'apps/serve/serve_options.c', ROOT/'apps/serve/serve_log.c',
+                ROOT/'apps/serve/serve_device.c']
     command += [SERVING/x for x in ('openjev.o','yyjson.o','libjb-transport-keel.a','libkeel.a')]
-    result = proof.run(command+['-lm','-o',binary])
+    libraries = ['-ldl'] if sys.platform.startswith('linux') else []  # serve_device.c's dlopen
+    result = proof.run(command+libraries+['-lm','-o',binary])
     proof.require(result)  # compilation failure is never accepted as mutation detection
     return binary
 

@@ -284,8 +284,10 @@ def cpu_hogs(group):
     return hogs, 'ps %cpu (decaying average)'
 
 
-def competing_load(max_load):
-    """What else is running: load average, >1-core processes, GPU compute processes."""
+def competing_load(max_load, gpu_uuid=None):
+    """What else is running: load average, >1-core processes, GPU compute processes.
+    With a reserved card (--device cuda), GPU work is recorded but the idle-GPU
+    guard (tools/gpu_guard.py) decides, so work on other cards does not count."""
     load = os.getloadavg()
     hogs, method = cpu_hogs(os.getpgrp())
     gpu = None
@@ -299,7 +301,7 @@ def competing_load(max_load):
         reasons.append(f'1-minute load average {load[0]:.2f} > {max_load}')
     if hogs:
         reasons.append(f'{len(hogs)} other process(es) using more than one core')
-    if gpu:
+    if gpu and not gpu_uuid:
         reasons.append(f'{len(gpu)} GPU compute process(es)')
     hogs.sort(key=lambda h: -h['cores'])
     return dict(load_average=[round(v, 2) for v in load], max_load=max_load,
@@ -313,7 +315,7 @@ def check_host(args, parser):
     Dry runs only record it."""
     if args.dry_run:
         return None
-    seen = competing_load(args.max_load)
+    seen = competing_load(args.max_load, getattr(args, 'gpu', None))
     if seen['competing']:
         if not args.allow_shared:
             parser.error('Competing load: ' + '; '.join(seen['reasons']) +
@@ -343,6 +345,7 @@ def write_atomic(path, text):
 
 def start_server(args, key, work):
     env = qh.clean_environment(args)
+    env.update(qh.device_environment(args))
     limits = dict(retained=args.retained, queued=args.queued, per_principal=args.retained)
     if args.dry_run:
         env.update(JB_HTTP_TEST_KEY=key, JB_HTTP_TEST_RETAINED=str(args.retained),
@@ -680,6 +683,10 @@ def sample(soak, client, server, samples, ready_failures):
         ready_failures.append(dict(t=t, error=entry['error']))
     resources = proc_resources(server.process.pid)
     entry.update({k: resources[k] for k in ('rss_bytes', 'pss_bytes', 'fds', 'threads')})
+    if soak.args.device == 'cuda':
+        # A foreign process on the card ends the soak (gpu_guard.Refused).
+        gpu = qh.gpu_guard.recheck(soak.args.gpu, {server.process.pid})
+        entry['gpu_memory_mib'] = gpu['memory_used_mib']
     if 'smaps' in resources:
         entry['smaps'] = resources['smaps']
     samples.append(entry)
@@ -785,6 +792,10 @@ def run_soak(args, work, checkpoint):
             cli[name] = ref['seconds']
             print(json.dumps(dict(reference=name, seconds=round(ref['seconds'], 3))), flush=True)
         report['references'] = dict(source='jb decide', cli_seconds=qh.summary(list(cli.values())))
+    if args.device == 'cuda':
+        # The card must be idle before the server loads (tools/gpu_guard.py).
+        report['gpu'] = dict(uuid=args.gpu, preflight=qh.gpu_guard.preflight(args.gpu))
+    report['device'] = args.device
     server, command, limits = start_server(args, key, work)
     report.update(command=command, limits=limits, startup_seconds=server.startup_seconds,
                   status='running')
@@ -1100,8 +1111,10 @@ def parse(argv=None):
     p.add_argument('--tokenizer-sha256')
     p.add_argument('--weights-sha256', help='comma-separated, shard order')
     p.add_argument('--dry-run', action='store_true', help='CPU provider double; no model')
+    qh.add_device_arguments(p)
     p.add_argument('--child', action='store_true', help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    qh.check_device_arguments(p, args)
     dry = args.dry_run
     try:
         args.mix = [float(v) for v in args.mix.split(',')]
@@ -1202,7 +1215,7 @@ def main():
     args.placement = {'OMP_PROC_BIND': args.omp_proc_bind, 'OMP_PLACES': args.omp_places}
     if args.threads:
         args.placement['OMP_NUM_THREADS'] = str(args.threads)
-    args.host_load = competing_load(args.max_load)  # recorded; the parent already refused
+    args.host_load = competing_load(args.max_load, args.gpu)  # recorded; the parent already refused
     args.host_load['allowed_shared'] = args.host_load['competing'] and args.allow_shared
     args.identity = None if args.dry_run else qh.model_identity(
         args.model, args.tokenizer_sha256, args.weights_sha256)

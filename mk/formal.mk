@@ -141,9 +141,9 @@ $(FORMAL_DIR)/startup: test/formal_startup.c test/formal_http_fixture.h \
 	$(SERVING_DIR)/libjb-transport-keel.a $(SERVING_DIR)/libkeel.a
 	@mkdir -p $(dir $@)
 	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson $< apps/serve/serve_options.c \
-	  apps/serve/serve_log.c $(SERVING_DIR)/openjev.o $(SERVING_DIR)/yyjson.o \
-	  $(SERVING_DIR)/libjb-transport-keel.a $(SERVING_DIR)/libkeel.a $(LDFLAGS) \
-	  $(THREAD_LIBS) $(LDLIBS) -o $@
+	  apps/serve/serve_log.c apps/serve/serve_device.c $(SERVING_DIR)/openjev.o \
+	  $(SERVING_DIR)/yyjson.o $(SERVING_DIR)/libjb-transport-keel.a $(SERVING_DIR)/libkeel.a \
+	  $(LDFLAGS) $(THREAD_LIBS) $(SERVE_LIBS) $(LDLIBS) -o $@
 
 formal-startup-data-check: $(FORMAL_DIR)/startup
 	$(PYTHON) tools/formal/startup.py --driver $(FORMAL_DIR)/startup

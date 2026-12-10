@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
-"""tools/release_gate.py: tag verification, release selection, token policy, plan mode.
+"""tools/release_gate.py: tag verification, release selection, token policy, plan mode,
+and the GPU steps behind the tag's idle-GPU guard (stub tools; no GPU).
 
 Uses throwaway GnuPG keys in temporary homes, a temporary git repository and a
 stub `gh` on disk; never contacts GitHub. Skips when gpg or git is missing.
@@ -281,6 +282,160 @@ class ReleaseGate(unittest.TestCase):
         with rg.exclusive_lock(work) as held:
             self.assertTrue(held)
             self.assertEqual(rg.main(['--once', '--config', str(path)]), rg.EXIT_DEFERRED)
+
+
+GUARD_STUB = """import json, os, sys
+path = os.environ['JB_TEST_GUARD']
+verdicts = json.load(open(path))
+verdict = verdicts.pop(0) if len(verdicts) > 1 else verdicts[0]
+json.dump(verdicts, open(path, 'w'))
+print(json.dumps(verdict))
+sys.exit(0 if verdict['passed'] else 1)
+"""
+
+MAKE_STUB = """#!/bin/sh
+for a in "$@"; do
+  case "$a" in QUALIFY_DIR=*) dir=${a#QUALIFY_DIR=} ;; esac
+done
+case " $* " in
+*" qualify-http "*)
+  mkdir -p "$dir"
+  printf '{"passed": %s, "executed": ["a"], "failed": %s}\\n' "$JB_TEST_QUALIFY" "$JB_TEST_FAILED" \\
+    > "$dir/http-qualification-x.json"
+  echo '# qualification' > "$dir/http-qualification-x.md"
+  [ "$JB_TEST_QUALIFY" = true ] ;;
+esac
+"""
+
+UUID = 'GPU-0123abcd-4567-89ab-cdef-0123456789ab'
+
+
+class GpuSteps(unittest.TestCase):
+    """run_cuda: the reserved card's steps, in a fake checkout of a tag."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='jb-rg-gpu-'))
+        self.src = self.tmp / 'src'
+        (self.src / 'tools').mkdir(parents=True)
+        (self.src / 'tools/gpu_guard.py').write_text(GUARD_STUB)
+        (self.src / 'tools/release_model_check.sh').write_text('exit ${JB_TEST_GOLDEN:-0}\n')
+        jb = self.src / 'jb'
+        jb.write_text('#!/bin/sh\necho "selftest passed on $CUDA_VISIBLE_DEVICES"\n')
+        jb.chmod(0o755)
+        bindir = self.tmp / 'bin'
+        bindir.mkdir()
+        for name, text in (('make', MAKE_STUB), ('cc', '#!/bin/sh\nexit 0\n')):
+            (bindir / name).write_text(text)
+            (bindir / name).chmod(0o755)
+        for d in ('logs', 'out', 'tmp'):
+            (self.tmp / d).mkdir()
+        self.cfg = {'python': sys.executable, 'make': str(bindir / 'make'),
+                    'cc': str(bindir / 'cc'), 'threads': 2, 'step_timeouts': rg.STEP_TIMEOUTS,
+                    'gpu': {'uuid': UUID, 'max_memory_mib': 256}}
+        self.saved = {k: os.environ.get(k) for k in ('JB_TEST_GUARD', 'JB_TEST_GOLDEN',
+                                                       'JB_TEST_QUALIFY', 'JB_TEST_FAILED')}
+        os.environ.update(JB_TEST_GUARD=str(self.tmp / 'guard.json'), JB_TEST_QUALIFY='true',
+                          JB_TEST_FAILED='[]', JB_TEST_GOLDEN='0')
+        self.verdicts([{'passed': True, 'uuid': UUID}])
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def verdicts(self, values):
+        (self.tmp / 'guard.json').write_text(json.dumps(values))
+
+    def gpu(self):
+        receipt = {'notes': [], 'steps': [], 'failed_step': None}
+
+        def record(name, command, result, seconds):
+            receipt['steps'].append({'name': name, 'result': result})
+        env = dict(rg.step_env(self.cfg, self.tmp / 'tmp'),
+                   **{k: os.environ[k] for k in os.environ if k.startswith('JB_TEST_')})
+        files = rg.run_cuda(self.cfg, receipt, record, self.src, env, self.tmp / 'logs',
+                            self.tmp / 'out', 'v1.0.0', self.tmp / 'model', self.tmp / 'data',
+                            self.tmp)
+        return receipt, files
+
+    def test_idle_card_qualifies(self):
+        receipt, files = self.gpu()
+        self.assertTrue(receipt['gpu']['qualified'], receipt)
+        self.assertIsNone(receipt['failed_step'])
+        self.assertEqual([s['name'] for s in receipt['steps']],
+                         ['cuda-build', 'cuda-selftest', 'cuda-golden-invariance',
+                          'cuda-qualify-http'])
+        self.assertIn(UUID, receipt['steps'][1]['result'])  # CUDA_VISIBLE_DEVICES reached jb
+        self.assertEqual(len(receipt['gpu']['preflights']), 4)
+        self.assertEqual(sorted(f.name for f in files),
+                         ['http-qualification-v1.0.0-cuda.json', 'http-qualification-v1.0.0-cuda.md'])
+
+    def test_busy_card_leaves_the_cpu_verdict(self):
+        self.verdicts([{'passed': False, 'refused': 'the GPU has 1 compute process(es): vllm'}])
+        receipt, files = self.gpu()
+        self.assertFalse(receipt['gpu']['qualified'])
+        self.assertIn('vllm', receipt['gpu']['reason'])
+        self.assertIsNone(receipt['failed_step'])
+        self.assertEqual((receipt['steps'], files), ([], []))
+        self.verdicts([{'passed': True}, {'passed': True},
+                       {'passed': False, 'refused': 'the GPU is 40% busy'}])
+        receipt, _ = self.gpu()
+        self.assertEqual([s['name'] for s in receipt['steps']], ['cuda-build', 'cuda-selftest'])
+        self.assertIn('before cuda-golden-invariance', receipt['gpu']['reason'])
+        self.assertIsNone(receipt['failed_step'])
+
+    def test_a_failing_gpu_step_fails_the_gate(self):
+        os.environ['JB_TEST_GOLDEN'] = '1'
+        receipt, _ = self.gpu()
+        self.assertEqual(receipt['failed_step'], 'cuda-golden-invariance')
+        self.assertFalse(receipt['gpu']['qualified'])
+        os.environ.update(JB_TEST_GOLDEN='0', JB_TEST_QUALIFY='false', JB_TEST_FAILED='["a"]')
+        receipt, files = self.gpu()
+        self.assertEqual(receipt['failed_step'], 'cuda-qualify-http')
+        self.assertTrue(files, 'the failed qualification receipt is still uploaded')
+
+    def test_card_busy_at_qualify_http_is_not_a_failure(self):
+        os.environ.update(JB_TEST_QUALIFY='false', JB_TEST_FAILED='["gpu_preflight"]')
+        receipt, _ = self.gpu()
+        self.assertIsNone(receipt['failed_step'])
+        self.assertFalse(receipt['gpu']['qualified'])
+        self.assertIn('busy', receipt['gpu']['reason'])
+
+    def test_older_tags_are_not_gpu_qualified(self):
+        (self.src / 'tools/gpu_guard.py').unlink()
+        receipt, files = self.gpu()
+        self.assertIn('predates', receipt['gpu']['reason'])
+        self.assertEqual((receipt['steps'], files, receipt['failed_step']), ([], [], None))
+
+    def test_config_and_load(self):
+        base = {'repo': 'o/r', 'workdir': str(self.tmp), 'model': str(self.tmp),
+                'dataset': str(self.tmp), 'threads': 2, 'allowed_fingerprints': ['A' * 40],
+                'maintainer_key': str(self.tmp)}
+        path = self.tmp / 'cfg.json'
+        for gpu in ({'uuid': 'GPU-0'}, {'uuid': UUID, 'max_memory_mib': 'x'}, 'GPU'):
+            with self.subTest(gpu=gpu):
+                path.write_text(json.dumps(dict(base, gpu=gpu)))
+                with self.assertRaises(rg.ConfigError):
+                    rg.load_config(path)
+        path.write_text(json.dumps(dict(base, gpu={'uuid': UUID})))
+        self.assertEqual(rg.load_config(path)['gpu'], {'uuid': UUID, 'max_memory_mib': 256})
+        # vLLM on the GPUs defers a gate without a reserved card, not one with it.
+        smi = self.tmp / 'smi'
+        smi.mkdir()
+        (smi / 'nvidia-smi').write_text('#!/bin/sh\necho "4242, vllm"\n')
+        (smi / 'nvidia-smi').chmod(0o755)
+        limits = dict(rg.LOAD_DEFAULTS, max_loadavg_1m=1e9, max_busy_processes=10 ** 6,
+                      sample_seconds=0.05)
+        old = os.environ['PATH']
+        os.environ['PATH'] = f'{smi}{os.pathsep}{old}'
+        try:
+            self.assertIn('1 GPU compute applications', rg.observe_load(limits)['busy'])
+            self.assertEqual(rg.observe_load(limits, {'uuid': UUID})['busy'], [])
+        finally:
+            os.environ['PATH'] = old
 
 
 if __name__ == '__main__':

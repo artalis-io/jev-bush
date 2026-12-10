@@ -31,5 +31,6 @@ SERVING_HTTP_HEADERS = include/serving/jb_http.h include/serving/jb_transport.h
 SERVING_KEEL = src/serving/transports/keel/transport.c
 SERVING_KEEL_PRIVATE = src/serving/transports/keel/deadline.h
 SERVING_KEEL_HEADERS = include/serving/jb_transport_keel.h
-SERVE_SOURCES = apps/serve/serve.c apps/serve/serve_options.c apps/serve/serve_log.c
-SERVE_HEADERS = apps/serve/serve_options.h apps/serve/serve_log.h
+SERVE_SOURCES = apps/serve/serve.c apps/serve/serve_options.c apps/serve/serve_log.c \
+	apps/serve/serve_device.c
+SERVE_HEADERS = apps/serve/serve_options.h apps/serve/serve_log.h apps/serve/serve_device.h

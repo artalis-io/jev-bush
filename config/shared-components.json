@@ -97,7 +97,7 @@
       "upstream": "apps/serve/serve.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "1b8d6181dd633929d6cfb7a93eeb48ba4077d04af3aea91a8207202f182378b2",
-      "divergence": "Links libjb directly; per-shard artifact manifest; no GPU, profiles or tools; transport cutoff 2 s behind the serving deadline; 0.5.1: a second signal cancels, unusable exit message"
+      "divergence": "Links libjb directly; per-shard artifact manifest; no profiles or tools; transport cutoff 2 s behind the serving deadline; 0.5.1: a second signal cancels, unusable exit message; 0.6.0: JB_SERVE_DEVICE fails closed (startup device check, accelerator check after load)"
     },
     {
       "path": "apps/serve/serve_options.c",
@@ -105,7 +105,7 @@
       "upstream": "apps/serve/serve_options.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "a4017e5327f350dcaca9e18b21c5def22e9fb49e64dcdc2cf09d50d6098df53e",
-      "divergence": "JB_SERVE_* knobs; per-shard hashes; no GPU/profile/policy knobs"
+      "divergence": "JB_SERVE_* knobs; per-shard hashes; JB_SERVE_DEVICE/CUDA_MATH/GPU_MARGIN_MIB with Inkleberry's one-UUID rule; no profile/policy knobs"
     },
     {
       "path": "apps/serve/serve_options.h",
@@ -583,6 +583,14 @@
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "f314e19c58d47a75859f29e35fdc09d124f6e8218732bd70544a18b1a18e1ffc",
       "divergence": "Rewritten around the same rule (owned servers only): decision latency and throughput per concurrency level and across several processes with disjoint OMP_PLACES; no SSE, time-to-first-token, tool turns, profiles or native companion"
+    },
+    {
+      "path": "tools/gpu_guard.py",
+      "class": "adapted",
+      "upstream": "tools/run_cuda_smoke.py",
+      "commit": "319b0c38786c155841ebe7f620e5513078227c89",
+      "upstream_sha256": "c64c5e043691a73147677141346102386d351c0f774d1a89ae1b0a69b8fa33f6",
+      "divergence": "The idle-GPU rules as a library for the qualification tools, plus a run-time re-check allowing the tool's own servers; no Windows reservation; does not run the child"
     },
     {
       "path": "mk/qualification.mk",

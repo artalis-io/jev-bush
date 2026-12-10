@@ -94,6 +94,10 @@ typedef struct {
      * process/replica namespace for globally unique IDs. Default is server-local.
      * Build/model IDs <=64 bytes are operator identity labels, not attestations. */
     const char *request_namespace, *build_id, *model_id;
+    /* Optional, copied: device "cpu" (default) or "cuda", the GPU UUID (<=40
+     * bytes, identity ASCII) and math "strict" or "fast" (default unknown).
+     * /metrics reports them as jb_serving_device{kind,uuid,math} 1. */
+    const char *device, *device_uuid, *math;
     /* Optional loop-only sink: copy the borrowed record, return promptly without
      * reentry. Zero accepts; nonzero drops and increments a bounded-cardinality
      * metric. Sink failure must not alter request admission/execution. */

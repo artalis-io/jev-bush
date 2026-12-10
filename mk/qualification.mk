@@ -28,7 +28,8 @@ PROCESSES ?= 1
 CLIENTS ?= 1,2,4
 
 .PHONY: qualify-http qualify-http-dry-run qualify-service benchmark-serving \
-	qualify-model-arguments soak-serving soak-serving-dry-run scaling-sweep scaling-sweep-dry-run
+	qualify-model-arguments soak-serving soak-serving-dry-run scaling-sweep scaling-sweep-dry-run \
+	gpu-guard-check
 
 qualify-model-arguments:
 	@test -n "$(MODEL)" || { echo 'MODEL=/path/to/checkpoint is required' >&2; exit 2; }
@@ -83,7 +84,12 @@ scaling-sweep-dry-run: $(SERVING_DIR)/serving-http-host
 	$(PYTHON) tools/benchmark_serving.py --sweep --dry-run \
 	  --report $(QUALIFY_DIR)/serving-scaling-dry-run.json
 
+# The idle-GPU guard against a fake nvidia-smi, including qualify-http on the
+# CPU fake with --device cuda. No GPU.
+gpu-guard-check: $(SERVING_DIR)/serving-http-host
+	$(PYTHON) test/gpu_guard.py $(SERVING_DIR)/serving-http-host
+
 # The dry runs exercise the tools in `make check` (serving-check, mk/serving.mk).
-serving-check: soak-serving-dry-run scaling-sweep-dry-run
+serving-check: soak-serving-dry-run scaling-sweep-dry-run gpu-guard-check
 
 endif

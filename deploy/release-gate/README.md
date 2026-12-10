@@ -35,9 +35,9 @@ alternative. Tag pushes no longer trigger it.
 3. Fetches the tags into `WORKDIR/mirror.git` and verifies each candidate's
    signature.
 4. Checks for competing load: the 1-minute load average, processes using more
-   than one core, and `nvidia-smi` compute applications. If the host is busy,
-   it records what it saw in `WORKDIR/state/TAG.json` and exits 75; a later
-   tick tries again.
+   than one core, and `nvidia-smi` compute applications (not counted when a
+   `gpu` card is configured; see step 7). If the host is busy, it records what
+   it saw in `WORKDIR/state/TAG.json` and exits 75; a later tick tries again.
 5. Checks the signed commit out into `WORKDIR/runs/TAG-STAMP/src`. Then it
    verifies the model against that commit's `benchmarks/golden-fixture.json`
    and the dataset against its `eval/fetch_openjev.py`. A missing dataset is
@@ -48,10 +48,19 @@ alternative. Tag pushes no longer trigger it.
    invariance, library faults, library concurrency, provider and
    `qualify-http`, followed by the run manifest. Each step has a timeout and
    a log at `runs/TAG-STAMP/logs/STEP.log`.
-7. Uploads `http-qualification-TAG.{json,md}`, then `model-release-TAG.md`, and
-   last `model-release-TAG.json` (`gh release upload`, never `--clobber`). The
-   format follows `docs/validation/model-release-2026-12-08.json`, plus `tag`,
-   `tag_object`, `signer`, `passed`, `failed_step` and `load`.
+7. With a `gpu` card in the config, and only when every CPU step passed, runs
+   the GPU steps on that card ([CUDA design](../../docs/design/cuda-serving.md)):
+   a `-DJB_CUDA` build, `jb --selftest`, strict golden and invariance with
+   `CUDA_VISIBLE_DEVICES` set to the card, and `make qualify-http` with
+   `--device cuda`. Before each step, the tag's own `tools/gpu_guard.py` must
+   find the card idle. If it does not, or the tag predates the guard, the
+   receipt says "GPU not qualified" with the reason and the CPU steps decide.
+   A GPU step that runs and fails fails the gate.
+8. Uploads `http-qualification-TAG.{json,md}` (and `-cuda` for the GPU run),
+   then `model-release-TAG.md`, and last `model-release-TAG.json`
+   (`gh release upload`, never `--clobber`). The format follows
+   `docs/validation/model-release-2026-12-08.json`, plus `tag`, `tag_object`,
+   `signer`, `passed`, `failed_step`, `load` and, with a card, `gpu`.
 
 If any step fails, the gate uploads a receipt with `"passed": false` and the
 failing step, so the tag is not retried on every tick. If a run is killed
@@ -90,6 +99,8 @@ gpg --show-keys --with-fingerprint ~/.config/jev-bush-release-gate/maintainer.as
 The fingerprint printed must be `3D44 1DD7 D597 20F4 9CEC 8E34 F0F8 DBD2 0684 4EC1`.
 Edit `config.json`: `model`, `dataset`, `threads`, the `load` thresholds and
 `ignore_tags`. The field reference is at the top of `tools/release_gate.py`.
+For GPU steps, add `"gpu": {"uuid": "GPU-…"}` with the reserved card's UUID
+(`nvidia-smi -L`); without it the gate is CPU only, as before.
 `ignore_tags` keeps `v0.4.0` out, because that release's receipts were made by
 hand under date names. Remove it to gate `v0.4.0` too.
 

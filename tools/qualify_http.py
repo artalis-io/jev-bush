@@ -21,6 +21,13 @@ instance, the request deadline.
 (.build/serving/serving-http-host) so the tool itself can be exercised without
 a model. The CLI equality checks are skipped there and the receipt says so.
 
+--device cuda --gpu UUID runs jb-serve with JB_SERVE_DEVICE=cuda on that one
+GPU, behind the idle-GPU guard (tools/gpu_guard.py): the card must be idle
+before the first server starts, and after every action no foreign compute
+process may use it, or the run ends with a failed receipt. The `jb decide`
+references always run on the CPU (JB_CUDA=0), so strict CUDA answers are
+compared with strict CPU answers.
+
 Writes a JSON receipt and a Markdown summary (default under .build/, never into
 docs/ automatically). Replay a run with the same --seed."""
 import argparse
@@ -46,6 +53,8 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import gpu_guard  # noqa: E402
 FAKE = ROOT / '.build/serving/serving-http-host'
 CONTEXT_TOKENS = 4096  # JB_MAX_CTX; a longer prompt is the library's request error
 SENTENCES = [
@@ -474,13 +483,46 @@ class Server:
 
 def clean_environment(args):
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(('JB_', 'OMP_', 'GOMP_', 'KMP_', 'NOTIFY_SOCKET', 'WATCHDOG_'))}
+           if not k.startswith(('JB_', 'OMP_', 'GOMP_', 'KMP_', 'NOTIFY_SOCKET', 'WATCHDOG_',
+                                'CUDA_VISIBLE_DEVICES'))}
     env.update(args.placement)
+    return env
+
+
+def add_device_arguments(p):
+    """--device, --gpu and --gpu-margin-mib, shared by the qualification tools."""
+    p.add_argument('--device', choices=('cpu', 'cuda'), default='cpu',
+                   help='JB_SERVE_DEVICE for jb-serve (cuda needs --gpu)')
+    p.add_argument('--gpu', help='the approved idle GPU, by UUID (with --device cuda)')
+    p.add_argument('--gpu-margin-mib', type=int, help='JB_SERVE_GPU_MARGIN_MIB')
+
+
+def check_device_arguments(p, args):
+    if (args.device == 'cuda') != bool(args.gpu) or \
+            (args.gpu and not gpu_guard.valid_uuid(args.gpu)):
+        p.error('--device cuda takes --gpu GPU-UUID, and --gpu needs --device cuda')
+    if args.gpu_margin_mib is not None and (args.device != 'cuda' or args.gpu_margin_mib < 1):
+        p.error('--gpu-margin-mib is a positive MiB count, with --device cuda')
+
+
+def device_environment(args):
+    """The server's device: explicit, so it fails closed either way."""
+    if args.dry_run:
+        env = dict(JB_HTTP_TEST_DEVICE=args.device)
+        if args.gpu:
+            env['JB_HTTP_TEST_DEVICE_UUID'] = args.gpu
+        return env
+    env = dict(JB_SERVE_DEVICE=args.device)
+    if args.device == 'cuda':
+        env.update(CUDA_VISIBLE_DEVICES=args.gpu)
+        if args.gpu_margin_mib:
+            env['JB_SERVE_GPU_MARGIN_MIB'] = str(args.gpu_margin_mib)
     return env
 
 
 def start_main(args, key, work):
     env = clean_environment(args)
+    env.update(device_environment(args))
     if args.dry_run:
         env.update(JB_HTTP_TEST_KEY=key, JB_HTTP_TEST_RETAINED='8', JB_HTTP_TEST_QUEUED='4')
         command = [str(args.server)]
@@ -496,6 +538,7 @@ def start_deadline(args, key, work):
     service mode (--serve): every setting from JB_SERVE_*, the key from a 0600
     file. Service mode requires a fixed port, so a free one is picked first."""
     env = clean_environment(args)
+    env.update(device_environment(args))
     if args.dry_run:
         env.update(JB_HTTP_TEST_KEY=key, JB_HTTP_TEST_DEADLINE_MS=str(args.deadline_ms))
         return Server([str(args.server)], env, work / 'deadline.stderr.log', True), \
@@ -527,6 +570,17 @@ class Campaign:
         self.args, self.work = args, work
         self.actions = []
         self.timings = {}
+        self.owned = set()  # server processes, the only ones allowed on the GPU
+        self.gpu = dict(uuid=args.gpu, preflight=None, rechecks=0) if args.device == 'cuda' \
+            else None
+
+    def guard(self):
+        """After each action of a CUDA run: nothing foreign on the card. A
+        refusal ends the run (main writes the failed receipt)."""
+        if self.gpu is None or self.gpu['preflight'] is None:
+            return
+        self.gpu['last'] = gpu_guard.recheck(self.args.gpu, self.owned)
+        self.gpu['rechecks'] += 1
 
     def action(self, name, function, skip=None):
         entry = dict(name=name)
@@ -547,6 +601,7 @@ class Campaign:
         self.actions.append(entry)
         print(json.dumps(dict(action=name, status=entry['status'], seconds=entry['seconds'])),
               flush=True)
+        self.guard()
         return detail
 
     def reference(self, name, body):
@@ -554,8 +609,10 @@ class Campaign:
         path = self.work / 'requests' / (name + '.json')
         path.write_bytes(body)
         started = time.monotonic()
+        # The reference is strict CPU, whatever the server runs on.
         result = subprocess.run([str(self.args.jb), str(self.args.model), 'decide', str(path)],
-                                capture_output=True, text=True, env=clean_environment(self.args),
+                                capture_output=True, text=True,
+                                env=dict(clean_environment(self.args), JB_CUDA='0'),
                                 timeout=self.args.request_timeout)
         elapsed = time.monotonic() - started
         if result.returncode:
@@ -584,7 +641,8 @@ def run_campaign(args):
         requests={name: hashlib.sha256(body).hexdigest() for name, body in requests},
         heavy_request_sha256=hashlib.sha256(slow).hexdigest(),
         rejected_request_sha256=hashlib.sha256(refused).hexdigest(),
-        server_loads=0, actions=campaign.actions, passed=False)
+        server_loads=0, actions=campaign.actions, passed=False, device=args.device,
+        gpu=campaign.gpu)
     started = time.monotonic()
     expected_sys, expected_dec = {}, {}
 
@@ -610,9 +668,21 @@ def run_campaign(args):
         return dict(requests=len(cli), rejected_by_cli=ref['stderr'])
     campaign.action('cli_reference', references, skip=no_cli if dry else None)
 
+    if campaign.gpu is not None:
+        def preflight():
+            campaign.gpu['preflight'] = gpu_guard.preflight(args.gpu)
+            return dict(uuid=args.gpu, name=campaign.gpu['preflight']['name'])
+        campaign.action('gpu_preflight', preflight)
+        if campaign.gpu['preflight'] is None:
+            report.update(failed=['gpu_preflight'], executed=['gpu_preflight'], skipped=[],
+                          timings={}, elapsed_seconds=time.monotonic() - started,
+                          failure='The GPU is not idle; no server was started')
+            return report
+
     server = campaign.action('server_start', lambda: start_main(args, key, work))
     if server:
         server, command = server
+        campaign.owned.add(server.process.pid)
         report.update(server_loads=1, command=command, startup_seconds=server.startup_seconds)
         client = Client(server.port, key, args.request_timeout)
         sequential = {}
@@ -816,6 +886,7 @@ def run_campaign(args):
     # started only after the first has exited so the model is loaded once at a time.
     def deadline():
         second, command2 = start_deadline(args, key, work)
+        campaign.owned.add(second.process.pid)
         report['server_loads'] += 1
         report['deadline_command'] = command2
         try:
@@ -887,7 +958,12 @@ def markdown(report):
     p = build['platform']
     lines += [f'- Host: {p["system"]} {p["release"]} {p["machine"]}, {p["cpu"]}, '
               f'{p["cpus"]} logical CPUs',
-              f'- Thread placement: `{json.dumps(report["thread_placement"])}`']
+              f'- Thread placement: `{json.dumps(report["thread_placement"])}`',
+             f'- Device: {report.get("device", "cpu")}' + (
+                 (f' on `{report["gpu"]["uuid"]}`, idle at the start, '
+                  f'{report["gpu"]["rechecks"]} re-checks with no foreign process'
+                  if report['gpu']['preflight'] else f' on `{report["gpu"]["uuid"]}`, refused: '
+                  'the card was not idle') if report.get('gpu') else '')]
     if model:
         lines += [f'- Model: `{model["directory"]}`'
                   + (f' (the golden fixture\'s pinned `{model["golden_fixture_checkpoint"]}`)'
@@ -940,8 +1016,10 @@ def parse(argv=None):
     p.add_argument('--request-timeout', type=int, default=900)
     p.add_argument('--shutdown-timeout', type=int, default=90)
     p.add_argument('--dry-run', action='store_true', help='CPU provider double; no model')
+    add_device_arguments(p)
     p.add_argument('--child', action='store_true', help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    check_device_arguments(p, args)
     if not 0 <= args.seed <= 0xffffffff or not 3 <= args.generated <= 1000 or \
             not 1 <= args.clients <= 64:
         p.error('Invalid seed, request count or client count')

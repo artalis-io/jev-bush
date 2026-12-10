@@ -65,7 +65,9 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qualify_http import (FAKE, ROOT, SENTENCES, Client, Server, build_identity,  # noqa: E402
-                          canonical, corpus, digest, model_identity, summary, without_model)
+                          canonical, corpus, digest, model_identity, summary, without_model,
+                          add_device_arguments, check_device_arguments, device_environment,
+                          gpu_guard)
 from soak_serving import (DEFAULT_MIX, check_host, competing_load, proc_resources,  # noqa: E402
                           soak_requests)
 
@@ -83,8 +85,10 @@ def placement(args, index):
 
 def start(args, key, index, work, phase):
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(('JB_', 'OMP_', 'GOMP_', 'KMP_', 'NOTIFY_SOCKET', 'WATCHDOG_'))}
+           if not k.startswith(('JB_', 'OMP_', 'GOMP_', 'KMP_', 'NOTIFY_SOCKET', 'WATCHDOG_',
+                                'CUDA_VISIBLE_DEVICES'))}
     env.update(placement(args, index))
+    env.update(device_environment(args))
     if args.dry_run:
         env.update(JB_HTTP_TEST_KEY=key, JB_HTTP_TEST_RETAINED='64', JB_HTTP_TEST_QUEUED='64')
         command = [str(args.server)]
@@ -534,7 +538,8 @@ def sweep(args, work):
         corpus={name: digest_bytes(body) for name, _, body in pool},
         server_limits=(dict(retained=64, queued=64) if args.dry_run else
                        dict(retained=16, queued=8, per_principal=8, note='jb-serve defaults')),
-        points=[], servers=[], failures=[], passed=False)
+        points=[], servers=[], failures=[], passed=False, device=args.device,
+        gpu=dict(uuid=args.gpu, preflights=[], rechecks=0) if args.device == 'cuda' else None)
     report['page_cache_before'] = page_cache(shards)
     answers_by_shape = {}
     servers = []
@@ -543,14 +548,18 @@ def sweep(args, work):
             shape = f'{processes}x{threads}'
             answers = answers_by_shape.setdefault(shape, {})
             servers, infos = [], []
+            if report['gpu']:
+                # Idle before each shape: the previous shape's servers have exited.
+                report['gpu']['preflights'].append(gpu_guard.preflight(args.gpu))
             for index in range(processes):
                 cpus = [c['cpu'] for c in cores[index * threads:(index + 1) * threads]] \
                     if not args.dry_run or len(cores) >= args.budget_cores else []
                 env = {k: v for k, v in os.environ.items()
                        if not k.startswith(('JB_', 'OMP_', 'GOMP_', 'KMP_', 'NOTIFY_SOCKET',
-                                            'WATCHDOG_'))}
+                                            'WATCHDOG_', 'CUDA_VISIBLE_DEVICES'))}
                 env.update(omp_environment(threads, cpus) if cpus else
                            {'OMP_NUM_THREADS': str(threads)})
+                env.update(device_environment(args))
                 if args.dry_run:
                     env.update(JB_HTTP_TEST_KEY=key, JB_HTTP_TEST_RETAINED='64',
                                JB_HTTP_TEST_QUEUED='64')
@@ -574,6 +583,11 @@ def sweep(args, work):
                                      args.seed + level, answers, failures)
                 for c in clients:
                     c.idle(args.request_timeout)
+                gpu = None
+                if report['gpu']:
+                    # Only this shape's servers may use the card.
+                    gpu = gpu_guard.recheck(args.gpu, {s.process.pid for s in servers})
+                    report['gpu']['rechecks'] += 1
                 memory = []
                 for s in servers:
                     r = proc_resources(s.process.pid)
@@ -582,7 +596,8 @@ def sweep(args, work):
                 result.update(processes=processes, threads=threads, shape=shape,
                               placement=[i['cpus'] for i in infos],
                               startup_seconds=[i['startup_seconds'] for i in infos],
-                              memory=memory, page_cache=cache, failures=failures[:50])
+                              memory=memory, page_cache=cache, failures=failures[:50],
+                              gpu_memory_mib=gpu and gpu['memory_used_mib'])
                 report['points'].append(result)
                 report['failures'] += [f'{shape} c={level}: {f}' for f in failures[:50]]
                 print(json.dumps(dict(shape=shape, clients_per_process=level,
@@ -755,6 +770,7 @@ def main():
     p.add_argument('--startup-timeout', type=int, default=900)
     p.add_argument('--shutdown-timeout', type=int, default=90)
     p.add_argument('--dry-run', action='store_true')
+    add_device_arguments(p)
     sweep_options = p.add_argument_group('sweep (§2)')
     sweep_options.add_argument('--sweep', action='store_true',
                                help='fixed-budget P x T process-scaling sweep')
@@ -774,6 +790,7 @@ def main():
                                help='run despite competing load (recorded)')
     p.add_argument('--child', action='store_true', help=argparse.SUPPRESS)
     args = p.parse_args()
+    check_device_arguments(p, args)
     if args.rescore:
         report = rescore(args.rescore)
         print(json.dumps(dict(passed=report['passed'], recommendation=report['recommendation'])))
@@ -874,7 +891,7 @@ def sweep_main(p, args):
         result = run([sys.executable, str(Path(__file__).resolve()), '--child', *sys.argv[1:]],
                      timeout=48 * 3600)
         raise SystemExit(result.returncode)
-    args.host_load = competing_load(args.max_load)
+    args.host_load = competing_load(args.max_load, args.gpu)
     args.host_load['allowed_shared'] = args.host_load['competing'] and args.allow_shared
     args.identity = None if dry else model_identity(args.model)
     args.build = build_identity(args.server, None if dry or args.skip_microbatch else args.jb)

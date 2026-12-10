@@ -21,9 +21,16 @@ a tag object signed by an allowed maintainer key. Each tick:
      when missing), and runs the steps of .github/workflows/model-release.yml
      plus `make qualify-http` under `nice -n 19 ionice -c3`, each with a
      timeout and a log;
-  6. uploads model-release-TAG.{json,md} and http-qualification-TAG.{json,md}
-     with `gh release upload` (never --clobber). A failed gate uploads a
-     receipt with "passed": false, so the tag is not retried endlessly.
+  6. with a "gpu" section, and only once every CPU step has passed: if the
+     tag's own tools/gpu_guard.py finds the reserved card idle, builds with
+     -DJB_CUDA and runs the self-test, golden and invariance, and
+     `make qualify-http` with --device cuda on that card. A busy card, or a
+     tag older than the guard, leaves the receipt "GPU not qualified" and the
+     CPU steps decide; a GPU step that runs and fails fails the gate;
+  7. uploads model-release-TAG.{json,md} and http-qualification-TAG.{json,md}
+     (and -cuda for the GPU run) with `gh release upload` (never --clobber).
+     A failed gate uploads a receipt with "passed": false, so the tag is not
+     retried endlessly.
 
 Modes (exactly one of --once, --plan, or --tag TAG [--plan]):
   --once       one tick (what the systemd timer runs)
@@ -48,6 +55,11 @@ Configuration (--config FILE, JSON; `~` is expanded in paths):
   load                  {"max_loadavg_1m": 8.0, "busy_cpu_percent": 100,
                          "max_busy_processes": 0, "max_gpu_compute_apps": 0,
                          "ignore_commands": [], "sample_seconds": 2}
+                        With a "gpu" section, GPU compute applications no longer
+                        defer the CPU steps; the per-device guard decides the GPU
+                        steps instead
+  gpu                   {"uuid": "GPU-…", "max_memory_mib": 256}: the card
+                        reserved for the GPU steps (docs/design/cuda-serving.md)
   ignore_tags           tags never gated, e.g. ["v0.4.0"] (its receipt was made by hand)
   keep_runs             run directories kept after pruning (default 5)
   max_attempts          interrupted runs before a failed receipt (default 2)
@@ -92,7 +104,10 @@ FPR = re.compile(r'^[0-9A-F]{40}$')
 BAD_STATUS = ('BADSIG', 'ERRSIG', 'EXPSIG', 'EXPKEYSIG', 'REVKEYSIG', 'NO_PUBKEY', 'FAILURE')
 STEP_TIMEOUTS = {'inputs': 3600, 'build': 3600, 'selftest': 600, 'golden-invariance': 5400,
                  'library-faults': 3600, 'library-concurrency': 3600, 'provider': 3600,
-                 'qualify-http': 5400, 'manifest': 1800}
+                 'qualify-http': 5400, 'manifest': 1800, 'gpu-guard': 300,
+                 'cuda-build': 3600, 'cuda-selftest': 600, 'cuda-golden-invariance': 5400,
+                 'cuda-qualify-http': 5400}
+GPU_UUID = re.compile(r'^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 LOAD_DEFAULTS = {'max_loadavg_1m': 8.0, 'busy_cpu_percent': 100.0, 'max_busy_processes': 0,
                  'max_gpu_compute_apps': 0, 'ignore_commands': [], 'sample_seconds': 2.0}
 COMPILE = '-O3 -std=c11 -Wall -Wextra -pedantic -Werror'
@@ -140,6 +155,13 @@ def load_config(path):
     cfg.setdefault('remote', f'https://github.com/{cfg["repo"]}.git')
     cfg['load'] = {**LOAD_DEFAULTS, **cfg.get('load', {})}
     cfg['step_timeouts'] = {**STEP_TIMEOUTS, **cfg.get('step_timeouts', {})}
+    if cfg.get('gpu') is not None:
+        gpu = cfg['gpu']
+        if not isinstance(gpu, dict) or not GPU_UUID.match(str(gpu.get('uuid', ''))) or \
+                not isinstance(gpu.get('max_memory_mib', 256), int):
+            raise ConfigError('gpu must be {"uuid": "GPU-…"} with an optional integer '
+                              'max_memory_mib')
+        cfg['gpu'] = {'uuid': gpu['uuid'], 'max_memory_mib': gpu.get('max_memory_mib', 256)}
     cfg.setdefault('keep_runs', 5)
     cfg['ignore_tags'] = list(cfg.get('ignore_tags', []))
     cfg.setdefault('max_attempts', 2)
@@ -414,7 +436,7 @@ def pinned_inputs(src):
 
 # ---------------------------------------------------------------- load
 
-def observe_load(limits):
+def observe_load(limits, gpu=None):
     obs = {'loadavg_1m': os.getloadavg()[0], 'cpus': os.cpu_count(), 'busy_processes': [],
            'gpu_compute_apps': None}
     ignore = set(limits.get('ignore_commands', []))
@@ -432,7 +454,9 @@ def observe_load(limits):
     if len(obs['busy_processes']) > int(limits['max_busy_processes']):
         reasons.append(f'{len(obs["busy_processes"])} processes over '
                        f'{limits["busy_cpu_percent"]}% CPU')
-    if obs['gpu_compute_apps'] and len(obs['gpu_compute_apps']) > int(
+    # With a reserved card, the per-device guard decides the GPU steps and
+    # work on any GPU does not hold up the CPU steps.
+    if not gpu and obs['gpu_compute_apps'] and len(obs['gpu_compute_apps']) > int(
             limits['max_gpu_compute_apps']):
         reasons.append(f'{len(obs["gpu_compute_apps"])} GPU compute applications')
     obs['busy'] = reasons
@@ -509,6 +533,96 @@ def gate_steps(cfg, model, dataset, digests, qualify_dir):
          [([mk, 'OMPFLAGS=-fopenmp', 'qualify-http', f'MODEL={m}', f'THREADS={t}',
             f'QUALIFY_DIR={qualify_dir}'], {})]),
     ]
+
+
+def cuda_steps(cfg, uuid, model, dataset, qualify_dir):
+    """The GPU steps, run on the reserved card after the CPU steps passed. The
+    CUDA build replaces the CPU binaries, which the manifest has recorded."""
+    py, mk, cc = cfg['python'], cfg['make'], cfg['cc']
+    m, d = str(model), str(dataset)
+    flags, libs = f'{COMPILE} -DJB_CUDA', 'LDLIBS=-lm -ldl -lpthread'
+    card = {'CUDA_VISIBLE_DEVICES': uuid}
+    return [
+        ('cuda-build', f"make clean; make CFLAGS='{flags}' OMPFLAGS=-fopenmp; jb-sequential; "
+                       'jb-serve', [
+            ([mk, 'clean'], {}),
+            ([mk, f'CFLAGS={flags}', 'OMPFLAGS=-fopenmp', libs], {}),
+            ([cc, *flags.split(), '-fopenmp', '-DJB_CANVAS_SEQUENTIAL', 'dist/jb.c', '-lm',
+              '-ldl', '-lpthread', '-o', 'jb-sequential'], {}),
+            ([mk, f'CFLAGS={flags}', 'OMPFLAGS=-fopenmp', libs, 'jb-serve'], {})]),
+        ('cuda-selftest', 'CUDA_VISIBLE_DEVICES=GPU ./jb --selftest',
+         [(['./jb', '--selftest'], card)]),
+        ('cuda-golden-invariance', 'CUDA_VISIBLE_DEVICES=GPU tools/release_model_check.sh ./jb '
+                                   './jb-sequential ./libjb.so MODEL DATASET',
+         [(['sh', 'tools/release_model_check.sh', './jb', './jb-sequential', './libjb.so', m, d],
+           card)]),
+        ('cuda-qualify-http', f'make qualify-http MODEL=... QUALIFY_ARGS="--device cuda --gpu GPU"',
+         [([mk, 'OMPFLAGS=-fopenmp', f'CFLAGS={flags}', libs, 'qualify-http', f'MODEL={m}',
+            f'THREADS={cfg["threads"]}', f'QUALIFY_DIR={qualify_dir}',
+            f'QUALIFY_ARGS=--device cuda --gpu {uuid}'], {})]),
+    ]
+
+
+def run_cuda(cfg, receipt, record, src, env, logs, out, tag, model, dataset, run_dir):
+    """The GPU steps behind the tag's own idle-GPU guard. Returns the files to
+    upload; sets receipt['gpu'] and, when a GPU step fails, failed_step."""
+    gpu = cfg['gpu']
+    info = receipt['gpu'] = {'uuid': gpu['uuid'], 'qualified': False, 'reason': None,
+                             'preflights': []}
+    if not (src / 'tools/gpu_guard.py').exists():
+        info['reason'] = 'GPU not qualified: this tag predates CUDA serving qualification'
+        return []
+    qualify_dir = run_dir / 'qualification-cuda'
+    files = []
+    for name, display, commands in cuda_steps(cfg, gpu['uuid'], model, dataset, qualify_dir):
+        guard = logs / f'gpu-guard-{name}.json'
+        run_step('gpu-guard', [([cfg['python'], 'tools/gpu_guard.py', '--gpu', gpu['uuid'],
+                                 '--max-memory-mib', str(gpu['max_memory_mib'])], {})],
+                 src, env, cfg['step_timeouts']['gpu-guard'], logs / 'gpu-guard.log',
+                 stdout_to=guard)
+        try:
+            verdict = json.loads(guard.read_text())
+        except (OSError, ValueError):
+            verdict = {'passed': False, 'refused': 'the guard gave no verdict'}
+        info['preflights'].append(dict(verdict, before=name))
+        if not verdict.get('passed'):
+            info['reason'] = f'GPU not qualified: before {name}, {verdict.get("refused")}'
+            receipt['notes'].append(info['reason'] + '; the CPU steps decide this gate.')
+            return files
+        started = time.monotonic()
+        ok, summary = run_step(name, commands, src, env, cfg['step_timeouts'][name],
+                               logs / f'{name}.log')
+        if ok and name != 'cuda-build':
+            tail = last_line(logs / f'{name}.log')
+            summary = f'passed: {tail}' if tail else 'passed'
+        if name == 'cuda-qualify-http':
+            qjson = sorted(qualify_dir.glob('http-qualification-*.json'))
+            q = json.loads(qjson[-1].read_text()) if qjson else {}
+            if qjson:
+                qname = f'http-qualification-{tag}-cuda'
+                shutil.copy(qjson[-1], out / f'{qname}.json')
+                files.append(out / f'{qname}.json')
+                if qjson[-1].with_suffix('.md').exists():
+                    shutil.copy(qjson[-1].with_suffix('.md'), out / f'{qname}.md')
+                    files.append(out / f'{qname}.md')
+                info['http_qualification'] = f'{qname}.json'
+            if 'gpu_preflight' in q.get('failed', []):
+                # The card turned busy between the guard and the tool's own check.
+                info['reason'] = 'GPU not qualified: qualify-http found the card busy'
+                receipt['notes'].append(info['reason'] + '; the CPU steps decide this gate.')
+                record(name, display, 'not run: the card was busy', time.monotonic() - started)
+                return files
+            if ok and not q.get('passed'):
+                ok = False
+                summary = f'failed: see http-qualification-{tag}-cuda.json'
+        record(name, display, summary, time.monotonic() - started)
+        if not ok:
+            receipt['failed_step'] = name
+            receipt['notes'].append(f'GPU step {name} failed on {gpu["uuid"]}; the step log is '
+                                    f'kept on the host in {logs / (name + ".log")}.')
+            return files
+    info.update(qualified=True, reason=None)
+    return files
 
 
 def priority_prefix():
@@ -620,6 +734,10 @@ def write_receipt(receipt, directory, tag):
         result = s['result'].replace('|', '\\|')
         lines.append(f'| {s["name"]} | {result} | '
                      f'{"" if s["seconds"] is None else s["seconds"]} |')
+    gpu = receipt.get('gpu')
+    if gpu:
+        lines += ['', f'GPU `{gpu["uuid"]}`: ' + ('qualified (strict CUDA steps above).'
+                                                if gpu['qualified'] else f'{gpu["reason"]}.')]
     if receipt['notes']:
         lines += ['', 'Notes:', ''] + [f'- {n}' for n in receipt['notes']]
     md.write_text('\n'.join(lines) + '\n')
@@ -778,6 +896,11 @@ def run_gate(cfg, verification, mirror, runs, load):
             record('manifest', 'tools/capture_run_manifest.py ./jb MODEL DATASET', summary,
                    time.monotonic() - started)
             receipt['failed_step'] = 'manifest'
+    if cfg.get('gpu') and receipt['failed_step'] is None:
+        files += run_cuda(cfg, receipt, record, src, env, logs, out, tag, model, dataset, run_dir)
+    elif cfg.get('gpu'):
+        receipt['gpu'] = {'uuid': cfg['gpu']['uuid'], 'qualified': False,
+                          'reason': 'GPU not qualified: a CPU step failed', 'preflights': []}
     receipt['passed'] = receipt['failed_step'] is None
     return receipt, files + write_receipt(receipt, out, tag)
 
@@ -865,7 +988,7 @@ def locked_tick(cfg, plan, only_tag, out):
         return EXIT_REFUSED if only_tag else EXIT_OK
     rel, v = chosen
     tag = v['tag']
-    load = observe_load(cfg['load'])
+    load = observe_load(cfg['load'], cfg.get('gpu'))
     if plan:
         return show_plan(cfg, v, load, out)
 

@@ -26,7 +26,8 @@ class Options(unittest.TestCase):
         self.key.write_text('fixture-secret\n')
         self.key.chmod(0o600)
         self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith(('JB_', 'WATCHDOG_', 'NOTIFY_SOCKET', 'CREDENTIALS_DIRECTORY'))}
+                    if not k.startswith(('JB_', 'WATCHDOG_', 'NOTIFY_SOCKET', 'CREDENTIALS_DIRECTORY',
+                                         'CUDA_VISIBLE_DEVICES'))}
         self.env.update(JB_SERVE_MODEL=str(self.model),
                         JB_TOKENIZER_SHA256=hashlib.sha256(b'{}').hexdigest(),
                         JB_WEIGHTS_SHA256='1' * 64 + ',' + '2' * 64,
@@ -44,7 +45,7 @@ class Options(unittest.TestCase):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.split(), ['valid', '8080', '16', '30000', '2', '0', '256',
-                                                 'diffusiongemma-26b'])
+                                                 'diffusiongemma-26b', 'cpu', '0', '2048', '-'])
 
     def test_shipped_environment_example_is_accepted(self):
         values = {}
@@ -95,6 +96,36 @@ class Options(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(listener.recv(64), b'READY=1')
         self.assertEqual(self.check(NOTIFY_SOCKET='relative').returncode, 3)
+
+
+    def test_device(self):
+        """JB_SERVE_DEVICE=cuda fails closed: a CUDA build, one GPU UUID and the
+        build's math mode (this test program is built strict, like jb-serve)."""
+        gpu = 'GPU-0123abcd-4567-89ab-cdef-0123456789ab'
+        cuda = dict(JB_SERVE_DEVICE='cuda', JB_TEST_ACCELERATOR='1', CUDA_VISIBLE_DEVICES=gpu)
+        result = self.check(**cuda)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split()[8:], ['cuda', '0', '2048', gpu])
+        result = self.check(**cuda, JB_SERVE_CUDA_MATH='strict', JB_SERVE_GPU_MARGIN_MIB='4096')
+        self.assertEqual(result.stdout.split()[8:], ['cuda', '0', '4096', gpu], result.stderr)
+        self.assertEqual(self.check(JB_SERVE_DEVICE='cpu').returncode, 0)
+        for values, field in [
+                (dict(cuda, JB_TEST_ACCELERATOR='0'), 'this build has no CUDA'),
+                (dict(cuda, CUDA_VISIBLE_DEVICES=None), 'CUDA_VISIBLE_DEVICES'),
+                (dict(cuda, CUDA_VISIBLE_DEVICES='0'), 'CUDA_VISIBLE_DEVICES'),
+                (dict(cuda, CUDA_VISIBLE_DEVICES=gpu + ',' + gpu), 'CUDA_VISIBLE_DEVICES'),
+                (dict(cuda, CUDA_VISIBLE_DEVICES=gpu.upper().replace('GPU-', 'GPU-', 1)),
+                 'CUDA_VISIBLE_DEVICES'),
+                (dict(cuda, JB_SERVE_CUDA_MATH='fast'), 'this build is strict'),
+                (dict(cuda, JB_SERVE_CUDA_MATH='exact'), 'JB_SERVE_CUDA_MATH'),
+                (dict(JB_SERVE_CUDA_MATH='strict'), 'JB_SERVE_CUDA_MATH'),
+                (dict(JB_SERVE_GPU_MARGIN_MIB='1024'), 'JB_SERVE_GPU_MARGIN_MIB'),
+                (dict(cuda, JB_SERVE_GPU_MARGIN_MIB='0'), 'JB_SERVE_GPU_MARGIN_MIB'),
+                (dict(JB_SERVE_DEVICE='gpu'), 'JB_SERVE_DEVICE')]:
+            with self.subTest(values=values):
+                result = self.check(**values)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn(field, result.stderr)
 
 
 if __name__ == '__main__':
