@@ -124,3 +124,13 @@ The serving benchmark is optional and has no receipt.
   first run on a release: it deferred once because the host was busy, then
   qualified commit `7324393` and attached the receipts to the release in 18
   minutes.
+- [Release gate, `v0.5.1-rc1`](model-release-v0.5.1-rc1.md), with its
+  [HTTP qualification](http-qualification-v0.5.1-rc1.md): **Passed**. It
+  qualified commit `0e3a9cc` (the 0.5.1 drain and unusable-session changes)
+  in 18 minutes with no operator action. In `sigterm_drain`, the in-flight
+  decision now finished with 200 before the process exited 0 (15 s); 0.5.0
+  cancelled it with 503. The pre-release has since been deleted; the signed
+  tag and these copies remain.
+- [Release gate, `v0.5.1`](model-release-v0.5.1.md), with its
+  [HTTP qualification](http-qualification-v0.5.1.md): **Passed**, on the same
+  commit, 13 of 13 HTTP actions.

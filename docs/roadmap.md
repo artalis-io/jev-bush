@@ -225,10 +225,10 @@ Design: [serving behaviour fixes](design/serving-0.5.1.md).
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 13 | SIGTERM lets admitted decisions finish; a second signal or `JB_SERVE_SHUTDOWN_MS` cancels | Done, pending review ([release notes](release-notes/v0.5.1.md)) |
-| 14 | An unusable session exits 1 so the supervisor replaces the process | Done, pending review |
-| 15 | `/health` and `/health/ready` say `draining` during a drain | Done, pending review |
-| 16 | Matching Inkleberry Finn pull request for the drain and unusable exit | Done, pending review ([inkleberry#137](https://github.com/artalis-io/inkleberry/pull/137)) |
+| 13 | SIGTERM lets admitted decisions finish; a second signal or `JB_SERVE_SHUTDOWN_MS` cancels | **Done**: released as `v0.5.1` ([release notes](release-notes/v0.5.1.md)); gate [receipt](validation/model-release-v0.5.1.md) |
+| 14 | An unusable session exits 1 so the supervisor replaces the process | **Done**: released as `v0.5.1` |
+| 15 | `/health` and `/health/ready` say `draining` during a drain | **Done**: released as `v0.5.1` |
+| 16 | Matching Inkleberry Finn pull request for the drain and unusable exit | **Done**: merged ([inkleberry#137](https://github.com/artalis-io/inkleberry/pull/137)) |
 
 ## 0.6.0: CUDA serving qualification
 
