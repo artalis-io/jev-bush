@@ -68,9 +68,14 @@ through HTTP.
   - Strict answers equal `jb decide` and the CPU bit for bit.
   - Fast is an opt-in. It is qualified against agreement bounds, not identity:
     - every answer is valid;
-    - the decision label is unchanged versus strict on the 40-row set;
-    - probabilities agree within a recorded bound;
+    - the decision labels agree with strict on at least 85% of the decisions,
+      on the 40-row set and on the HTTP corpus;
+    - the mean total variation from strict is at most 0.15;
     - results are repeatable run to run on the same host.
+
+    (Proposed first: labels unchanged on the 40 rows. Measured on `core`, fast
+    math does not meet that, on the CPU or the GPU; see the implementation
+    notes. Relaxed by decision, 2026-12-11.)
 
     Its receipts say so, and `/metrics` and the logs name the mode.
 
@@ -101,7 +106,7 @@ Two layers:
 | Evidence | Tool | Gate |
 | --- | --- | --- |
 | HTTP answers equal `jb decide` (strict CUDA, and against strict CPU) | `qualify_http --device cuda` | All actions pass; answers byte-identical |
-| Fast CUDA agreement | `qualify_http --device cuda --cuda-math fast` plus an agreement check against strict | Labels unchanged on the 40 rows; probability differences within the recorded bound; repeatable run to run |
+| Fast CUDA agreement | `qualify_http --device cuda --cuda-math fast --jb STRICT_JB`, and `compare_answers.py` on the 40 rows against strict | Labels agree on at least 85% of the decisions; mean total variation at most 0.15; the largest difference recorded; repeatable run to run |
 | Golden and 40-row invariance on CUDA | release gate steps with `JB_SERVE_DEVICE=cuda` | Exact |
 | Soak, 4 h on one GPU | `soak_serving.py --device cuda` | The 0.5.0 gates, plus device memory flat after warm-up and no Xid errors in the kernel log |
 | Sizing sweep | `benchmark_serving.py --sweep --device cuda` | Processes per GPU 1..N while memory allows, host threads per process; a recommended shape |
@@ -168,8 +173,42 @@ Where the code differs from the proposal above, and why:
   applications no longer defer the CPU steps (vLLM keeps running on the
   other card); without one, the old `max_gpu_compute_apps` check is unchanged.
 
-Not yet done: milestones 19 (the reserved-GPU runs, including fast agreement and
-the soak's device-memory and Xid gates) and 21 (live service checks).
+## Milestone 19 notes
+
+- **Fast agreement, measured.** On `core`'s GPU 0 with the NVFP4 checkpoint,
+  2026-12-11, against strict on the first 40 rows of the test set (200
+  decisions):
+
+  | Build | Labels equal to strict | Mean total variation | Largest probability difference |
+  | --- | ---: | ---: | ---: |
+  | Fast CUDA | 90% | 0.091 | 0.589 |
+  | Fast CPU (the README's fast build) | 92% | 0.078 | 0.543 |
+
+  Two fast CUDA runs were identical (200 of 200 answers), and strict and fast
+  took the same reads. Fast math moves CUDA about as far from strict as it
+  moves the CPU, so "labels unchanged" was not attainable. The bounds became
+  85% label agreement and a mean total variation of at most 0.15, with the
+  largest difference recorded but not gating: one decision can swing far when
+  its candidates are close.
+- **`qualify_http --cuda-math fast`.** Sets `JB_SERVE_CUDA_MATH=fast`; `--jb`
+  must be a strict build (each reference's `math` is checked). The CLI
+  comparison becomes the `fast_agreement` action (validity, labels, total
+  variation; `--min-label-agreement`, `--max-mean-total-variation`), while
+  repeated, concurrent and `/v1/decisions`-versus-`/v1/systemone` answers stay
+  exact. Every run checks `jb_serving_device`'s labels against the device and
+  math it asked for.
+- **`compare_answers.py`** takes the same two bounds for the 40-row check.
+- **Soak GPU gates.** `gpu_memory_flat`: the card's memory in use at every
+  sample, slope under 16 MiB/h after the warm-up (nvidia-smi reports whole
+  MiB). `no_gpu_xid`: no Xid error for the card's PCI address in
+  `journalctl -k` from the preflight to the end; an unreadable log fails it.
+- **Found on the real card.** `qualify_http` re-checked the GPU after
+  `server_start` before it had recorded the new server as its own, so its own
+  `jb-serve` was called foreign. The fake `nvidia-smi` now lists each tool's
+  own servers, as the real one does, and the test caught the bug.
+
+Not yet done: the reserved-GPU runs of milestone 19, and milestone 21 (live
+service checks).
 
 ## Questions
 

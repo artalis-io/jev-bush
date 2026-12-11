@@ -9,8 +9,13 @@ the largest absolute probability difference. Timing and other per-run fields
 are ignored.
 
 Usage: tools/compare_answers.py REFERENCE.jsonl CANDIDATE.jsonl
-Exits 0 when every answer object is byte-identical, 1 otherwise.
+           [--min-label-agreement F --max-mean-total-variation F]
+Exits 0 when every answer object is byte-identical, 1 otherwise. With the
+agreement bounds (a fast build against strict, docs/design/cuda-serving.md),
+exits 0 when the argmax labels agree on at least that share of the decisions
+and the mean total variation is at most that, 1 otherwise.
 """
+import argparse
 import json
 import sys
 
@@ -21,9 +26,17 @@ def distribution(answer):
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit(__doc__)
-    with open(sys.argv[1], encoding="utf-8") as a, open(sys.argv[2], encoding="utf-8") as b:
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("reference")
+    p.add_argument("candidate")
+    p.add_argument("--min-label-agreement", type=float)
+    p.add_argument("--max-mean-total-variation", type=float)
+    args = p.parse_args()
+    bounded = args.min_label_agreement is not None or args.max_mean_total_variation is not None
+    if bounded and (args.min_label_agreement is None or args.max_mean_total_variation is None):
+        p.error("the agreement bounds go together")
+    with open(args.reference, encoding="utf-8") as a, open(args.candidate, encoding="utf-8") as b:
         left = [json.loads(line) for line in a if line.strip()]
         right = [json.loads(line) for line in b if line.strip()]
     if len(left) != len(right):
@@ -58,7 +71,15 @@ def main():
         "max_abs_probability_difference": max_abs,
         "largest_difference_at": worst,
     }
+    if bounded:
+        summary["bounds"] = {"min_label_agreement": args.min_label_agreement,
+                             "max_mean_total_variation": args.max_mean_total_variation}
+        summary["passed"] = bool(decisions) and \
+            summary["argmax_agreement"] >= args.min_label_agreement and \
+            summary["mean_total_variation"] <= args.max_mean_total_variation
     print(json.dumps(summary, indent=2))
+    if bounded:
+        return 0 if summary["passed"] else 1
     return 0 if identical == decisions else 1
 
 

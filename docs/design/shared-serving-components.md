@@ -86,7 +86,7 @@ Inkleberry checkout. Vendored dependencies stay pinned per file in
 | Log contention, options tests | `test/serve_log*.c`, `test/serve_options.c` | Verbatim / Adapted | |
 | Supervisor and service qualification | `test/serving_supervisor.py`, `test/service_package.py`, `tools/qualify_service.py` | Adapted | |
 | HTTP client/qualification | `test/http_client.py`, `tools/qualify_http.py`, `tools/benchmark_serving.py` | Adapted | Decision payloads |
-| Idle-GPU guard | `tools/gpu_guard.py` (from `tools/run_cuda_smoke.py`) | Adapted | A library for the qualification tools with a run-time re-check that allows the tool's own servers; no Windows reservation |
+| Idle-GPU guard | `tools/gpu_guard.py` (from `tools/run_cuda_smoke.py`) | Adapted | A library for the qualification tools with a run-time re-check that allows the tool's own servers, and the card's Xid errors from the kernel log; no Windows reservation |
 | Serving boundary guard | `tools/check_serving_boundaries.py`, `test/serving_boundaries.py` | Verbatim | Rules for which includes are allowed where |
 | Formal models | `formal/{admission,cancellation,retirement,deadlines,handles,http-flow,shutdown,startup,logger,notification,ring}` + `tools/formal` + `test/formal_*.c/py` | Adapted | Re-pin `source-map.json` to the copied files. Skip `prefix`, `tools`, `stream`, `preparation`, `budget`, `extents` unless their code is copied |
 | Process-tree / worker lifetime | `tools/process_tree.py`, `tools/check_worker_lifetime.py` | Pattern | |

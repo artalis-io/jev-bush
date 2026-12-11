@@ -566,7 +566,7 @@
       "upstream": "tools/qualify_http.py",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "07d95c308d32f3f788837ebb78fa1beea9467011b2874d11468548d2b3fcd8b2",
-      "divergence": "OpenJev decision routes instead of chat/SSE; answers compared exactly with jb decide on the same request bytes; deadline and drain actions; a dry-run mode against the CPU provider double; no GPU, MTP, tool, cohort or long-run campaign"
+      "divergence": "OpenJev decision routes instead of chat/SSE; answers compared exactly with jb decide on the same request bytes (fast CUDA: agreement bounds against strict); deadline and drain actions; a dry-run mode against the CPU provider double; one reserved GPU behind the idle-GPU guard; no MTP, tool, cohort or long-run campaign"
     },
     {
       "path": "tools/qualify_service.py",
@@ -590,7 +590,7 @@
       "upstream": "tools/run_cuda_smoke.py",
       "commit": "319b0c38786c155841ebe7f620e5513078227c89",
       "upstream_sha256": "c64c5e043691a73147677141346102386d351c0f774d1a89ae1b0a69b8fa33f6",
-      "divergence": "The idle-GPU rules as a library for the qualification tools, plus a run-time re-check allowing the tool's own servers; no Windows reservation; does not run the child"
+      "divergence": "The idle-GPU rules as a library for the qualification tools, plus a run-time re-check allowing the tool's own servers and the card's kernel-log Xid errors; no Windows reservation; does not run the child"
     },
     {
       "path": "mk/qualification.mk",
