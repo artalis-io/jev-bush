@@ -56,6 +56,14 @@ NVFP4 checkpoint:
   READY/STATUS, crash restart, activation of a second release and rollback
   through `deploy/activate.sh`, clean stop and full cleanup. Passed.
 
+- [Live service checks](service-live-2026-12-12.md) (0.6.0, commit `68e6832`):
+  under the shipped unit on `core`, the watchdog ends a SIGSTOPped worker
+  (18.6 s, `Result=watchdog`) and the unit restarts it; the fault host exits 1
+  after a poisoned session and is restarted after 5 s; two units with
+  `CPUAffinity=` drop-ins keep every thread inside their sets; a rolling restart
+  of both behind HAProxy 3.2.28 under four clients answers all 106 requests 200
+  and identically. Passed.
+
 The serving benchmark is optional and has no receipt.
 
 ## 0.5.0 serving qualification

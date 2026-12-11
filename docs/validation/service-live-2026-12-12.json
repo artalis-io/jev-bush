@@ -1,0 +1,507 @@
+{
+  "format_version": 1,
+  "tool": "tools/qualify_service_live.py",
+  "date": "2026-12-12",
+  "checks": [
+    "unusable",
+    "affinity",
+    "proxy",
+    "watchdog"
+  ],
+  "model": {
+    "directory": "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+    "shards": [
+      "model-00001-of-00002.safetensors",
+      "model-00002-of-00002.safetensors"
+    ],
+    "golden_fixture_checkpoint": "nvidia/DiffusionGemma-26B-A4B-IT-NVFP4",
+    "tokenizer_sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
+    "weights_sha256": [
+      "24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554",
+      "5015731988fbfc21042032ed9ea4c9af335bfe70bcd7529d09b8f2438d5fdd0e"
+    ]
+  },
+  "passed": true,
+  "results": {
+    "unusable": {
+      "auto_restart_at": 1227553.74992592,
+      "start_at": 1227558.757766803,
+      "restart_delay_seconds": 5.007840882986784,
+      "restart_sec": 5.0,
+      "nrestarts": [
+        0,
+        1
+      ],
+      "main_pid": [
+        "3251306",
+        "3251398"
+      ],
+      "old_process_gone": true,
+      "results": [
+        "exit-code",
+        "success"
+      ],
+      "old_exit": {
+        "code": "exited",
+        "status": "1",
+        "result": "exit-code"
+      },
+      "restarted": true,
+      "poison_status": 503,
+      "poison_body": "{\"detail\":{\"error_type\":\"api_error\",\"message\":\"inference backend unavailable\"}}",
+      "decision_after": 200,
+      "ready_after": {
+        "MainPID": "3251398",
+        "StatusText": "Serving 127.0.0.1:52543",
+        "Result": "success",
+        "NRestarts": "1",
+        "ExecMainCode": "0",
+        "ExecMainStatus": "0",
+        "ActiveState": "active",
+        "SubState": "running",
+        "seconds": 0.006
+      },
+      "trace": [
+        {
+          "t": 1227553.645591786,
+          "MainPID": "3251306",
+          "NRestarts": "0",
+          "ActiveState": "active",
+          "SubState": "running",
+          "Result": "success",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0"
+        },
+        {
+          "t": 1227553.74992592,
+          "MainPID": "0",
+          "NRestarts": "0",
+          "ActiveState": "activating",
+          "SubState": "auto-restart",
+          "Result": "exit-code",
+          "ExecMainCode": "1",
+          "ExecMainStatus": "1"
+        },
+        {
+          "t": 1227558.757766803,
+          "MainPID": "3251398",
+          "NRestarts": "1",
+          "ActiveState": "activating",
+          "SubState": "start",
+          "Result": "success",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0"
+        },
+        {
+          "t": 1227558.862268585,
+          "MainPID": "3251398",
+          "NRestarts": "1",
+          "ActiveState": "active",
+          "SubState": "running",
+          "Result": "success",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0"
+        }
+      ],
+      "sent_at": 1227553.642156993,
+      "passed": true,
+      "journal": [
+        "[1227553.601244] rtx-85b4 systemd[1183232]: Starting jev-bush@live-640b0335-u.service - Jev Bush decision server (live-640b0335-u)...",
+        "[1227553.603757] rtx-85b4 jb-serve[3251305]: {\"status\":\"valid\",\"port\":52543,\"model\":\"diffusiongemma-26b\",\"shards\":1,\"prefix_cache\":0,\"device\":\"cpu\",\"gpu\":\"\"}",
+        "[1227553.607478] rtx-85b4 jb-serve[3251306]: keel: listening on 127.0.0.1:52543",
+        "[1227553.612568] rtx-85b4 jb-serve[3251306]: {\"port\":52543}",
+        "[1227553.612640] rtx-85b4 systemd[1183232]: Started jev-bush@live-640b0335-u.service - Jev Bush decision server (live-640b0335-u).",
+        "[1227553.638494] rtx-85b4 jb-serve[3251306]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-0a358b75f138168999c27b88a0844512-3\",\"build_id\":\"live-fault-host\",\"model_id\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":49956,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227553.642577] rtx-85b4 jb-serve[3251306]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-0a358b75f138168999c27b88a0844512-3\",\"build_id\":\"live-fault-host\",\"model_id\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":4166363,\"queue_ns\":22794,\"first_output_ns\":82276,\"first_response_ns\":278266,\"run_ns\":35895,\"input_tokens\":42,\"prefill_tokens\":42,\"result_bytes\":588}",
+        "[1227553.642653] rtx-85b4 jb-serve[3251306]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-0a358b75f138168999c27b88a0844512-4\",\"build_id\":\"live-fault-host\",\"model_id\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":31558,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227553.647892] rtx-85b4 jb-serve[3251306]: Provider session unusable; exiting so the process is restarted",
+        "[1227553.647892] rtx-85b4 jb-serve[3251306]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-0a358b75f138168999c27b88a0844512-4\",\"build_id\":\"live-fault-host\",\"model_id\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"outcome\":\"backend_failure\",\"error_code\":\"backend_failure\",\"http_status\":503,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":5,\"native_status\":4,\"close_status\":0,\"native_state\":4,\"elapsed_ns\":5294932,\"queue_ns\":14332,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":4137,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227553.658510] rtx-85b4 systemd[1183232]: jev-bush@live-640b0335-u.service: Main process exited, code=exited, status=1/FAILURE",
+        "[1227553.658639] rtx-85b4 systemd[1183232]: jev-bush@live-640b0335-u.service: Failed with result 'exit-code'.",
+        "[1227558.731868] rtx-85b4 systemd[1183232]: jev-bush@live-640b0335-u.service: Scheduled restart job, restart counter is at 1.",
+        "[1227558.747331] rtx-85b4 systemd[1183232]: Starting jev-bush@live-640b0335-u.service - Jev Bush decision server (live-640b0335-u)...",
+        "[1227558.749568] rtx-85b4 jb-serve[3251396]: {\"status\":\"valid\",\"port\":52543,\"model\":\"diffusiongemma-26b\",\"shards\":1,\"prefix_cache\":0,\"device\":\"cpu\",\"gpu\":\"\"}",
+        "[1227558.756258] rtx-85b4 jb-serve[3251398]: keel: listening on 127.0.0.1:52543",
+        "[1227558.761345] rtx-85b4 jb-serve[3251398]: {\"port\":52543}",
+        "[1227558.761429] rtx-85b4 systemd[1183232]: Started jev-bush@live-640b0335-u.service - Jev Bush decision server (live-640b0335-u).",
+        "[1227558.868851] rtx-85b4 jb-serve[3251398]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-9a7648aa2b4290ec81d124e63bbf9262-2\",\"build_id\":\"live-fault-host\",\"model_id\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":51449,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}"
+      ]
+    },
+    "affinity": {
+      "live-640b0335-a": {
+        "set": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "threads": 19,
+        "configured": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "masks_inside": true,
+        "masks_cover": true,
+        "single_cpu_threads": 19,
+        "outside": [],
+        "samples": 5491,
+        "cpus_seen": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ]
+      },
+      "live-640b0335-b": {
+        "set": [
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31
+        ],
+        "threads": 19,
+        "configured": [
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31
+        ],
+        "masks_inside": true,
+        "masks_cover": true,
+        "single_cpu_threads": 19,
+        "outside": [],
+        "samples": 5491,
+        "cpus_seen": [
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31
+        ]
+      },
+      "load": {
+        "requests": 69,
+        "statuses": {
+          "200": 69
+        },
+        "different_answers": 0,
+        "failures": []
+      },
+      "passed": true
+    },
+    "proxy": {
+      "clients": 4,
+      "steps": [
+        {
+          "server": "live-640b0335-a",
+          "started": 1227738.161796927,
+          "drained_seconds": 3.015,
+          "ready": {
+            "MainPID": "3253262",
+            "StatusText": "Serving 127.0.0.1:43155",
+            "Result": "success",
+            "NRestarts": "0",
+            "ExecMainCode": "0",
+            "ExecMainStatus": "0",
+            "ActiveState": "active",
+            "SubState": "running",
+            "seconds": 0.008
+          },
+          "seconds": 61.22
+        },
+        {
+          "server": "live-640b0335-b",
+          "started": 1227809.382377411,
+          "drained_seconds": 2.016,
+          "ready": {
+            "MainPID": "3253673",
+            "StatusText": "Serving 127.0.0.1:40293",
+            "Result": "success",
+            "NRestarts": "0",
+            "ExecMainCode": "0",
+            "ExecMainStatus": "0",
+            "ActiveState": "active",
+            "SubState": "running",
+            "seconds": 0.009
+          },
+          "seconds": 59.152
+        }
+      ],
+      "load": {
+        "requests": 106,
+        "statuses": {
+          "200": 106
+        },
+        "different_answers": 0,
+        "failures": []
+      },
+      "served_by": {
+        "live-640b0335-a": 53,
+        "live-640b0335-b": 53
+      },
+      "passed": true
+    },
+    "watchdog": {
+      "auto_restart_at": 1227901.544407535,
+      "start_at": 1227906.655795808,
+      "restart_delay_seconds": 5.111388272838667,
+      "restart_sec": 5.0,
+      "nrestarts": [
+        0,
+        1
+      ],
+      "main_pid": [
+        "3253262",
+        "3254541"
+      ],
+      "old_process_gone": true,
+      "results": [
+        "success",
+        "watchdog"
+      ],
+      "old_exit": {
+        "code": "exited",
+        "status": "0",
+        "result": "watchdog"
+      },
+      "restarted": true,
+      "sigstop_at": 1227881.919279979,
+      "watchdog_sec": 30.0,
+      "timeout_stop_sec": 75.0,
+      "timeout_after_seconds": 18.586,
+      "sigkill_after_seconds": null,
+      "same_answer_after": true,
+      "ready_after": {
+        "MainPID": "3254541",
+        "StatusText": "Serving 127.0.0.1:43155",
+        "Result": "success",
+        "NRestarts": "1",
+        "ExecMainCode": "0",
+        "ExecMainStatus": "0",
+        "ActiveState": "active",
+        "SubState": "running",
+        "seconds": 47.134
+      },
+      "trace": [
+        {
+          "t": 1227881.921866391,
+          "MainPID": "3253262",
+          "NRestarts": "0",
+          "ActiveState": "active",
+          "SubState": "running",
+          "Result": "success",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0"
+        },
+        {
+          "t": 1227900.505439535,
+          "MainPID": "3253262",
+          "NRestarts": "0",
+          "ActiveState": "deactivating",
+          "SubState": "stop-watchdog",
+          "Result": "watchdog",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0"
+        },
+        {
+          "t": 1227901.544407535,
+          "MainPID": "0",
+          "NRestarts": "0",
+          "ActiveState": "activating",
+          "SubState": "auto-restart",
+          "Result": "watchdog",
+          "ExecMainCode": "1",
+          "ExecMainStatus": "0"
+        },
+        {
+          "t": 1227906.655795808,
+          "MainPID": "3254541",
+          "NRestarts": "1",
+          "ActiveState": "activating",
+          "SubState": "start",
+          "Result": "success",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0"
+        }
+      ],
+      "window_seconds": [
+        14.0,
+        32.0
+      ],
+      "passed": true,
+      "journal": [
+        "[1227836.968107] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-40\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5340400781,\"queue_ns\":3560393588,\"first_output_ns\":5339179390,\"first_response_ns\":5339303109,\"run_ns\":1778803939,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227838.747099] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-47\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":17868,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227838.747099] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-41\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5339016850,\"queue_ns\":3558924527,\"first_output_ns\":5337887750,\"first_response_ns\":5338020624,\"run_ns\":1778980901,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227840.526672] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-49\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":16385,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227840.526672] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-43\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5337593690,\"queue_ns\":3557023835,\"first_output_ns\":5337044048,\"first_response_ns\":5337173757,\"run_ns\":1780038311,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227842.307085] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-51\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":17647,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227842.307085] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-45\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5339023531,\"queue_ns\":3558165444,\"first_output_ns\":5338243676,\"first_response_ns\":5338380486,\"run_ns\":1780095669,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227844.086741] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-53\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":17587,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227844.086741] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-47\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5339635689,\"queue_ns\":3559376479,\"first_output_ns\":5338885058,\"first_response_ns\":5339021288,\"run_ns\":1779528220,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227845.866085] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-55\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":16095,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227845.866085] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-49\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5339466370,\"queue_ns\":3559449521,\"first_output_ns\":5339077543,\"first_response_ns\":5339204679,\"run_ns\":1779646701,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227847.648078] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-57\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":15144,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227847.648078] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-51\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5341035974,\"queue_ns\":3558778944,\"first_output_ns\":5340645936,\"first_response_ns\":5340769376,\"run_ns\":1781886392,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227849.429087] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-53\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5342378331,\"queue_ns\":3561150066,\"first_output_ns\":5341931266,\"first_response_ns\":5342061877,\"run_ns\":1780802562,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227849.429087] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-58\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":16526,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227851.208700] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-60\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":17627,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227851.208700] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-55\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5342636096,\"queue_ns\":3562674241,\"first_output_ns\":5341924565,\"first_response_ns\":5342062126,\"run_ns\":1779266118,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227852.989113] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-62\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":18078,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227852.989113] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-57\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5341020301,\"queue_ns\":3560064003,\"first_output_ns\":5340164619,\"first_response_ns\":5340288239,\"run_ns\":1780119606,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227854.770095] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-64\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":17417,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227854.770095] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-58\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5341012298,\"queue_ns\":3559285510,\"first_output_ns\":5339863348,\"first_response_ns\":5340004885,\"run_ns\":1780602745,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227856.551084] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-66\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":18999,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227856.551084] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-60\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5342386613,\"queue_ns\":3560396091,\"first_output_ns\":5341054512,\"first_response_ns\":5341179634,\"run_ns\":1780676278,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227858.330109] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-68\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":16916,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227858.330109] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-62\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5341023475,\"queue_ns\":3560793921,\"first_output_ns\":5339870899,\"first_response_ns\":5340010202,\"run_ns\":1779097449,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227860.108901] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-70\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":17728,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227860.108901] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-64\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5338835763,\"queue_ns\":3559009918,\"first_output_ns\":5337955735,\"first_response_ns\":5338085974,\"run_ns\":1778967380,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227861.888108] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-72\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":17887,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227861.888108] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-66\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5337041374,\"queue_ns\":3557104549,\"first_output_ns\":5336211312,\"first_response_ns\":5336341231,\"run_ns\":1779124381,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227863.672901] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-74\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":16065,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227863.672901] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-68\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5342814348,\"queue_ns\":3557318626,\"first_output_ns\":5342052161,\"first_response_ns\":5342176351,\"run_ns\":1784753144,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227865.498118] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-75\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":19880,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227865.498118] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-70\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5389230295,\"queue_ns\":3563378060,\"first_output_ns\":5387902810,\"first_response_ns\":5388051368,\"run_ns\":1824543208,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227867.274821] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-77\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":16556,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227867.275265] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-72\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5386987608,\"queue_ns\":3608851202,\"first_output_ns\":5386349561,\"first_response_ns\":5386479860,\"run_ns\":1777512671,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227869.068985] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-74\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5396122475,\"queue_ns\":3601684491,\"first_output_ns\":5391926305,\"first_response_ns\":5392052108,\"run_ns\":1790258139,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227870.885094] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-80\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":18228,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227870.885094] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-75\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5387026057,\"queue_ns\":3566840925,\"first_output_ns\":5385537877,\"first_response_ns\":5385679634,\"run_ns\":1818718604,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227872.703104] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-82\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":18408,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227872.703104] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-77\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":5428296139,\"queue_ns\":3608952797,\"first_output_ns\":5427170494,\"first_response_ns\":5427308065,\"run_ns\":1818236085,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227874.526098] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-84\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":18158,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227874.526098] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-80\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":3641017325,\"queue_ns\":1817030588,\"first_output_ns\":3639294464,\"first_response_ns\":3639420548,\"run_ns\":1822282374,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227876.346436] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-82\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":3643353773,\"queue_ns\":1821426964,\"first_output_ns\":3642133324,\"first_response_ns\":3642266578,\"run_ns\":1820725800,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227876.346436] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-86\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":16926,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227878.166094] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-88\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":19089,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227878.166094] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-84\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":3640041770,\"queue_ns\":1819266744,\"first_output_ns\":3638772154,\"first_response_ns\":3638905278,\"run_ns\":1819527174,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227879.988714] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-86\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":3642246557,\"queue_ns\":1818517767,\"first_output_ns\":3639039283,\"first_response_ns\":3639172277,\"run_ns\":1820541637,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227881.799973] rtx-85b4 jb-serve[3253262]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-519ea9d96b79e03bbaad570cd8071c00-88\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":3632140633,\"queue_ns\":1819560605,\"first_output_ns\":3628909965,\"first_response_ns\":3629034044,\"run_ns\":1809368379,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}",
+        "[1227900.401415] rtx-85b4 systemd[1183232]: jev-bush@live-640b0335-a.service: Watchdog timeout (limit 30s)!",
+        "[1227900.401847] rtx-85b4 systemd[1183232]: jev-bush@live-640b0335-a.service: Killing process 3253262 (jb-serve) with signal SIGTERM.",
+        "[1227901.542383] rtx-85b4 systemd[1183232]: jev-bush@live-640b0335-a.service: Failed with result 'watchdog'.",
+        "[1227901.542712] rtx-85b4 systemd[1183232]: jev-bush@live-640b0335-a.service: Consumed 22min 51.722s CPU time, 17.8G memory peak, 0B memory swap peak.",
+        "[1227906.551658] rtx-85b4 systemd[1183232]: jev-bush@live-640b0335-a.service: Scheduled restart job, restart counter is at 1.",
+        "[1227906.559195] rtx-85b4 systemd[1183232]: Starting jev-bush@live-640b0335-a.service - Jev Bush decision server (live-640b0335-a)...",
+        "[1227953.657560] rtx-85b4 jb-serve[3254541]: {\"type\":\"library\",\"level\":2,\"message_bytes\":12}",
+        "[1227953.658033] rtx-85b4 jb-serve[3254541]: keel: listening on 127.0.0.1:43155",
+        "[1227953.663027] rtx-85b4 jb-serve[3254541]: {\"port\":43155}",
+        "[1227953.663167] rtx-85b4 systemd[1183232]: Started jev-bush@live-640b0335-a.service - Jev Bush decision server (live-640b0335-a).",
+        "[1227953.790033] rtx-85b4 jb-serve[3254541]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"admitted\",\"route\":\"systemone\",\"request_id\":\"req-35c370c87e5b00b5e3e04734776beba2-2\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"pending\",\"error_code\":\"none\",\"http_status\":0,\"response_complete\":null,\"native_called\":false,\"cleanup_complete\":false,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":0,\"elapsed_ns\":40673,\"queue_ns\":null,\"first_output_ns\":null,\"first_response_ns\":null,\"run_ns\":null,\"input_tokens\":null,\"prefill_tokens\":null,\"result_bytes\":null}",
+        "[1227955.609980] rtx-85b4 jb-serve[3254541]: {\"schema_version\":1,\"type\":\"request\",\"event\":\"finished\",\"route\":\"systemone\",\"request_id\":\"req-35c370c87e5b00b5e3e04734776beba2-2\",\"build_id\":\"live-qualification\",\"model_id\":\"24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554\",\"outcome\":\"completed\",\"error_code\":\"none\",\"http_status\":200,\"response_complete\":true,\"native_called\":true,\"cleanup_complete\":true,\"native_reason\":0,\"native_status\":0,\"close_status\":0,\"native_state\":2,\"elapsed_ns\":1819976873,\"queue_ns\":22475,\"first_output_ns\":1814503186,\"first_response_ns\":1814663632,\"run_ns\":1814503336,\"input_tokens\":219,\"prefill_tokens\":219,\"result_bytes\":1055}"
+      ]
+    }
+  },
+  "build": {
+    "git_revision": "68e6832fe049b3abd3dd049475c4f9accdf4c876",
+    "git_dirty": null,
+    "git_modified_files": 0,
+    "version": "0.5.1",
+    "compiler": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "server": {
+      "path": "/data/scratch/jb-live-m21/commit/src/jb-serve",
+      "sha256": "57ce12aacc57c22c2c280b601d4e590f4b78c1bf0a8381acc81ff3914dee26c5",
+      "version": "Jev Bush serving 0.5.1"
+    },
+    "platform": {
+      "system": "Linux",
+      "release": "7.2.15-76070215-generic",
+      "machine": "x86_64",
+      "cpu": "AMD Ryzen Threadripper 9980X 64-Cores",
+      "cpus": 128,
+      "python": "3.12.3"
+    }
+  },
+  "host": {
+    "cpus": 128,
+    "kernel": "7.2.15-76070215-generic"
+  },
+  "proxy": {
+    "image": "haproxy@sha256:1333a4043a1ede2a5573958dc4cd640248c14f67d046b4db25b7d089ab0dc30f",
+    "version": "3.2.28"
+  },
+  "started": "2026-12-11T23:16:05.693413+00:00",
+  "stage": {
+    "source": "make install-serving",
+    "command": "make install-serving DESTDIR=/tmp/jb-qualify-live-ri19yujs/stage PREFIX=/release"
+  },
+  "fault_host_sha256": "42c09f83e37719ac2e9a9b2ff664d0e8f7e7b7c1a99ff9a769e35ebd0bde8e90",
+  "cleanup_u": true,
+  "answer_sha256": "c8d2f25df7fd53130b1818e6909296e77b6347fb79d78782ddb5fd2628b6024a",
+  "cleanup_proxy": true,
+  "cleanup_removed": true
+}
