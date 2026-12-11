@@ -332,6 +332,29 @@ Work on other GPUs is recorded but does not count as competing load. The
 receipts record the UUID, the preflight reading and, for the soak and sweep,
 GPU memory per sample or point.
 
+The soak adds two gates on a GPU: the card's memory in use must stay flat
+(slope under 16 MiB/h after the warm-up), and the kernel log (`journalctl -k`)
+must show no NVIDIA Xid error for the card during the run. A kernel log that
+cannot be read fails the gate.
+
+A fast CUDA build (`-ffast-math`) is qualified for agreement, not identity:
+
+```sh
+make qualify-http MODEL=... THREADS=32 \
+  QUALIFY_ARGS="--device cuda --gpu GPU-… --cuda-math fast --jb /path/to/strict/jb"
+head -n 40 DATASET.jsonl > rows.jsonl
+STRICT_JB MODEL eval rows.jsonl > strict.jsonl
+CUDA_VISIBLE_DEVICES=GPU-… FAST_JB MODEL eval rows.jsonl > fast.jsonl
+tools/compare_answers.py strict.jsonl fast.jsonl \
+  --min-label-agreement 0.85 --max-mean-total-variation 0.15
+```
+
+The references come from the strict `jb`. Each fast answer must be valid, with
+the same decisions and candidates as strict. The labels must agree on at least
+85% of the decisions, and the mean total variation must be at most 0.15. The
+receipt records the largest single difference. Repeated and concurrent fast
+answers must still be identical to the server's own.
+
 `tools/gpu_guard.py --gpu GPU-…` prints the preflight on its own. `make
 gpu-guard-check` (in `make serving-check`) tests the guard and the three tools
 against a fake `nvidia-smi`; no GPU.

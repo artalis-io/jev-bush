@@ -28,6 +28,14 @@ process may use it, or the run ends with a failed receipt. The `jb decide`
 references always run on the CPU (JB_CUDA=0), so strict CUDA answers are
 compared with strict CPU answers.
 
+--cuda-math fast qualifies a fast CUDA build (JB_SERVE_CUDA_MATH=fast) for
+agreement instead of identity (docs/design/cuda-serving.md): --jb must still be
+a strict build, every answer must be valid with the reference's decisions and
+candidates, the argmax labels must agree on at least --min-label-agreement of
+the decisions and the mean total variation must stay within
+--max-mean-total-variation. Repeated and concurrent answers must still be
+identical to the server's own sequential ones.
+
 Writes a JSON receipt and a Markdown summary (default under .build/, never into
 docs/ automatically). Replay a run with the same --seed."""
 import argparse
@@ -109,6 +117,67 @@ def canonical(value):
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
+
+
+def candidates(answer):
+    """A System One answer's candidate distribution: noul as true/false."""
+    if answer['type'] == 'noul':
+        p = float(answer['noul'])
+        return {'true': p, 'false': 1 - p}
+    return {str(k): float(v) for k, v in answer['probabilities'].items()}
+
+
+class Agreement:
+    """Fast answers against strict references: validity, label agreement and
+    the distance between the candidate distributions (tools/compare_answers.py)."""
+
+    def __init__(self, min_labels, max_mean_tv):
+        self.bounds = dict(min_label_agreement=min_labels, max_mean_total_variation=max_mean_tv)
+        self.decisions = self.labels = 0
+        self.total_variation = self.max_abs = 0.0
+        self.worst = None
+
+    def add(self, name, expected, got):
+        if list(expected['answers']) != list(got['answers']):
+            raise ValueError(f'{name}: the decision keys differ from jb decide')
+        if expected['usage'] != got['usage']:
+            raise ValueError(f'{name}: the token usage differs from jb decide')
+        for key, want in expected['answers'].items():
+            have = got['answers'][key]
+            if have['type'] != want['type'] or set(have) != set(want):
+                raise ValueError(f'{name} {key}: the answer shape differs from jb decide')
+            p, q = candidates(want), candidates(have)
+            if set(p) != set(q):
+                raise ValueError(f'{name} {key}: the candidates differ from jb decide')
+            if not all(math.isfinite(v) and 0 <= v <= 1 for v in q.values()) or \
+                    abs(sum(q.values()) - 1) > 1e-4:
+                raise ValueError(f'{name} {key}: not a probability distribution')
+            self.decisions += 1
+            self.labels += max(p, key=p.get) == max(q, key=q.get)
+            self.total_variation += sum(abs(p[c] - q[c]) for c in p) / 2
+            difference = max(abs(p[c] - q[c]) for c in p)
+            if difference > self.max_abs:
+                self.max_abs, self.worst = difference, f'{name} {key}'
+
+    def result(self):
+        if not self.decisions:
+            raise ValueError('No decision was compared')
+        labels = self.labels / self.decisions
+        mean_tv = self.total_variation / self.decisions
+        return dict(decisions=self.decisions, label_agreement=labels,
+                    mean_total_variation=mean_tv, max_abs_probability_difference=self.max_abs,
+                    largest_difference_at=self.worst, bounds=self.bounds,
+                    passed=labels >= self.bounds['min_label_agreement'] and
+                    mean_tv <= self.bounds['max_mean_total_variation'])
+
+
+def device_labels(snapshot):
+    """The labels of jb_serving_device's one sample."""
+    keys = [k for k in snapshot if k.startswith('jb_serving_device{')]
+    if len(keys) != 1:
+        raise ValueError('/metrics has no single jb_serving_device sample')
+    return dict(part.split('=', 1) for part in keys[0][len('jb_serving_device{'):-1]
+                .replace('"', '').split(','))
 
 
 def metrics(text):
@@ -503,6 +572,8 @@ def check_device_arguments(p, args):
         p.error('--device cuda takes --gpu GPU-UUID, and --gpu needs --device cuda')
     if args.gpu_margin_mib is not None and (args.device != 'cuda' or args.gpu_margin_mib < 1):
         p.error('--gpu-margin-mib is a positive MiB count, with --device cuda')
+    if getattr(args, 'cuda_math', 'strict') == 'fast' and args.device != 'cuda':
+        p.error('--cuda-math fast needs --device cuda')
 
 
 def device_environment(args):
@@ -510,11 +581,13 @@ def device_environment(args):
     if args.dry_run:
         env = dict(JB_HTTP_TEST_DEVICE=args.device)
         if args.gpu:
-            env['JB_HTTP_TEST_DEVICE_UUID'] = args.gpu
+            env.update(JB_HTTP_TEST_DEVICE_UUID=args.gpu,
+                       JB_HTTP_TEST_MATH=getattr(args, 'cuda_math', 'strict'))
         return env
     env = dict(JB_SERVE_DEVICE=args.device)
     if args.device == 'cuda':
-        env.update(CUDA_VISIBLE_DEVICES=args.gpu)
+        env.update(CUDA_VISIBLE_DEVICES=args.gpu,
+                   JB_SERVE_CUDA_MATH=getattr(args, 'cuda_math', 'strict'))
         if args.gpu_margin_mib:
             env['JB_SERVE_GPU_MARGIN_MIB'] = str(args.gpu_margin_mib)
     return env
@@ -635,6 +708,8 @@ def run_campaign(args):
         date=datetime.date.today().isoformat(), mode='dry-run' if dry else 'model',
         scope=('Lifecycle and protocol self-test against the CPU provider double; '
                'no model, numerics or CLI equality' if dry else
+               'Model-backed HTTP qualification: fast answers in agreement with jb decide '
+               '(strict), lifecycle and drain' if args.cuda_math == 'fast' else
                'Model-backed HTTP qualification: CLI-identical answers, lifecycle and drain'),
         seed=args.seed, clients=args.clients, deadline_ms=args.deadline_ms,
         thread_placement=args.placement, build=args.build, model=args.identity,
@@ -642,7 +717,11 @@ def run_campaign(args):
         heavy_request_sha256=hashlib.sha256(slow).hexdigest(),
         rejected_request_sha256=hashlib.sha256(refused).hexdigest(),
         server_loads=0, actions=campaign.actions, passed=False, device=args.device,
-        gpu=campaign.gpu)
+        math=args.cuda_math if args.device == 'cuda' else None, gpu=campaign.gpu)
+    fast = args.cuda_math == 'fast'
+    agreement = Agreement(args.min_label_agreement, args.max_mean_total_variation) \
+        if fast else None
+    expected_via = {}  # decisions: the CLI's System One answer to the translation
     started = time.monotonic()
     expected_sys, expected_dec = {}, {}
 
@@ -653,6 +732,8 @@ def run_campaign(args):
             ref = campaign.reference(name, body)
             if not ref['ok']:
                 raise ValueError(f'jb decide failed on {name}: {ref["stderr"]}')
+            if ref['result'].get('math') != 'strict':
+                raise ValueError('The references must come from a strict jb (--jb)')
             expected_sys[name] = as_systemone(ref['result'])
             cli[name] = ref['seconds']
         for name, body in decisions:
@@ -660,6 +741,7 @@ def run_campaign(args):
             if not ref['ok']:
                 raise ValueError(f'jb decide failed on {name}: {ref["stderr"]}')
             expected_dec[name] = as_decisions(body, ref['result'])
+            expected_via[name] = as_systemone(ref['result'])
             cli[name] = ref['seconds']
         ref = campaign.reference('rejected', refused)
         if ref['ok'] or 'exceeds DiffusionGemma context' not in ref['stderr']:
@@ -679,10 +761,14 @@ def run_campaign(args):
                           failure='The GPU is not idle; no server was started')
             return report
 
-    server = campaign.action('server_start', lambda: start_main(args, key, work))
+    def server_start():
+        started = start_main(args, key, work)
+        # Owned before the action's GPU re-check sees it on the card.
+        campaign.owned.add(started[0].process.pid)
+        return started
+    server = campaign.action('server_start', server_start)
     if server:
         server, command = server
-        campaign.owned.add(server.process.pid)
         report.update(server_loads=1, command=command, startup_seconds=server.startup_seconds)
         client = Client(server.port, key, args.request_timeout)
         sequential = {}
@@ -705,6 +791,12 @@ def run_campaign(args):
                 baseline.update(client.snapshot())
                 if baseline['jb_serving_ready'] != 1 or baseline['jb_serving_jobs_admitted_total']:
                     raise ValueError('Fresh server is not ready and empty')
+                labels = device_labels(baseline)
+                want = dict(kind=args.device, uuid=args.gpu or '')
+                if args.device == 'cuda':
+                    want['math'] = args.cuda_math
+                if any(labels.get(k) != v for k, v in want.items()):
+                    raise ValueError(f'jb_serving_device is {labels}, not {want}')
                 return dict(models=[m.get('name') for m in json.loads(body).get('models', [])])
             campaign.action('health_and_metrics_before', health)
 
@@ -715,7 +807,10 @@ def run_campaign(args):
                     latencies.append(elapsed)
                     timings.append(headers.get('server-timing', ''))
                     sequential[name] = canonical(without_model(response))
-                    if name in expected_sys:
+                    if name in expected_sys and fast:
+                        agreement.add(name, expected_sys[name], without_model(response))
+                        equal += sequential[name] == canonical(expected_sys[name])
+                    elif name in expected_sys:
                         if sequential[name] != canonical(expected_sys[name]):
                             raise ValueError(f'{name}: HTTP answer differs from jb decide:\n'
                                              f'  http {sequential[name][:400]}\n'
@@ -739,12 +834,24 @@ def run_campaign(args):
                     if got != canonical(as_decisions(body, via)):
                         raise ValueError(name + ': /v1/decisions differs from /v1/systemone on its '
                                          'System One translation')
-                    if name in expected_dec:
+                    if name in expected_dec and fast:
+                        agreement.add(name, expected_via[name], without_model(via))
+                        equal += got == canonical(expected_dec[name])
+                    elif name in expected_dec:
                         if got != canonical(expected_dec[name]):
                             raise ValueError(name + ': /v1/decisions differs from jb decide')
                         equal += 1
                 return dict(requests=len(decisions), cli_identical=equal)
             campaign.action('collected_decisions', decisions_route)
+
+            if fast:
+                def fast_agreement():
+                    report['agreement'] = agreement.result()
+                    if not report['agreement']['passed']:
+                        raise ValueError('Fast answers are outside the agreement bounds: '
+                                         + json.dumps(report['agreement']))
+                    return report['agreement']
+                campaign.action('fast_agreement', fast_agreement, skip=no_cli if dry else None)
 
             def concurrent_clients():
                 jobs = [(name, body) for name, body in requests] * args.clients
@@ -959,7 +1066,8 @@ def markdown(report):
     lines += [f'- Host: {p["system"]} {p["release"]} {p["machine"]}, {p["cpu"]}, '
               f'{p["cpus"]} logical CPUs',
               f'- Thread placement: `{json.dumps(report["thread_placement"])}`',
-             f'- Device: {report.get("device", "cpu")}' + (
+             f'- Device: {report.get("device", "cpu")}'
+             + (f', {report["math"]} math' if report.get('math') else '') + (
                  (f' on `{report["gpu"]["uuid"]}`, idle at the start, '
                   f'{report["gpu"]["rechecks"]} re-checks with no foreign process'
                   if report['gpu']['preflight'] else f' on `{report["gpu"]["uuid"]}`, refused: '
@@ -973,6 +1081,15 @@ def markdown(report):
                                            zip(model['shards'], model['weights_sha256']))]
     else:
         lines.append('- Model: none (CPU provider double)')
+    if report.get('agreement'):
+        a = report['agreement']
+        lines += ['', '## Fast agreement with strict', '',
+                  f'{a["decisions"]} decisions against strict `jb decide`: labels agree on '
+                  f'{a["label_agreement"]:.2%} (at least {a["bounds"]["min_label_agreement"]:.0%}), '
+                  f'mean total variation {a["mean_total_variation"]:.4f} (at most '
+                  f'{a["bounds"]["max_mean_total_variation"]}), largest probability difference '
+                  f'{a["max_abs_probability_difference"]:.4f} ({a["largest_difference_at"]}). '
+                  'Agreement, not identity: fast answers are not claimed equal to strict.']
     if report.get('timings'):
         lines += ['', '## Timings (seconds)', '', '| Series | n | p50 | p95 | max |',
                   '| --- | --- | --- | --- | --- |']
@@ -1017,12 +1134,21 @@ def parse(argv=None):
     p.add_argument('--shutdown-timeout', type=int, default=90)
     p.add_argument('--dry-run', action='store_true', help='CPU provider double; no model')
     add_device_arguments(p)
+    p.add_argument('--cuda-math', choices=('strict', 'fast'), default='strict',
+                   help='JB_SERVE_CUDA_MATH: the build\'s math mode (fast is qualified for '
+                   'agreement, not identity)')
+    p.add_argument('--min-label-agreement', type=float, default=0.85,
+                   help='--cuda-math fast: the share of argmax labels equal to strict')
+    p.add_argument('--max-mean-total-variation', type=float, default=0.15,
+                   help='--cuda-math fast: mean total variation from strict')
     p.add_argument('--child', action='store_true', help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     check_device_arguments(p, args)
     if not 0 <= args.seed <= 0xffffffff or not 3 <= args.generated <= 1000 or \
             not 1 <= args.clients <= 64:
         p.error('Invalid seed, request count or client count')
+    if not 0 <= args.min_label_agreement <= 1 or not 0 <= args.max_mean_total_variation <= 1:
+        p.error('Agreement bounds are fractions')
     if sys.platform == 'win32':
         p.error('POSIX only, as jb-serve is')
     if args.dry_run:

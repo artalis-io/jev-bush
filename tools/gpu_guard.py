@@ -9,8 +9,9 @@
 Before a run, the approved GPU must be idle: its UUID answers, no compute
 process uses it, utilization is 0% and at most --max-memory-mib is in use.
 During a run, recheck() refuses any compute process on it that the tool did
-not start. A refusal raises Refused; the tools turn it into a failed receipt
-instead of a skewed one. Reads nvidia-smi only; changes no GPU setting.
+not start; xid_events() reads the card's Xid errors from the kernel log. A
+refusal raises Refused; the tools turn it into a failed receipt instead of a
+skewed one. Reads nvidia-smi and journalctl only; changes no GPU setting.
 
     tools/gpu_guard.py --gpu GPU-…        # the preflight, as JSON; exit 1 if refused
 """
@@ -99,6 +100,41 @@ def recheck(uuid, owned):
         raise Refused('a foreign compute process appeared on the GPU: '
                       + ', '.join(f'{p["name"]} ({p["pid"]})' for p in foreign))
     return s
+
+
+XID = re.compile(r'NVRM: Xid \(PCI:([0-9a-fA-F]+):([0-9a-fA-F]+):([0-9a-fA-F]+)[^)]*\)')
+
+
+def pci_address(text):
+    """(domain, bus, device) from nvidia-smi's 00000000:C1:00.0 or the kernel's 0000:c1:00."""
+    parts = text.strip().split(':')
+    if len(parts) != 3:
+        raise Refused(f'the PCI address {text.strip()!r} is not readable')
+    return int(parts[0], 16), int(parts[1], 16), int(parts[2].split('.')[0], 16)
+
+
+def xid_events(uuid, since):
+    """The kernel log's NVIDIA Xid errors for this card since a wall-clock
+    time (seconds since the epoch), from journalctl -k. Raises Refused when
+    the kernel log cannot be read: an unread log is not a clean one."""
+    if not valid_uuid(uuid):
+        raise Refused('the GPU must be named by its UUID (GPU-…)')
+    card = pci_address(smi('-i', uuid, '--query-gpu=pci.bus_id', '--format=csv,noheader'))
+    tool = shutil.which('journalctl')
+    if not tool:
+        raise Refused('journalctl is not installed; the kernel log is not observable')
+    try:
+        log = subprocess.run([tool, '-k', '--no-pager', '-o', 'short-iso',
+                              '--since', f'@{int(since)}'], capture_output=True, text=True,
+                             check=True, timeout=60).stdout
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as error:
+        raise Refused(f'the kernel log is not observable: {type(error).__name__}') from error
+    events = []
+    for line in log.splitlines():
+        m = XID.search(line)
+        if m and tuple(int(x, 16) for x in m.groups()) == card:
+            events.append(line.strip()[:300])
+    return events
 
 
 def main(argv=None):

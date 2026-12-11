@@ -57,7 +57,10 @@ reconciled from the deltas since the first scrape:
   * every /health/ready probe answered 200 and jb_serving_ready was 1.
 Resource acceptance: least-squares slopes of RSS and descriptor count over the
 samples after the first hour (runs under 2 h, and dry runs: after the first
-20%) must be under 1 MiB/h and 1 fd/h. Then the clients start again and SIGTERM
+20%) must be under 1 MiB/h and 1 fd/h. With --device cuda, the card's memory
+in use (nvidia-smi, at every sample) must be flat the same way, under 16 MiB/h,
+and the kernel log (journalctl -k) must show no NVIDIA Xid error for the card
+from the preflight to the end; a log that cannot be read fails the gate. Then the clients start again and SIGTERM
 is sent under load: every request in flight at that moment must get a complete
 200 (equal to its reference) or 503, the server must exit 0 within its shutdown
 grace plus --shutdown-slack seconds (process teardown), and no other process may
@@ -122,6 +125,7 @@ ROOT = qh.ROOT
 MIB = 1 << 20
 RSS_BOUND_MIB_PER_HOUR = 1.0
 FD_BOUND_PER_HOUR = 1.0
+GPU_BOUND_MIB_PER_HOUR = 16.0  # nvidia-smi reports whole MiB for the card
 DEFAULT_MIX = '0.5,0.35,0.15'  # small, medium, large
 REJECT_TEXT = 'exceeds DiffusionGemma context'
 FORBIDDEN_OUTCOMES = ('deadline', 'backpressure', 'shutdown', 'provider', 'notification')
@@ -794,7 +798,8 @@ def run_soak(args, work, checkpoint):
         report['references'] = dict(source='jb decide', cli_seconds=qh.summary(list(cli.values())))
     if args.device == 'cuda':
         # The card must be idle before the server loads (tools/gpu_guard.py).
-        report['gpu'] = dict(uuid=args.gpu, preflight=qh.gpu_guard.preflight(args.gpu))
+        report['gpu'] = dict(uuid=args.gpu, preflight=qh.gpu_guard.preflight(args.gpu),
+                             since=time.time())  # the Xid window starts here
     report['device'] = args.device
     server, command, limits = start_server(args, key, work)
     report.update(command=command, limits=limits, startup_seconds=server.startup_seconds,
@@ -930,6 +935,17 @@ def run_soak(args, work, checkpoint):
         fds_passed=fds is not None and fds < FD_BOUND_PER_HOUR, gating=not dry,
         summary={k: qh.summary([s[k] for s in samples if s.get(k) is not None])
                  for k in ('rss_bytes', 'pss_bytes', 'fds', 'threads')})
+    if args.device == 'cuda':
+        gpu_slope, gpu_n = trend(samples, args.trend_after_seconds, 'gpu_memory_mib', 1)
+        resources.update(
+            gpu_memory_slope_mib_per_hour=gpu_slope, gpu_samples_used=gpu_n,
+            gpu_memory_passed=gpu_slope is not None and abs(gpu_slope) < GPU_BOUND_MIB_PER_HOUR)
+        resources['summary']['gpu_memory_mib'] = qh.summary(
+            [s['gpu_memory_mib'] for s in samples if s.get('gpu_memory_mib') is not None])
+        try:
+            report['gpu']['xid'] = qh.gpu_guard.xid_events(args.gpu, report['gpu']['since'])
+        except qh.gpu_guard.Refused as error:
+            report['gpu'].update(xid=None, xid_error=str(error))
     report['resources'] = resources
     exercised = {k: soak.kinds.get(k, 0) for k in ('disconnect', 'cancel', 'reject')}
     missing = [k for k, rate in (('disconnect', args.disconnect_rate),
@@ -946,6 +962,9 @@ def run_soak(args, work, checkpoint):
         disturbances_exercised=not missing,
         shutdown=report['shutdown']['passed'],
         resource_trend=(resources['rss_passed'] and resources['fds_passed']) if not dry else None)
+    if args.device == 'cuda':
+        gates['gpu_memory_flat'] = resources['gpu_memory_passed'] if not dry else None
+        gates['no_gpu_xid'] = report['gpu']['xid'] == [] if not dry else None
     report['disturbances_missing'] = missing
     report['disturbances_forced'] = list(soak.forced)
     if not dry and (qh.digest(args.server) != args.build['server']['sha256'] or
@@ -1030,6 +1049,15 @@ def markdown(report):
               f'{fmt(r["fds_slope_per_hour"], 3)}/h (bound {FD_BOUND_PER_HOUR}, '
               f'{"pass" if r["fds_passed"] else "FAIL"})'
               + ('; not gating in a dry run.' if not r['gating'] else '.')]
+    if report.get('device') == 'cuda' and 'gpu_memory_passed' in r:
+        g = report['gpu']
+        lines += ['', f'GPU `{g["uuid"]}`: memory in use {span("gpu_memory_mib", 1, " MiB")}, '
+                  f'trend {fmt(r["gpu_memory_slope_mib_per_hour"], 3)} MiB/h (bound '
+                  f'{GPU_BOUND_MIB_PER_HOUR}, {"pass" if r["gpu_memory_passed"] else "FAIL"}); '
+                  'kernel-log Xid errors for the card: '
+                  + (f'{len(g["xid"])}' if g.get('xid') is not None
+                     else f'not observable ({g.get("xid_error")})')
+                  + ('; not gating in a dry run.' if not r['gating'] else '.')]
     sd = report['shutdown']
     lines += ['', '## Shutdown under load', '',
               f'SIGTERM with {sd["in_flight"]} request(s) in flight: responses '
