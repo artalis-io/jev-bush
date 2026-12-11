@@ -207,8 +207,36 @@ Where the code differs from the proposal above, and why:
   `jb-serve` was called foreign. The fake `nvidia-smi` now lists each tool's
   own servers, as the real one does, and the test caught the bug.
 
-Not yet done: the reserved-GPU runs of milestone 19, and milestone 21 (live
-service checks).
+## Milestone 21 notes
+
+`tools/qualify_service_live.py` (`make qualify-service-live`) runs the four
+checks of §4 on CPU units; none needs the GPU, so they ran outside the reserved
+window ([receipt](../validation/service-live-2026-12-12.md), `core`).
+
+- **Unusable-session exit.** Not with the production binary: a new test
+  program, `test/serve_fault_host.c`, compiles `jb-serve`'s own `serve.c` with
+  the provider double as its only provider, and is installed as a throwaway
+  release's `bin/jb-serve`. Its notify, watchdog and exit paths are
+  `jb-serve`'s. `make serve-fault-check` (in `serving-check`) checks it without
+  systemd. Under the unit: 503, exit 1, `Result=exit-code`, restart after 5.0 s.
+- **Watchdog.** The worker timed out 18 s after SIGSTOP, not 30 s: `jb-serve`
+  pings every half `WatchdogSec`, so the deadline falls between 15 and 30 s
+  after the stop. systemd sends SIGCONT with the SIGTERM, so the stopped worker
+  drained and exited 0; `TimeoutStopSec` and SIGKILL were not needed.
+- **`CPUAffinity=`.** OpenMP binds every thread, the main one included, to one
+  CPU while the model loads, so the main PID's own mask is one CPU. The check
+  reads systemd's applied `CPUAffinity`, every thread's mask (inside the set,
+  covering it) and each thread's last CPU under load. The operations guide's
+  `taskset -cp MAINPID` advice was corrected to `taskset -acp`.
+- **Proxy.** HAProxy 3.2.28 from the official image pinned by digest, in a
+  throwaway container on the host network (decision: no host package). Two
+  units, four clients, each unit drained (2–3 s), restarted and readmitted:
+  every one of 106 answers 200 and identical.
+- **Found on the way.** The first run used a `jb-serve` built without OpenMP
+  (`OMPFLAGS` is opt-in), which made decisions slow enough for queued requests
+  to expire. The tool now refuses a model unit with fewer threads than its set.
+
+Not yet done: the reserved-GPU runs of milestone 19.
 
 ## Questions
 
