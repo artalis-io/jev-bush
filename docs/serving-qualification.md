@@ -158,7 +158,36 @@ or unit of its new instance already exists. The steps:
     inspection and the timer stays armed. The receipt says so.
 
 Not exercised: host reboot and start at boot, the optional `hardening.conf`
-drop-in, watchdog expiry, a release that fails to start, and a bad checksum.
+drop-in, a release that fails to start, and a bad checksum. Watchdog expiry is
+in the live checks below.
+
+## Live service checks (manual)
+
+The same kind of procedure, with `tools/qualify_service_live.py`: throwaway
+instances `live-<8 hex digits>-{a,b,u}`, each installed from a staged
+`make install-serving` tree and activated through `activate.sh` under the
+shipped template, on loopback ports the kernel picked, all removed at the end
+(with cleanup timers armed). It needs Docker for the proxy, and a `jb-serve`
+built with OpenMP:
+
+```sh
+make OMPFLAGS=-fopenmp jb jb-serve
+make OMPFLAGS=-fopenmp qualify-service-live MODEL=/models/DiffusionGemma-26B-A4B-IT-NVFP4 \
+     QUALIFY_SERVICE_CONFIRM=yes-i-own-this-host [QUALIFY_ARGS="--cpus-a 0-15 --cpus-b 16-31"]
+```
+
+| Check | What happens | Passes when |
+| --- | --- | --- |
+| `unusable` | Unit `u` runs the fault host (`test/serve_fault_host.c`: `jb-serve`'s own main over the provider double, never packaged) as its `jb-serve`; a `__poison__` request | 503; the process exits 1 by itself (`Result=exit-code`); a new process starts no sooner than `RestartSec`; a decision succeeds |
+| `affinity` | Units `a` and `b` with a `CPUAffinity=` drop-in each and `OMP_NUM_THREADS` equal to the set's size; both serve decisions for 60 s while every thread's last CPU is sampled | systemd applied each set; every thread's mask is inside its set and together they cover it; no sample outside |
+| `proxy` | HAProxy (the pinned `haproxy:3.2` image, a throwaway container on the host network) with the [operations guide's](serving-operations.md#proxy) backend; four clients send decisions while each unit in turn is set to `drain`, waited idle, restarted, waited ready and set `ready` | Every answer 200 and identical; both units served |
+| `watchdog` | Unit `a`'s worker is SIGSTOPped | Timed out between half of `WatchdogSec` and all of it (`Result=watchdog`); restarted no sooner than `RestartSec`; the same answer afterwards |
+
+The unit's state (`SubState`, `Result`, `NRestarts`, `MainPID`) is polled every
+0.1 s on the monotonic clock, so the times do not depend on the user journal;
+its lines are attached when readable. `--checks` runs a subset. Run from a
+`git archive` with `JB_SOURCE_REVISION=<commit>` so the receipt names the
+source.
 
 ## Benchmark
 

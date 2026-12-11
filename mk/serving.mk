@@ -15,7 +15,7 @@ endif
 
 .PHONY: serving serving-check serving-dependency-check serving-boundary-check \
 	serving-sanitize serving-thread-sanitize serving-options-check http-examples-check \
-	serve-device-check
+	serve-device-check serve-fault-check
 
 serving-dependency-check:
 	$(PYTHON) tools/check_serving_dependencies.py
@@ -90,6 +90,15 @@ $(SERVING_DIR)/serving-http-host: test/serving_http_host.c test/serving_provider
 	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson test/serving_http_host.c apps/serve/serve_log.c \
 	  $(SERVING_LIBS) $(LDFLAGS) $(THREAD_LIBS) $(LDLIBS) -o $@
 
+# jb-serve's own main over the provider double, for the live service checks
+# (tools/qualify_service_live.py: the unusable-session exit under the unit).
+# Never installed or packaged.
+$(SERVING_DIR)/serve-fault-host: test/serve_fault_host.c test/serving_provider.h \
+	$(SERVE_SOURCES) $(SERVE_HEADERS) $(SERVING_LIBS) .build/config
+	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson test/serve_fault_host.c \
+	  $(filter-out apps/serve/serve.c,$(SERVE_SOURCES)) $(SERVING_LIBS) \
+	  $(LDFLAGS) $(HARDEN_EXE_LDFLAGS) $(THREAD_LIBS) $(SERVE_LIBS) $(LDLIBS) -o $@
+
 $(SERVING_DIR)/serve-options-test: test/serve_options.c apps/serve/serve_options.c \
 	apps/serve/serve_options.h .build/config
 	@mkdir -p $(dir $@)
@@ -117,11 +126,16 @@ $(SERVING_DIR)/serve-device-test: test/serve_device.c apps/serve/serve_device.c 
 	$(CC) $(SERVING_CFLAGS) test/serve_device.c apps/serve/serve_device.c $(LDFLAGS) \
 	  $(HARDEN_EXE_LDFLAGS) $(SERVE_LIBS) $(LDLIBS) -o $@
 
+# jb-serve's main over the provider double: notify, watchdog pings and the exit
+# after an unusable session, without systemd (test/serve_fault_host.py).
+serve-fault-check: $(SERVING_DIR)/serve-fault-host
+	$(PYTHON) test/serve_fault_host.py $(SERVING_DIR)/serve-fault-host
+
 serve-device-check: $(SERVING_DIR)/serve-device-test $(SERVING_DIR)/fake-cuda/libcuda.so.1 jb-serve
 	$(PYTHON) test/serve_device.py $(SERVING_DIR)/serve-device-test $(SERVING_DIR)/fake-cuda ./jb-serve
 
 serving-check: $(SERVING_DIR)/serving-test $(SERVING_DIR)/serving-http-host jb-serve \
-	serving-options-check serve-device-check
+	serving-options-check serve-device-check serve-fault-check
 	$(SERVING_DIR)/serving-test
 	$(PYTHON) test/serving_supervisor.py $(SERVING_DIR)/serving-test
 	$(PYTHON) test/serving_http.py $(SERVING_DIR)/serving-http-host

@@ -240,7 +240,7 @@ Design: [CUDA serving qualification](design/cuda-serving.md) (adopted).
 | 18 | GPU reservation guard: `jb-serve` startup identity and memory check; idle guard in the qualification tools | Done, pending review |
 | 19 | CUDA HTTP qualification (strict identity, fast agreement), soak and sweep on reserved GPU 1 | Tools ready; the GPU runs wait for the window |
 | 20 | Release gate GPU steps when the reserved card is idle | Done, pending review |
-| 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | Not started |
+| 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | Done, pending review ([receipt](validation/service-live-2026-12-12.md)) |
 
 ## Decisions
 

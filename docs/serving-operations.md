@@ -373,9 +373,14 @@ unusable; exiting so the process is restarted` and exits 1. Under the unit,
 `Restart=on-failure` starts it again after 5 s; after three starts in 600 s the
 unit stays failed. Outside systemd, any supervisor that restarts on a non-zero
 exit does the same. Until 0.5.0 the process stayed up and unready until the
-watchdog stopped it. The watchdog remains the backstop for a worker that hangs;
-its expiry has not been exercised on a live unit (see
-[serving qualification](serving-qualification.md#service-qualification-manual)).
+watchdog stopped it. The watchdog remains the backstop for a worker that hangs.
+On a live unit ([receipt](validation/service-live-2026-12-12.md)), a SIGSTOPped worker
+timed out 18 s later (between half of `WatchdogSec` and all of it, since
+`jb-serve` pings every half interval); systemd sent SIGTERM with SIGCONT, the
+worker drained and exited 0 without needing SIGKILL, and the unit restarted it
+5 s later with `Result=watchdog`. Both the unusable-session exit and the
+watchdog were exercised under the shipped unit
+([live checks](serving-qualification.md#live-service-checks-manual)).
 
 Exit codes: 0 clean shutdown; 1 startup failure (model, digests, listener), an
 unusable session, or an incomplete shutdown (`Serving stopped with
@@ -504,7 +509,13 @@ CPUAffinity=4-13
 
 `CPUAffinity=` sets the scheduler affinity of the service's processes, which
 needs no privilege, so it works in a user unit. Check it with
-`taskset -cp $(systemctl --user show -p MainPID --value jev-bush@w0)`.
+`systemctl --user show -p CPUAffinity jev-bush@w0` and
+`taskset -acp $(systemctl --user show -p MainPID --value jev-bush@w0)` (every
+thread). With `OMP_PROC_BIND=close` the OpenMP team, the main thread included,
+pins itself to one CPU each while the model loads, so `taskset -cp` on the main
+PID alone shows a single CPU. The places start at the first CPU of the unit's
+set, so without the drop-in every instance's team would start at CPU 0
+(measured in the [live checks](validation/service-live-2026-12-12.md)).
 `AllowedCPUs=` (a cgroup cpuset) needs cpuset delegation to the user manager
 and is not needed here. Outside systemd, `taskset -c 4-13` with the same
 `OMP_*` variables does the same.
@@ -522,7 +533,9 @@ through; `jb-serve` checks it. Balance with:
 - **Pass 529, 503 and `Retry-After` through** unchanged, and do not count them as
   backend failures for passive health checks.
 
-An HAProxy example (not tested by this repository):
+An HAProxy example, as the [live checks](validation/service-live-2026-12-12.md) run it
+(HAProxy 3.2.28; a rolling restart of two units under four clients, every
+answer 200):
 
 ```
 backend jev_bush
@@ -564,7 +577,7 @@ was measured. Remove an instance from rotation before stopping or upgrading it
 | [Soak receipt](validation/serving-soak-2026-12-09.md) | One process, 8 h: answers, accounting, memory and descriptor trend, SIGTERM under load |
 | [Scaling receipt](validation/serving-scaling-2026-12-09.md) | Throughput, latency, memory and startup per shape on one host |
 | `make qualify-service` ([procedure](serving-qualification.md#service-qualification-manual)) | One unit: activation, SIGKILL restart, upgrade and rollback |
+| `make qualify-service-live` ([procedure](serving-qualification.md#live-service-checks-manual), [receipt](validation/service-live-2026-12-12.md)) | Watchdog expiry, the unusable-session exit, `CPUAffinity=` drop-ins, a rolling restart of two units behind HAProxy |
 
-Not exercised anywhere: watchdog expiry, the `hardening.conf` drop-in, a
-`CPUAffinity=` drop-in, several units behind a proxy, reboot and start at boot,
+Not exercised anywhere: the `hardening.conf` drop-in, reboot and start at boot,
 and a cold page cache.

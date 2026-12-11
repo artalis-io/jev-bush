@@ -15,6 +15,7 @@
 #   make qualify-http MODEL=/models/dg THREADS=32
 #   make qualify-http-dry-run                       # no model: the CPU fake
 #   make qualify-service MODEL=/models/dg THREADS=32 QUALIFY_SERVICE_CONFIRM=yes-i-own-this-host
+#   make qualify-service-live MODEL=/models/dg QUALIFY_SERVICE_CONFIRM=yes-i-own-this-host
 #   make benchmark-serving MODEL=/models/dg THREADS=16 PROCESSES=2 CLIENTS=1,2,4
 #   make soak-serving MODEL=/models/dg THREADS=32 [HOURS=8]
 #   make soak-serving-dry-run                       # about 15 s, the CPU fake
@@ -29,7 +30,7 @@ CLIENTS ?= 1,2,4
 
 .PHONY: qualify-http qualify-http-dry-run qualify-service benchmark-serving \
 	qualify-model-arguments soak-serving soak-serving-dry-run scaling-sweep scaling-sweep-dry-run \
-	gpu-guard-check
+	gpu-guard-check qualify-service-live service-live-check
 
 qualify-model-arguments:
 	@test -n "$(MODEL)" || { echo 'MODEL=/path/to/checkpoint is required' >&2; exit 2; }
@@ -55,6 +56,19 @@ qualify-service: qualify-model-arguments
 	$(PYTHON) tools/qualify_service.py --yes-i-own-this-host --model "$(MODEL)" \
 	  --threads $(THREADS) --report $(QUALIFY_DIR)/service-qualification-$(QUALIFY_DATE).json \
 	  $(QUALIFY_ARGS)
+
+# Watchdog expiry, the unusable-session exit (the fault host), CPUAffinity=
+# drop-ins and a rolling restart behind HAProxy (docker), on throwaway user
+# units; Linux with a user systemd manager. Threads follow the affinity sets, so
+# build jb-serve with OpenMP first (make OMPFLAGS=-fopenmp jb-serve).
+qualify-service-live: $(SERVING_DIR)/serve-fault-host
+	@test -n "$(MODEL)" || { echo 'MODEL=/path/to/checkpoint is required' >&2; exit 2; }
+	@test "$(QUALIFY_SERVICE_CONFIRM)" = yes-i-own-this-host || { \
+	  echo 'Set QUALIFY_SERVICE_CONFIRM=yes-i-own-this-host to install throwaway user services' >&2; \
+	  exit 2; }
+	$(PYTHON) tools/qualify_service_live.py --yes-i-own-this-host --model "$(MODEL)" \
+	  --fault-host $(SERVING_DIR)/serve-fault-host \
+	  --report $(QUALIFY_DIR)/service-live-$(QUALIFY_DATE).json $(QUALIFY_ARGS)
 
 benchmark-serving: qualify-model-arguments jb-serve
 	$(PYTHON) tools/benchmark_serving.py --model "$(MODEL)" --threads $(THREADS) \
@@ -90,6 +104,10 @@ gpu-guard-check: $(SERVING_DIR)/serving-http-host
 	$(PYTHON) test/gpu_guard.py $(SERVING_DIR)/serving-http-host
 
 # The dry runs exercise the tools in `make check` (serving-check, mk/serving.mk).
-serving-check: soak-serving-dry-run scaling-sweep-dry-run gpu-guard-check
+# The live checks' host-independent parts (no systemd, no model).
+service-live-check:
+	$(PYTHON) test/qualify_service_live.py
+
+serving-check: soak-serving-dry-run scaling-sweep-dry-run gpu-guard-check service-live-check
 
 endif
