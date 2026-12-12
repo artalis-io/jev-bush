@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis
 # Adapted from inkleberry 319b0c3 tools/run_cuda_smoke.py (the idle-GPU guard);
 # shared-component candidate. Adapted: a library for the qualification tools
-# with a run-time re-check that allows the tool's own servers; no Windows
+# with a run-time re-check that allows the tool's own servers and a settle
+# period for the utilization reading after them; no Windows
 # desktop reservation; does not start the child itself.
 """Idle-GPU guard for qualification on a reserved card (docs/design/cuda-serving.md §2).
 
@@ -78,18 +79,30 @@ def state(uuid):
                 driver=fields[5], processes=processes)
 
 
-def preflight(uuid, max_memory_mib=IDLE_MEMORY_MIB):
-    """The approved card is idle; returns the reading for the receipt."""
-    s = state(uuid)
-    if s['processes']:
-        raise Refused(f'the GPU has {len(s["processes"])} compute process(es): '
-                      + ', '.join(f'{p["name"]} ({p["pid"]})' for p in s['processes']))
-    if s['utilization_percent'] != 0:
-        raise Refused(f'the GPU is {s["utilization_percent"]}% busy')
-    if s['memory_used_mib'] > max_memory_mib:
-        raise Refused(f'{s["memory_used_mib"]} MiB of GPU memory is in use '
+def preflight(uuid, max_memory_mib=IDLE_MEMORY_MIB, settle_seconds=0):
+    """The approved card is idle; returns the reading for the receipt.
+
+    Utilization is nvidia-smi's average over its last sample period, so right
+    after a tool's own servers exit it can still show their work. With
+    settle_seconds, a busy or occupied reading is read again once a second
+    for up to that long before it is refused. A compute process is refused at
+    once."""
+    deadline = time.monotonic() + settle_seconds
+    while True:
+        s = state(uuid)
+        if s['processes']:
+            raise Refused(f'the GPU has {len(s["processes"])} compute process(es): '
+                          + ', '.join(f'{p["name"]} ({p["pid"]})' for p in s['processes']))
+        if s['utilization_percent'] != 0:
+            reason = f'the GPU is {s["utilization_percent"]}% busy'
+        elif s['memory_used_mib'] > max_memory_mib:
+            reason = (f'{s["memory_used_mib"]} MiB of GPU memory is in use '
                       f'(at most {max_memory_mib} when idle)')
-    return s
+        else:
+            return s
+        if time.monotonic() >= deadline:
+            raise Refused(reason)
+        time.sleep(1)
 
 
 def recheck(uuid, owned):

@@ -549,8 +549,11 @@ def sweep(args, work):
             answers = answers_by_shape.setdefault(shape, {})
             servers, infos = [], []
             if report['gpu']:
-                # Idle before each shape: the previous shape's servers have exited.
-                report['gpu']['preflights'].append(gpu_guard.preflight(args.gpu))
+                # Idle before each shape: the previous shape's servers have
+                # exited, but the utilization reading can still show their work.
+                settle = 30 if report['gpu']['preflights'] else 0
+                report['gpu']['preflights'].append(
+                    gpu_guard.preflight(args.gpu, settle_seconds=settle))
             for index in range(processes):
                 cpus = [c['cpu'] for c in cores[index * threads:(index + 1) * threads]] \
                     if not args.dry_run or len(cores) >= args.budget_cores else []
