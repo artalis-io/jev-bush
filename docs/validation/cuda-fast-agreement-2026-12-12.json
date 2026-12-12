@@ -1,0 +1,14 @@
+{
+  "rows": 40,
+  "decisions": 200,
+  "identical_answer_objects": 0,
+  "argmax_agreement": 0.9,
+  "mean_total_variation": 0.09058437798588395,
+  "max_abs_probability_difference": 0.5891816266149958,
+  "largest_difference_at": "row 1 (agent_trace_observability_000001) outcome",
+  "bounds": {
+    "min_label_agreement": 0.85,
+    "max_mean_total_variation": 0.15
+  },
+  "passed": true
+}

@@ -1,0 +1,441 @@
+{
+  "format_version": 1,
+  "tool": "tools/qualify_http.py",
+  "date": "2026-12-12",
+  "mode": "model",
+  "scope": "Model-backed HTTP qualification: CLI-identical answers, lifecycle and drain",
+  "seed": 6006,
+  "clients": 4,
+  "deadline_ms": 50,
+  "thread_placement": {
+    "OMP_PROC_BIND": "close",
+    "OMP_PLACES": "cores",
+    "OMP_NUM_THREADS": "32"
+  },
+  "build": {
+    "git_revision": "3cbc21a",
+    "git_dirty": null,
+    "git_modified_files": 0,
+    "version": "0.5.1",
+    "compiler": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "server": {
+      "path": "/data/scratch/jb-m19-3cbc21a/strict/jb-serve",
+      "sha256": "3b07f29c6f8a75fd42716d353e3c9e0ae3b606712c28e973ddec12e6c7f9f5b8",
+      "version": "Jev Bush serving 0.5.1"
+    },
+    "platform": {
+      "system": "Linux",
+      "release": "7.2.15-76070215-generic",
+      "machine": "x86_64",
+      "cpu": "AMD Ryzen Threadripper 9980X 64-Cores",
+      "cpus": 128,
+      "python": "3.12.3"
+    },
+    "jb": {
+      "path": "/data/scratch/jb-m19-3cbc21a/strict/jb",
+      "sha256": "1be3c60a9ca7086435a249e2774d2c70fc1db25af371a4c004c4500acc645231",
+      "version": "Jev Bush 0.5.1 -- Please clap.",
+      "selftest": "{\"selftest\":\"ok\",\"kernels\":\"avx512-exact\",\"accelerator\":\"cuda\"}"
+    }
+  },
+  "model": {
+    "directory": "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+    "shards": [
+      "model-00001-of-00002.safetensors",
+      "model-00002-of-00002.safetensors"
+    ],
+    "golden_fixture_checkpoint": "nvidia/DiffusionGemma-26B-A4B-IT-NVFP4",
+    "tokenizer_sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
+    "weights_sha256": [
+      "24f1257810848d296cc42fd2f6186c8dd6c2a562482c4c1bc8463a087a2c6554",
+      "5015731988fbfc21042032ed9ea4c9af335bfe70bcd7529d09b8f2438d5fdd0e"
+    ]
+  },
+  "requests": {
+    "example": "c2d4bb60236f7ad1770b4b5fbd827dfd4b756b302b66c96b6091a09e641ddc99",
+    "generated-0": "a2a49cab6d7cb1c7afd381ec54f13e2a4f335212a6ece3dd1b9137ef37299b46",
+    "generated-1": "390d1b19235d837a10f8d465476edcff99cd05630f1f4f6f2b95dba99c45e3b6",
+    "generated-2": "b15e50f26d50dc11c41948b77ffb9b8bccbd7c64f4e14f02427a3d7540c93c01",
+    "generated-3": "4ceef07668c2f80465ce7da58b0fc224566b8236207b75ecb40e422a344594f3",
+    "generated-4": "9f64c6096de69708ab37c7ee3a521c06f62855159e661df09af0eade3f42aea9",
+    "generated-5": "883f62596d1f5c87a51a81792aa0efff605cfd1e3055541863f15ae8bdffd292",
+    "generated-6": "9e6c1588258f9f4b3c458959a11d416e40fa1e632239cc68c0903614baccaf23",
+    "generated-7": "e10ced8ecf6b9bc123586e7fc1d16474922868a4004548f131177d6f5d5bca26",
+    "generated-8": "6e29c12feff994b95236fa6792a5050fdda843c04ab712a56b9516eed99c2e05",
+    "generated-9": "e62162a784231fb80db829797c1dd0c5bc8e261879b1a8d8c65796c05c486462",
+    "generated-10": "a4fe68c5f1699c495c734ccf1972d5c7058b8d594b13cd1de3259477186e2646",
+    "generated-11": "b97111982078bd1cd3c2c72a088c879b6a110831a73f2b5df80a106da8da53be"
+  },
+  "heavy_request_sha256": "320e9d0da23cdb4c5c5120c9536865c6d062cd54d65c2431b490c51fb320afe6",
+  "rejected_request_sha256": "c98bfa01021bccbf68357fcd330e1f929d7141b38ce6821fa04b6ba746cd04da",
+  "server_loads": 2,
+  "actions": [
+    {
+      "name": "cli_reference",
+      "status": "passed",
+      "detail": {
+        "requests": 16,
+        "rejected_by_cli": "jb: prompt exceeds DiffusionGemma context"
+      },
+      "seconds": 90.740619
+    },
+    {
+      "name": "gpu_preflight",
+      "status": "passed",
+      "detail": {
+        "uuid": "GPU-e5f713d1-46ae-9f99-c16d-65de9e9df32a",
+        "name": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+      },
+      "seconds": 0.097888
+    },
+    {
+      "name": "server_start",
+      "status": "passed",
+      "detail": {
+        "port": 46309,
+        "startup_seconds": 46.00227111997083
+      },
+      "seconds": 46.003099
+    },
+    {
+      "name": "health_and_metrics_before",
+      "status": "passed",
+      "detail": {
+        "models": [
+          "openjev-latest",
+          "diffusiongemma-26b"
+        ]
+      },
+      "seconds": 0.024543
+    },
+    {
+      "name": "collected_systemone",
+      "status": "passed",
+      "detail": {
+        "requests": 13,
+        "repeated": 13,
+        "cli_identical": 13,
+        "server_timing_example": "model;dur=292.8, server;dur=0.1, total;dur=292.9"
+      },
+      "seconds": 6.748314
+    },
+    {
+      "name": "collected_decisions",
+      "status": "passed",
+      "detail": {
+        "requests": 3,
+        "cli_identical": 3
+      },
+      "seconds": 1.874583
+    },
+    {
+      "name": "concurrent_clients",
+      "status": "passed",
+      "detail": {
+        "clients": 4,
+        "requests": 52
+      },
+      "seconds": 13.300016
+    },
+    {
+      "name": "reject_library_400",
+      "status": "passed",
+      "detail": {
+        "status": 400,
+        "detail": "prompt exceeds DiffusionGemma context"
+      },
+      "seconds": 0.266889
+    },
+    {
+      "name": "unauthorized_403_401",
+      "status": "passed",
+      "detail": {
+        "missing:/v1/systemone": 403,
+        "missing:/metrics": 403,
+        "wrong:/v1/systemone": 401,
+        "wrong:/metrics": 401
+      },
+      "seconds": 0.026715
+    },
+    {
+      "name": "disconnect_before_headers",
+      "status": "passed",
+      "detail": {
+        "cancelled": 1
+      },
+      "seconds": 0.474674
+    },
+    {
+      "name": "queued_disconnect",
+      "status": "passed",
+      "detail": {
+        "running_status": 200,
+        "cancelled": 1
+      },
+      "seconds": 2.16253
+    },
+    {
+      "name": "metrics_after",
+      "status": "passed",
+      "detail": {
+        "admitted": 91.0,
+        "retired": 91.0,
+        "deltas": {
+          "jb_serving_jobs_admitted_total": 91.0,
+          "jb_serving_jobs_retired_total": 91.0,
+          "jb_http_requests_total": 128.0,
+          "jb_serving_jobs_total{outcome=\"ok\"}": 88.0,
+          "jb_serving_jobs_total{outcome=\"cancelled\"}": 2.0,
+          "jb_serving_jobs_total{outcome=\"rejected\"}": 1.0,
+          "jb_http_errors_total{status=\"400\"}": 1.0,
+          "jb_http_errors_total{status=\"401\"}": 2.0,
+          "jb_http_errors_total{status=\"403\"}": 2.0
+        }
+      },
+      "seconds": 0.004511
+    },
+    {
+      "name": "sigterm_drain",
+      "status": "failed",
+      "error": "ValueError: In-flight request got no HTTP answer during drain: Remote end closed connection without response",
+      "seconds": 0.476605
+    },
+    {
+      "name": "deadline_504",
+      "status": "failed",
+      "error": "ValueError: Deadline instance exited -15",
+      "seconds": 46.569708
+    }
+  ],
+  "passed": false,
+  "device": "cuda",
+  "math": "strict",
+  "gpu": {
+    "uuid": "GPU-e5f713d1-46ae-9f99-c16d-65de9e9df32a",
+    "preflight": {
+      "time": 1797058030.164,
+      "uuid": "GPU-e5f713d1-46ae-9f99-c16d-65de9e9df32a",
+      "name": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition",
+      "memory_used_mib": 26,
+      "memory_total_mib": 97887,
+      "utilization_percent": 0,
+      "driver": "620.70.10",
+      "processes": []
+    },
+    "rechecks": 13,
+    "last": {
+      "time": 1797058149.105,
+      "uuid": "GPU-e5f713d1-46ae-9f99-c16d-65de9e9df32a",
+      "name": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition",
+      "memory_used_mib": 26,
+      "memory_total_mib": 97887,
+      "utilization_percent": 12,
+      "driver": "620.70.10",
+      "processes": []
+    }
+  },
+  "command": [
+    "/data/scratch/jb-m19-3cbc21a/strict/jb-serve",
+    "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+    "0"
+  ],
+  "startup_seconds": 46.00227111997083,
+  "metrics_before": {
+    "jb_http_retained_responses": 0.0,
+    "jb_serving_ready": 1.0,
+    "jb_serving_prefix_cache_enabled": 0.0,
+    "jb_serving_active_jobs": 0.0,
+    "jb_serving_queued_jobs": 0.0,
+    "jb_serving_retained_jobs": 0.0,
+    "jb_serving_queue_capacity": 8.0,
+    "jb_serving_retained_capacity": 16.0,
+    "jb_serving_jobs_admitted_total": 0.0,
+    "jb_serving_jobs_retired_total": 0.0,
+    "jb_serving_input_tokens_total": 0.0,
+    "jb_serving_prefill_tokens_total": 0.0,
+    "jb_serving_prefix_reused_tokens_total": 0.0,
+    "jb_serving_prefix_reuse_requests_total": 0.0,
+    "jb_serving_prefix_clears_total": 0.0,
+    "jb_http_requests_total": 5.0,
+    "jb_http_decision_requests_total": 0.0,
+    "jb_http_responses_completed_total": 0.0,
+    "jb_http_responses_aborted_total": 0.0,
+    "jb_http_result_limits_total": 0.0,
+    "jb_http_observation_dropped_total": 0.0,
+    "jb_serving_jobs_total{outcome=\"ok\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"cancelled\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"deadline\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"backpressure\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"shutdown\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"provider\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"notification\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"rejected\"}": 0.0,
+    "jb_http_errors_total{status=\"400\"}": 0.0,
+    "jb_http_errors_total{status=\"401\"}": 0.0,
+    "jb_http_errors_total{status=\"403\"}": 0.0,
+    "jb_http_errors_total{status=\"415\"}": 0.0,
+    "jb_http_errors_total{status=\"422\"}": 0.0,
+    "jb_http_errors_total{status=\"503\"}": 0.0,
+    "jb_http_errors_total{status=\"504\"}": 0.0,
+    "jb_http_errors_total{status=\"529\"}": 0.0,
+    "jb_serving_prefill_seconds_total": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.1\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"1\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"5\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"30\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"120\"}": 0.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"+Inf\"}": 0.0,
+    "jb_serving_queue_wait_seconds_sum": 0.0,
+    "jb_serving_queue_wait_seconds_count": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.1\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"1\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"5\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"30\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"120\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"+Inf\"}": 0.0,
+    "jb_serving_first_output_seconds_sum": 0.0,
+    "jb_serving_first_output_seconds_count": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.1\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"1\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"5\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"30\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"120\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"+Inf\"}": 0.0,
+    "jb_serving_run_seconds_sum": 0.0,
+    "jb_serving_run_seconds_count": 0.0,
+    "jb_serving_device{kind=\"cuda\",uuid=\"GPU-e5f713d1-46ae-9f99-c16d-65de9e9df32a\",math=\"strict\"}": 1.0
+  },
+  "metrics_after": {
+    "jb_http_retained_responses": 0.0,
+    "jb_serving_ready": 1.0,
+    "jb_serving_prefix_cache_enabled": 0.0,
+    "jb_serving_active_jobs": 0.0,
+    "jb_serving_queued_jobs": 0.0,
+    "jb_serving_retained_jobs": 0.0,
+    "jb_serving_queue_capacity": 8.0,
+    "jb_serving_retained_capacity": 16.0,
+    "jb_serving_jobs_admitted_total": 91.0,
+    "jb_serving_jobs_retired_total": 91.0,
+    "jb_serving_input_tokens_total": 41137.0,
+    "jb_serving_prefill_tokens_total": 16542.0,
+    "jb_serving_prefix_reused_tokens_total": 0.0,
+    "jb_serving_prefix_reuse_requests_total": 0.0,
+    "jb_serving_prefix_clears_total": 0.0,
+    "jb_http_requests_total": 133.0,
+    "jb_http_decision_requests_total": 93.0,
+    "jb_http_responses_completed_total": 89.0,
+    "jb_http_responses_aborted_total": 2.0,
+    "jb_http_result_limits_total": 0.0,
+    "jb_http_observation_dropped_total": 0.0,
+    "jb_serving_jobs_total{outcome=\"ok\"}": 88.0,
+    "jb_serving_jobs_total{outcome=\"cancelled\"}": 2.0,
+    "jb_serving_jobs_total{outcome=\"deadline\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"backpressure\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"shutdown\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"provider\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"notification\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"rejected\"}": 1.0,
+    "jb_http_errors_total{status=\"400\"}": 1.0,
+    "jb_http_errors_total{status=\"401\"}": 2.0,
+    "jb_http_errors_total{status=\"403\"}": 2.0,
+    "jb_http_errors_total{status=\"415\"}": 0.0,
+    "jb_http_errors_total{status=\"422\"}": 0.0,
+    "jb_http_errors_total{status=\"503\"}": 0.0,
+    "jb_http_errors_total{status=\"504\"}": 0.0,
+    "jb_http_errors_total{status=\"529\"}": 0.0,
+    "jb_serving_prefill_seconds_total": 13.53901,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.001\"}": 39.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.01\"}": 39.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"0.1\"}": 40.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"1\"}": 91.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"5\"}": 91.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"30\"}": 91.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"120\"}": 91.0,
+    "jb_serving_queue_wait_seconds_bucket{le=\"+Inf\"}": 91.0,
+    "jb_serving_queue_wait_seconds_sum": 38.2112633,
+    "jb_serving_queue_wait_seconds_count": 91.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"0.1\"}": 0.0,
+    "jb_serving_first_output_seconds_bucket{le=\"1\"}": 57.0,
+    "jb_serving_first_output_seconds_bucket{le=\"5\"}": 88.0,
+    "jb_serving_first_output_seconds_bucket{le=\"30\"}": 88.0,
+    "jb_serving_first_output_seconds_bucket{le=\"120\"}": 88.0,
+    "jb_serving_first_output_seconds_bucket{le=\"+Inf\"}": 88.0,
+    "jb_serving_first_output_seconds_sum": 62.7495599,
+    "jb_serving_first_output_seconds_count": 88.0,
+    "jb_serving_run_seconds_bucket{le=\"0.001\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.01\"}": 0.0,
+    "jb_serving_run_seconds_bucket{le=\"0.1\"}": 1.0,
+    "jb_serving_run_seconds_bucket{le=\"1\"}": 89.0,
+    "jb_serving_run_seconds_bucket{le=\"5\"}": 90.0,
+    "jb_serving_run_seconds_bucket{le=\"30\"}": 90.0,
+    "jb_serving_run_seconds_bucket{le=\"120\"}": 90.0,
+    "jb_serving_run_seconds_bucket{le=\"+Inf\"}": 90.0,
+    "jb_serving_run_seconds_sum": 24.7570051,
+    "jb_serving_run_seconds_count": 90.0,
+    "jb_serving_device{kind=\"cuda\",uuid=\"GPU-e5f713d1-46ae-9f99-c16d-65de9e9df32a\",math=\"strict\"}": 1.0
+  },
+  "http_requests": 136,
+  "deadline_command": [
+    "/data/scratch/jb-m19-3cbc21a/strict/jb-serve",
+    "--serve"
+  ],
+  "elapsed_seconds": 209.77913136803545,
+  "timings": {
+    "cli_seconds": {
+      "count": 16,
+      "minimum": 5.091052199946716,
+      "maximum": 5.770309631945565,
+      "mean": 5.41325033067551,
+      "p50": 5.38823792594485,
+      "p95": 5.770309631945565,
+      "p99": 5.770309631945565
+    },
+    "systemone_seconds": {
+      "count": 13,
+      "minimum": 0.21224819705821574,
+      "maximum": 0.3212431469000876,
+      "mean": 0.2615424051630096,
+      "p50": 0.25755856884643435,
+      "p95": 0.3212431469000876,
+      "p99": 0.3212431469000876
+    },
+    "concurrent_seconds": {
+      "count": 52,
+      "minimum": 0.26866821595467627,
+      "maximum": 1.156811183085665,
+      "mean": 0.990763576181892,
+      "p50": 1.0183868608437479,
+      "p95": 1.111182144843042,
+      "p99": 1.156811183085665
+    }
+  },
+  "executed": [
+    "cli_reference",
+    "gpu_preflight",
+    "server_start",
+    "health_and_metrics_before",
+    "collected_systemone",
+    "collected_decisions",
+    "concurrent_clients",
+    "reject_library_400",
+    "unauthorized_403_401",
+    "disconnect_before_headers",
+    "queued_disconnect",
+    "metrics_after",
+    "sigterm_drain",
+    "deadline_504"
+  ],
+  "skipped": [],
+  "failed": [
+    "sigterm_drain",
+    "deadline_504"
+  ]
+}

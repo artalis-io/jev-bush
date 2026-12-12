@@ -221,6 +221,18 @@ Where the code differs from the proposal above, and why:
   sends SIGTERM to `jb-serve`'s own `main` after a passing device check and
   requires exit 0. It fails with -15 on the old order, on Linux and macOS.
 
+The reserved-GPU runs of milestone 19 ran on 12 December 2026 on `core` GPU 1
+([receipts](../validation/README.md#cuda-serving-12-december-2026-060-milestone-19)).
+Strict and fast qualification, the 40-row agreement, the 4-hour soak and the
+sweep passed. Throughput is 1.5–1.7 decisions/s at every shape, so on one
+card more processes add queueing and device memory (18.9 GB each), not
+throughput.
+
+- **The sweep's idle check read the tool's own work.** Right after the 2x32
+  servers exited, nvidia-smi still read the card 1% busy and the sweep refused
+  4x16. The preflight now re-reads for up to 30 s between shapes; a compute
+  process is still refused at once.
+
 ## Milestone 21 notes
 
 `tools/qualify_service_live.py` (`make qualify-service-live`) runs the four
@@ -249,8 +261,6 @@ window ([receipt](../validation/service-live-2026-12-12.md), `core`).
 - **Found on the way.** The first run used a `jb-serve` built without OpenMP
   (`OMPFLAGS` is opt-in), which made decisions slow enough for queued requests
   to expire. The tool now refuses a model unit with fewer threads than its set.
-
-Not yet done: the reserved-GPU runs of milestone 19.
 
 ## Questions
 
