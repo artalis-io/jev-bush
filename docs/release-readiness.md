@@ -3,8 +3,8 @@
 <!-- Copied from inkleberry 23eecb5 docs/release-readiness.md; shared-component candidate.
      Adapted: one row per Jev Bush claim; no GPU, profile, context or model-quality rows. -->
 
-Evidence index reviewed **9 December 2026**, for the v0.5.0 candidate (roadmap
-milestones 8–12). It lists the evidence that exists. It does not qualify every commit,
+Evidence index reviewed **12 December 2026**, for the v0.6.0 candidate (roadmap
+milestones 8–22). It lists the evidence that exists. It does not qualify every commit,
 host or thread placement. Each receipt names its source revision, checkpoint
 and tokenizer digests, compiler, CPU and placement. A release candidate must
 match those inputs or be qualified again. Phase 7's release record points here.
@@ -15,7 +15,10 @@ release gate and the HTTP qualification passed on `core` with the pinned
 checkpoint ([receipts](validation/README.md)). The systemd service drill passed
 the same day on `core`. For 0.5.0, `jb-serve` passed an eight-hour soak, a
 process-scaling sweep measured throughput and memory per shape, and the
-pull-based release gate ran unattended on a signed pre-release.
+pull-based release gate ran unattended on a signed pre-release. For 0.6.0,
+`jb-serve` on a reserved CUDA GPU passed strict and fast HTTP qualification, a
+four-hour soak and a sizing sweep on 12 December 2026, and the live service
+checks passed under the shipped unit.
 
 ## Claims
 
