@@ -206,6 +206,20 @@ Where the code differs from the proposal above, and why:
   `server_start` before it had recorded the new server as its own, so its own
   `jb-serve` was called foreign. The fake `nvidia-smi` now lists each tool's
   own servers, as the real one does, and the test caught the bug.
+- **SIGTERM killed a CUDA `jb-serve` instead of draining it.** The first
+  strict run on GPU 1 (2026-12-12, from `3cbc21a`) failed `sigterm_drain` (the
+  in-flight request got no answer) and `deadline_504` (the instance exited
+  -15). `main` ran the startup device check before blocking SIGTERM and SIGINT,
+  and the driver's `cuInit` starts threads of its own. Those threads kept the
+  signals unblocked, so the kernel could deliver SIGTERM to one of them, and
+  its default action ended the process before `jb_serve_signals` saw it. The
+  CPU receipts could not show it: no thread exists before the mask there.
+  Inkleberry blocks the signals before it loads its provider; the device check
+  is Jev Bush's (milestone 18). `main` now blocks them first. The fake driver
+  starts a thread in `cuInit` (`JB_FAKE_CUDA_THREAD=1`) and the fault host can
+  report a CUDA model (`JB_FAULT_HOST_CUDA=1`), so `make serve-fault-check`
+  sends SIGTERM to `jb-serve`'s own `main` after a passing device check and
+  requires exit 0. It fails with -15 on the old order, on Linux and macOS.
 
 ## Milestone 21 notes
 
