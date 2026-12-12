@@ -42,7 +42,10 @@ static jb_status jb_fault_model_load(jb_infer_model *m, const jb_infer_source_v1
     return JB_OK;
 }
 
-/* A CPU model in the build's math mode, so jb-serve's placement check passes. */
+/* JB_FAULT_HOST_CUDA=1: a CUDA build and a model on the device, so
+ * JB_SERVE_DEVICE=cuda runs the device check against the fake driver
+ * (test/fake_cuda.c). Otherwise a CPU model. Either way in the build's math
+ * mode, so jb-serve's placement check passes. */
 static jb_status jb_fault_model_info(jb_infer_model *m, jb_infer_model_info_v1 *out,
                                      jb_infer_error_v1 *e) {
     jb_status status = jb_serving_test_model(m, out, e);
@@ -51,7 +54,7 @@ static jb_status jb_fault_model_info(jb_infer_model *m, jb_infer_model_info_v1 *
 #else
     out->strict_math = 1;
 #endif
-    out->accelerator = jb_serve_bytes("none");
+    out->accelerator = jb_serve_bytes(getenv("JB_FAULT_HOST_CUDA") ? "cuda" : "none");
     out->cpu_backend = jb_serve_bytes("fault-host");
     return status;
 }
@@ -84,6 +87,8 @@ jb_status jb_infer_get_api(uint32_t major, uint32_t min_minor, const void **out)
         return JB_INFER_ABI_MISMATCH;
     if (!jb_fault_api.struct_size) {
         jb_serving_test_init(&jb_fault_provider);
+        if (getenv("JB_FAULT_HOST_CUDA"))
+            jb_fault_provider.features |= JB_INFER_CAP_ACCELERATOR;
         jb_fault_api = jb_serving_test_api;
         jb_fault_api.defaults = jb_fault_defaults;
         jb_fault_api.model_create = jb_fault_model_create;
