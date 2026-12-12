@@ -360,17 +360,22 @@ int main(int argc, char **argv) {
         if (getenv("JB_SERVE_DEVICE") && jb_serve_options_device(&options, accelerator))
             return 2;
     }
-    if (service || options.device_set) {
-        int refused = jb_serve_device_start(&options);
-        if (refused)
-            return refused;
-    }
+    /* Blocked before anything starts a thread: the CUDA driver starts its own
+     * in cuInit (the device check), and a thread that left SIGTERM unblocked
+     * would take it with the default action, killing the process instead of
+     * draining it. Every thread inherits this mask; only jb_serve_signals
+     * waits for the two signals. */
     sigset_t signals;
     sigemptyset(&signals);
     sigaddset(&signals, SIGTERM);
     sigaddset(&signals, SIGINT);
     if (pthread_sigmask(SIG_BLOCK, &signals, NULL))
         return 1;
+    if (service || options.device_set) {
+        int refused = jb_serve_device_start(&options);
+        if (refused)
+            return refused;
+    }
     jb_serve_host host = {0};
     host.api = table;
     host.options = &options;

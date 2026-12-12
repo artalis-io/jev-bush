@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
 /* A stand-in for libcuda.so.1 and libnvrtc.so, built only for
- * test/serve_device.py and found through the library search path. Every
+ * test/serve_device.py and test/serve_fault_host.py, and found through the
+ * library search path. Every
  * answer comes from JB_FAKE_CUDA_* variables; JB_FAKE_CUDA_FAIL names one
  * entry point that fails. Records nothing and touches no device. */
+#define _POSIX_C_SOURCE 200809L
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #if defined(__GNUC__)
 #define JB_FAKE_EXPORT __attribute__((visibility("default")))
@@ -25,7 +29,21 @@ static long fake_number(const char *name, long fallback) {
 
 static int fake_context, fake_retained;
 
+static void *fake_driver_thread(void *unused) {
+    (void)unused;
+    for (;;)
+        pause();
+    return NULL;
+}
+
+/* JB_FAKE_CUDA_THREAD=1: like the real driver, cuInit leaves a thread of its
+ * own running, with the caller's signal mask. */
 JB_FAKE_EXPORT int cuInit(unsigned flags) {
+    if (fake_number("JB_FAKE_CUDA_THREAD", 0)) {
+        pthread_t thread;
+        if (pthread_create(&thread, NULL, fake_driver_thread, NULL) || pthread_detach(thread))
+            return 1;
+    }
     return flags || fake_fails("cuInit");
 }
 

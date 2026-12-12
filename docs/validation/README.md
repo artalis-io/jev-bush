@@ -66,6 +66,43 @@ NVFP4 checkpoint:
 
 The serving benchmark is optional and has no receipt.
 
+## CUDA serving, 12 December 2026 (0.6.0, milestone 19)
+
+On `core`, GPU 1 (`GPU-e5f713d1-…`, RTX PRO 6000 Blackwell Max-Q, driver
+620.70.10) reserved for the runs, with the vLLM service on the host stopped
+through `hsctl` for the window. Built from `git archive` of the named commit
+with `-DJB_CUDA` and OpenMP; strict unless marked fast (`-ffast-math`). The
+commits after `ce690cc` on the branch changed only formal metadata, tests and
+the sweep's idle check.
+
+- [Strict HTTP qualification](http-qualification-2026-12-12-cuda-strict.md)
+  (`ce690cc`): every `jb-serve` answer on the GPU equals `jb decide` byte for
+  byte; lifecycle, drain and deadline. 14 of 14 actions passed.
+- [Fast HTTP qualification](http-qualification-2026-12-12-cuda-fast.md)
+  (`ce690cc`): 15 of 15 actions; fast against strict over 34 decisions, label
+  agreement 0.941, mean total variation 0.030, largest difference 0.165.
+- [Fast agreement, 40 rows](cuda-fast-agreement-2026-12-12.json) (`ce690cc`):
+  `tools/compare_answers.py` on `jb eval` of the first 40 OpenJev test rows,
+  strict against fast build on the GPU: 200 decisions, label agreement 0.900,
+  mean total variation 0.091, largest difference 0.589 (bounds 0.85 and 0.15).
+  The same figures as the 11 December measurement. Passed.
+- [Soak, 4 h](serving-soak-2026-12-12-cuda.md) (`ce690cc`): 22,495 client
+  decisions at 1.56/s with four clients, all nine gates passed; device memory
+  flat (trend 0.000 MiB/h), no Xid errors.
+- [Sizing sweep](serving-scaling-2026-12-12-cuda.md) (`cb0e7eb`): 1x64, 2x32
+  and 4x16 at 64 cores, 18.9 GB of device memory per process. Throughput is
+  1.5–1.7 decisions/s at every shape. Recommended
+  2 × 32 threads, one client per process. Passed.
+- **Failed, kept.** [Strict](http-qualification-2026-12-12-cuda-strict-3cbc21a.md)
+  and [fast](http-qualification-2026-12-12-cuda-fast-3cbc21a.md) HTTP
+  qualification from `3cbc21a` failed `sigterm_drain` and `deadline_504`:
+  SIGTERM killed the CUDA server instead of draining it, because the driver's
+  own thread, started in `cuInit` before `jb-serve` blocked the signal, took
+  it. Fixed in `ce690cc`. The [first sweep](serving-scaling-2026-12-12-cuda-ce690cc.md)
+  measured 1x64 and 2x32, then refused 4x16 because nvidia-smi still read the
+  card 1% busy after the sweep's own servers exited; fixed in `cb0e7eb` with a
+  settle period.
+
 ## 0.5.0 serving qualification
 
 - [Serving soak, 8 December 2026](serving-soak-2026-12-08.md): **Failed** on

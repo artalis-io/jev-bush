@@ -53,6 +53,11 @@ if any(a.startswith('--query-compute-apps') for a in sys.argv):
     print('\\n'.join(state['apps'] + later + own))
 elif any(a == '--query-gpu=pci.bus_id' for a in sys.argv):
     print(state.get('bus', '00000000:C1:00.0'))
+elif isinstance(state['gpu'], list):  # successive readings; the last one stays
+    print(state['gpu'][0])
+    if len(state['gpu']) > 1:
+        state['gpu'].pop(0)
+        json.dump(state, open(path, 'w'))
 else:
     print(state['gpu'])
 '''
@@ -239,6 +244,19 @@ class Guard(unittest.TestCase):
                     gpu_guard.preflight(UUID)
         self.card(gpu_row(used='900'))
         self.assertEqual(gpu_guard.preflight(UUID, max_memory_mib=1024)['memory_used_mib'], 900)
+
+    def test_preflight_waits_for_the_reading_to_settle(self):
+        """Just after the tool's own servers exit, utilization can still read 1%."""
+        self.card([gpu_row(util='1'), gpu_row(util='1', used='900'), gpu_row()])
+        with self.assertRaisesRegex(gpu_guard.Refused, '1% busy'):
+            gpu_guard.preflight(UUID)
+        self.assertEqual(gpu_guard.preflight(UUID, settle_seconds=10)['utilization_percent'], 0)
+        self.card([gpu_row(util='1')])
+        with self.assertRaisesRegex(gpu_guard.Refused, '1% busy'):
+            gpu_guard.preflight(UUID, settle_seconds=1.5)
+        self.card(gpu_row(util='1'), [f'{UUID}, 4242, vllm, 89000'])
+        with self.assertRaisesRegex(gpu_guard.Refused, 'compute process'):
+            gpu_guard.preflight(UUID, settle_seconds=60)  # at once, not after a minute
 
     def test_other_cards_do_not_count(self):
         """vLLM on the other card leaves the approved one idle."""

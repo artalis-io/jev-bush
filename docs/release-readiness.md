@@ -29,6 +29,7 @@ pull-based release gate ran unattended on a signed pre-release.
 | **Service qualification.** The `jev-bush@` user service installs, passes `--check-config`, notifies READY/STATUS, restarts after a crash, activates a second release and rolls back through `deploy/activate.sh`. Live (0.6.0): a hung worker is ended by the watchdog and restarted; a worker whose session became unusable exits 1 and is restarted; `CPUAffinity=` drop-ins confine each unit's threads; two units behind HAProxy restart in turn with no failed request | `make qualify-service …` (`tools/qualify_service.py`) and `make qualify-service-live …` (`tools/qualify_service_live.py`), run by hand on a Linux host with a user systemd manager | Done: [service-qualification-2026-12-08](validation/service-qualification-2026-12-08.md) and [service-live-2026-12-12](validation/service-live-2026-12-12.md) on `core` | Reboot and boot-time start, the hardening drop-in, failed-start rollback; the unusable-session exit runs `jb-serve`'s main over the provider double, not the production binary |
 | **Benchmark.** Decision throughput, latency and memory per process for several processes at a fixed core budget with explicit `OMP_*` placement | `make scaling-sweep MODEL=…` (`tools/benchmark_serving.py --sweep`) | Done: [serving-scaling-2026-12-09](validation/serving-scaling-2026-12-09.md), 60 cores on `core` beside a vLLM service | Figures for other hosts, core budgets or request mixes; points with queue-wait or deadline 504s |
 | **Soak.** Eight hours of a disturbed load mix (disconnects, cancellations, overload bursts, over-context requests): every answer equals `jb decide`, accounting is exact, readiness holds, memory and descriptors do not grow, SIGTERM under load is clean | `make soak-serving MODEL=… THREADS=…` (`tools/soak_serving.py`); its dry run is in `make serving-check` | Done: [serving-soak-2026-12-09](validation/serving-soak-2026-12-09.md); the first run is kept as Failed ([serving-soak-2026-12-08](validation/serving-soak-2026-12-08.md), a tool rule) | Longer runs; several processes under soak; other hosts |
+| **CUDA serving (0.6.0).** `JB_SERVE_DEVICE=cuda` on a reserved GPU: strict answers equal `jb decide` byte for byte; fast agrees with strict within the bounds of the [CUDA design](design/cuda-serving.md#3-evidence); a 4-hour soak with flat device memory and no Xid errors; a sizing sweep | `make qualify-http`, `soak-serving` and `scaling-sweep` with `--device cuda --gpu UUID`; `tools/compare_answers.py`; `tools/gpu_guard.py` | Done: [CUDA receipts, 12 December 2026](validation/README.md#cuda-serving-12-december-2026-060-milestone-19) on `core` GPU 1; the first strict and fast runs are kept as Failed (SIGTERM killed the server) | Other cards, drivers or hosts; several GPUs; soaks longer than 4 hours; fast answers identical to strict |
 | **Unattended release gate.** For tags signed by the maintainer key only: the model-backed gate and `qualify-http` run on the qualification host with no operator, and the receipts are uploaded to the release | `tools/release_gate.py`, [deploy/release-gate](../deploy/release-gate/README.md), `test/release_gate.py` in `make check` | Done: [model-release-v0.5.0-rc1](validation/model-release-v0.5.0-rc1.md), [model-release-v0.5.0](validation/model-release-v0.5.0.md), [model-release-v0.5.1](validation/model-release-v0.5.1.md) | Host availability; a second qualification host |
 
 ## Status meanings
@@ -46,9 +47,10 @@ pull-based release gate ran unattended on a signed pre-release.
   fixture and the established results in `benchmarks/`.
 - Serving on anything but loopback HTTP/1.1. There is no TLS, HTTP/2,
   pipelining or tenant isolation; one key is one trust domain.
-- CUDA serving. `JB_SERVE_DEVICE=cuda` fails closed and is tested against a
-  fake driver, but is not yet qualified on a GPU (0.6.0, milestone 19); CUDA is
-  qualified in the library only.
+- CUDA serving beyond one card on `core`: the receipts cover one RTX PRO 6000
+  Blackwell with driver 620.70.10, a 4-hour soak of one process, and no GPU
+  release-gate run yet. Fast CUDA answers agree with strict within bounds; they
+  are not identical.
 - Windows or macOS as service targets. macOS runs `jb-serve` for development
   only.
 - Host provisioning, reboot recovery and OS policy. These belong to the

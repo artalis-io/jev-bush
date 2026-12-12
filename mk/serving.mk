@@ -117,7 +117,7 @@ endif
 
 $(SERVING_DIR)/fake-cuda/libcuda.so.1: test/fake_cuda.c .build/config
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(WARNFLAGS) $(FAKE_CUDA_FLAGS) test/fake_cuda.c -o $@
+	$(CC) $(CFLAGS) $(WARNFLAGS) $(FAKE_CUDA_FLAGS) test/fake_cuda.c $(THREAD_LIBS) -o $@
 	cp $@ $(dir $@)libnvrtc.so
 
 $(SERVING_DIR)/serve-device-test: test/serve_device.c apps/serve/serve_device.c \
@@ -128,8 +128,8 @@ $(SERVING_DIR)/serve-device-test: test/serve_device.c apps/serve/serve_device.c 
 
 # jb-serve's main over the provider double: notify, watchdog pings and the exit
 # after an unusable session, without systemd (test/serve_fault_host.py).
-serve-fault-check: $(SERVING_DIR)/serve-fault-host
-	$(PYTHON) test/serve_fault_host.py $(SERVING_DIR)/serve-fault-host
+serve-fault-check: $(SERVING_DIR)/serve-fault-host $(SERVING_DIR)/fake-cuda/libcuda.so.1
+	$(PYTHON) test/serve_fault_host.py $(SERVING_DIR)/serve-fault-host $(SERVING_DIR)/fake-cuda
 
 serve-device-check: $(SERVING_DIR)/serve-device-test $(SERVING_DIR)/fake-cuda/libcuda.so.1 jb-serve
 	$(PYTHON) test/serve_device.py $(SERVING_DIR)/serve-device-test $(SERVING_DIR)/fake-cuda ./jb-serve

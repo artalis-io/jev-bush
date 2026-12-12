@@ -200,7 +200,10 @@ class Examples(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn('attempt 1: 503; retrying in 2.00 s', r.stderr)
         self.assertIn('connection failed', r.stderr)
-        self.assertRegex(r.stderr, r'failed: connection failed after \d+ attempt\(s\)')
+        # Whether the last refused connection or the budget ends the run is
+        # timing: a slow host can have too little budget left for one more try.
+        self.assertRegex(r.stderr, r'failed: (connection failed|time budget exhausted) '
+                                   r'after \d+ attempt\(s\)')
         self.assertLess(elapsed, 6 + 2)
 
     def test_openai_sdk(self):
