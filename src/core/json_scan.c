@@ -279,6 +279,19 @@ JB_INTERNAL const char *json_decode(const char *j, const JTok *t, char *out, siz
     return json_utf8_valid(out, *length) ? NULL : "invalid UTF-8";
 }
 
+/* A long key is cut at a byte; drop a character cut in half. */
+static void json_message_trim(char *s) {
+    size_t n = strlen(s), k = n;
+    while (k && ((unsigned char)s[k - 1] & 0xc0) == 0x80 && n - k < 3)
+        k--;
+    if (k && (unsigned char)s[k - 1] >= 0xc0) {
+        unsigned char lead = (unsigned char)s[k - 1];
+        size_t want = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+        if (n - (k - 1) < want)
+            s[k - 1] = 0;
+    }
+}
+
 static int json_compare(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
@@ -358,6 +371,7 @@ static int json_check_keys(JsonParser *p) {
                 if (!strcmp(keys[i - 1], keys[i])) {
                     snprintf(scan->message, sizeof scan->message, "duplicate JSON object key: %s",
                              keys[i]);
+                    json_message_trim(scan->message);
                     status = -1;
                     break;
                 }

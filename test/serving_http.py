@@ -376,6 +376,39 @@ class Behaviour(unittest.TestCase):
                                     content_type='application/x-www-form-urlencoded')
         self.assertEqual(status, 200, data)
 
+    def test_echoed_text_is_cut_between_characters(self):
+        """M2 (audit 2026-12-13): user text echoed in an error is cut by code
+        points and the raw body is shown as valid UTF-8, so the client gets
+        its 400 or 422, never 503 'request memory'."""
+        host = self.host()
+        long = 'a' * 199 + 'é'
+        question = {'name': 'q', 'type': 'predicate', 'instructions': 'x'}
+        cases = [
+            ('/v1/systemone', self.systemone(model=long), 'application/json', 400, long),
+            ('/v1/decisions', {'model': long, 'input': 'x', 'questions': [question]},
+             'application/json', 400, long),
+            ('/v1/decisions', {'model': 'jev-latest', 'input': 'x', 'questions': [
+                dict(question, type='a' * 47 + 'é')]}, 'application/json', 400, 'a' * 47 + 'é'),
+            ('/v1/decisions', {'model': 'jev-latest', 'questions': [question], 'input': [
+                {'role': 'a' * 99 + 'é', 'content': 'x'}]}, 'application/json', 400,
+             'a' * 99 + 'é'),
+            ('/v1/decisions', {'model': 'jev-latest', 'input': 'x', 'questions': [
+                dict(question, name=long), dict(question, name=long)]}, 'application/json', 400,
+             long),
+            ('/v1/systemone', b'\xff\xfe not text', 'text/plain', 422, '\ufffd\ufffd not text'),
+            ('/v1/systemone', ('a' * 499 + 'é' + 'tail').encode(), 'text/plain', 422,
+             'a' * 499 + 'é'),
+        ]
+        for path, body, content_type, status, shown in cases:
+            with self.subTest(path=path, body=str(body)[:40]):
+                body = json.dumps(body, ensure_ascii=False).encode() if isinstance(body, dict) \
+                    else body
+                got, headers, data = host.request('POST', path, body,
+                                                  {'Content-Type': content_type})
+                self.assertEqual(got, status, data)
+                self.assertNotIn('retry-after', headers)
+                self.assertIn(shown, data.decode())
+
     def test_ambiguous_bodies(self):
         host = self.host()
         duplicate = b'{"model":"jev-latest","state":"a","state":"b","questions":{"q":{"type":"noul"}}}'

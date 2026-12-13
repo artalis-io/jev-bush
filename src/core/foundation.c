@@ -62,6 +62,20 @@ static void jb_forbid_parallel(const char *a, const char *b) {
     }
 }
 
+/* snprintf cuts at a byte; drop a character it cut in half, so a message
+ * that names user text stays valid UTF-8 for the JSON that carries it. */
+static void jb_message_trim(char *s) {
+    size_t n = strlen(s), k = n;
+    while (k && ((unsigned char)s[k - 1] & 0xc0) == 0x80 && n - k < 3)
+        k--;
+    if (k && (unsigned char)s[k - 1] >= 0xc0) {
+        unsigned char lead = (unsigned char)s[k - 1];
+        size_t want = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+        if (n - (k - 1) < want)
+            s[k - 1] = 0;
+    }
+}
+
 JB_INTERNAL JB_NORETURN void die(const char *s) {
     jb_forbid_parallel(s, NULL);
     if (jb_error_frame) {
@@ -69,6 +83,7 @@ JB_INTERNAL JB_NORETURN void die(const char *s) {
          * overlapping snprintf is undefined and glibc empties it. */
         if (s != jb_error_message)
             snprintf(jb_error_message, sizeof jb_error_message, "%s", s);
+        jb_message_trim(jb_error_message);
         longjmp(jb_error_frame->jump, 1);
     }
     fprintf(stderr, "jb: %s\n", s);
@@ -81,6 +96,7 @@ JB_INTERNAL JB_NORETURN void die2(const char *a, const char *b) {
         /* Either part may alias jb_error_message; format into a copy first. */
         char message[sizeof jb_error_message];
         snprintf(message, sizeof message, "%s: %s", a, b);
+        jb_message_trim(message);
         memcpy(jb_error_message, message, sizeof message);
         longjmp(jb_error_frame->jump, 1);
     }

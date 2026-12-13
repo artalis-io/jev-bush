@@ -65,6 +65,40 @@ static void jb_openjev_pop(jb_openjev_errors *e) {
     e->loc.depth--;
 }
 
+/* The length of one valid UTF-8 sequence at s, or 0. */
+static size_t jb_openjev_utf8_sequence(const unsigned char *s, size_t n) {
+    if (!n)
+        return 0;
+    if (s[0] < 0x80)
+        return 1;
+    size_t more = s[0] >= 0xf0 ? 3 : s[0] >= 0xe0 ? 2 : s[0] >= 0xc2 ? 1 : 0;
+    if (!more || s[0] > 0xf4 || n <= more)
+        return 0;
+    uint32_t v = s[0] & (0x7f >> more);
+    for (size_t k = 1; k <= more; k++) {
+        if ((s[k] & 0xc0) != 0x80)
+            return 0;
+        v = v << 6 | (s[k] & 0x3f);
+    }
+    if ((more == 2 && v < 0x800) || (more == 3 && v < 0x10000) || v > 0x10ffff ||
+        (v >= 0xd800 && v <= 0xdfff))
+        return 0;
+    return more + 1;
+}
+
+/* Bytes in the first `points` code points of valid UTF-8, as Python slices a
+ * string: echoed text is never cut inside a character, which yyjson would
+ * refuse to write. */
+static size_t jb_openjev_points(const char *text, size_t n, size_t points) {
+    const unsigned char *s = (const unsigned char *)text;
+    size_t at = 0;
+    while (at < n && points--) {
+        size_t k = jb_openjev_utf8_sequence(s + at, n - at);
+        at += k ? k : 1;
+    }
+    return at;
+}
+
 /* OpenJev echoes a trimmed copy of the offending value. */
 static yyjson_mut_val *jb_openjev_trim(yyjson_mut_doc *doc, yyjson_val *v, unsigned depth) {
     if (!v)
@@ -343,11 +377,11 @@ static int jb_openjev_tag(jb_openjev_errors *e, yyjson_val *q, const char *const
         if (yyjson_equals_str(type, tags[i]))
             return (int)i;
     e->unknown_tag = true;
-    char message[256];
-    char tag[64] = "";
+    char message[512];
+    char tag[4 * 48 + 1] = ""; /* 48 code points */
     if (yyjson_is_str(type))
         snprintf(tag, sizeof tag, "%.*s",
-                 (int)(yyjson_get_len(type) > 48 ? 48 : yyjson_get_len(type)),
+                 (int)jb_openjev_points(yyjson_get_str(type), yyjson_get_len(type), 48),
                  yyjson_get_str(type));
     snprintf(message, sizeof message,
              "Input tag '%s' found using 'type' does not match any of the expected tags: %s", tag,
@@ -587,7 +621,15 @@ static void jb_openjev_repr(char *out, size_t capacity, const char *s, size_t n)
     out[used++] = quote;
     for (size_t i = 0; i < n && used + 6 < capacity; i++) {
         unsigned char c = (unsigned char)s[i];
-        if (c == '\\' || c == (unsigned char)quote) {
+        size_t k = c >= 0x80 ? jb_openjev_utf8_sequence((const unsigned char *)s + i, n - i) : 0;
+        if (k) {
+            /* A whole character or nothing, so the result stays UTF-8. */
+            if (used + k + 2 > capacity)
+                break;
+            memcpy(out + used, s + i, k);
+            used += k;
+            i += k - 1;
+        } else if (c == '\\' || c == (unsigned char)quote) {
             out[used++] = '\\';
             out[used++] = (char)c;
         } else if (c == '\n' || c == '\r' || c == '\t') {
@@ -608,9 +650,9 @@ static bool jb_openjev_semantic(const jb_openjev_policy *p, uint32_t route, yyjs
                                 jb_openjev_reply *reply, bool *refused) {
     *refused = true;
     if (!jb_openjev_accepted_model(p, model)) {
-        char message[256];
+        char message[4 * 200 + 32];
         snprintf(message, sizeof message, "Unknown model: %.*s",
-                 (int)(yyjson_get_len(model) > 200 ? 200 : yyjson_get_len(model)),
+                 (int)jb_openjev_points(yyjson_get_str(model), yyjson_get_len(model), 200),
                  yyjson_get_str(model));
         return jb_openjev_error(p, route, 400, "api_usage_error", message, reply);
     }
@@ -989,7 +1031,8 @@ static bool jb_openjev_decisions(const jb_openjev_policy *p, yyjson_val *root, j
     if (e->count || e->oom)
         return true;
     /* to_systemone: semantic errors carry their location as OpenAI's param. */
-    char message[512], param[96], name[256];
+    /* Names are shown as up to 200 code points, each up to 4 bytes. */
+    char message[1024], param[96], name[4 * 200 + 8];
     yyjson_mut_doc *doc = yyjson_mut_doc_new(p->alc);
     if (!doc)
         return false;
@@ -1006,9 +1049,9 @@ static bool jb_openjev_decisions(const jb_openjev_policy *p, yyjson_val *root, j
         yyjson_arr_foreach(input, i, count, m) {
             yyjson_val *role = yyjson_obj_get(m, "role");
             if (!yyjson_equals_str(role, "user")) {
-                char shown[160];
+                char shown[4 * 100 + 8];
                 jb_openjev_repr(shown, sizeof shown, yyjson_get_str(role),
-                                yyjson_get_len(role) > 100 ? 100 : yyjson_get_len(role));
+                                jb_openjev_points(yyjson_get_str(role), yyjson_get_len(role), 100));
                 snprintf(message, sizeof message, "input messages must have role 'user', not %s",
                          shown);
                 snprintf(param, sizeof param, "input.%zu.role", i);
@@ -1064,7 +1107,7 @@ static bool jb_openjev_decisions(const jb_openjev_policy *p, yyjson_val *root, j
             at = k;
     if (at < named) {
         jb_openjev_repr(name, sizeof name, names[at].text,
-                        names[at].bytes > 200 ? 200 : names[at].bytes);
+                        jb_openjev_points(names[at].text, names[at].bytes, 200));
         snprintf(message, sizeof message, "question names must be unique: %s", name);
         snprintf(param, sizeof param, "questions.%zu.name", repeat);
         p->alc->free(p->alc->ctx, names);
@@ -1104,8 +1147,8 @@ static bool jb_openjev_decisions(const jb_openjev_policy *p, yyjson_val *root, j
                         !memcmp(keys[a].text, keys[b].text, keys[a].bytes)) {
                         if (yyjson_is_str(qname))
                             jb_openjev_repr(name, sizeof name, yyjson_get_str(qname),
-                                            yyjson_get_len(qname) > 200 ? 200
-                                                                        : yyjson_get_len(qname));
+                                            jb_openjev_points(yyjson_get_str(qname),
+                                                              yyjson_get_len(qname), 200));
                         else
                             snprintf(name, sizeof name, "%zu", i);
                         snprintf(message, sizeof message,
@@ -1215,7 +1258,21 @@ bool jb_openjev_request(const jb_openjev_policy *p, uint32_t route, const void *
         yyjson_mut_obj_add_str(d, item, "type", "model_attributes_type");
         yyjson_mut_obj_add_val(d, item, "loc", loc);
         yyjson_mut_obj_add_str(d, item, "msg", jb_openjev_object_message);
-        yyjson_mut_obj_add_strncpy(d, item, "input", body ? body : "", bytes > 500 ? 500 : bytes);
+        /* The first 500 code points of the raw body; a byte that is not valid
+         * UTF-8 is shown as U+FFFD, as Python decodes with errors="replace". */
+        char shown[4 * 500];
+        size_t used = 0;
+        const unsigned char *raw = (const unsigned char *)(body ? body : "");
+        for (size_t at = 0, points = 0; at < bytes && points < 500; points++) {
+            size_t k = jb_openjev_utf8_sequence(raw + at, bytes - at);
+            if (k)
+                memcpy(shown + used, raw + at, k);
+            else
+                memcpy(shown + used, "\xef\xbf\xbd", 3);
+            used += k ? k : 3;
+            at += k ? k : 1;
+        }
+        yyjson_mut_obj_add_strncpy(d, item, "input", shown, used);
         reply->status = 422;
         bool ok = jb_openjev_write(p, d, reply);
         yyjson_mut_doc_free(d);

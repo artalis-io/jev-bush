@@ -158,9 +158,38 @@ static void test_non_finite_numbers(void) {
     jb_release(n.out.p);
 }
 
+/* ── M2: library messages that name user text stay valid UTF-8 ──────── */
+
+static void duplicate_long_key(void *arg) {
+    int count;
+    JTok *t = json_tokens(arg, strlen(arg), &count);
+    jb_release(t);
+}
+
+static void die_with_long_name(void *arg) {
+    die2("cannot open", arg);
+}
+
+static void test_messages_stay_utf8(void) {
+    /* A key or name long enough that the 256-byte message ends inside "é". */
+    for (int pad = 220; pad < 250; pad++) {
+        char key[300], json[700];
+        memset(key, 'k', (size_t)pad);
+        snprintf(key + pad, sizeof key - (size_t)pad, "\xc3\xa9\xc3\xa9\xc3\xa9");
+        snprintf(json, sizeof json, "{\"%s\":1,\"%s\":2}", key, key);
+        const char *message = run(duplicate_long_key, json);
+        CHECK(message && strstr(message, "duplicate JSON object key"), "duplicate refused");
+        CHECK(message && json_utf8_valid(message, strlen(message)), "pad %d: valid UTF-8", pad);
+        message = run(die_with_long_name, key);
+        CHECK(message && json_utf8_valid(message, strlen(message)), "die2 pad %d: valid UTF-8",
+              pad);
+    }
+}
+
 int main(void) {
     test_nvfp4_experts();
     test_non_finite_numbers();
+    test_messages_stay_utf8();
     if (failures) {
         fprintf(stderr, "%d internal check(s) failed\n", failures);
         return 1;
