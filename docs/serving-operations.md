@@ -175,6 +175,7 @@ the process restarts.
 | `jb_serving_input_tokens_total`, `jb_serving_prefill_tokens_total`, `jb_serving_prefill_seconds_total` | counter | Work done |
 | `jb_serving_prefix_*` | gauge, counters | Prefix cache, only with `JB_SERVE_PREFIX_CACHE=1` |
 | `jb_serving_device{kind,uuid,math}` | gauge | Always 1: `cpu` or `cuda`, the GPU UUID, `strict` or `fast` |
+| `jb_serving_build_info{kernels,event_backend}` | gauge | Always 1: the library's CPU kernel tier (`avx512-exact`, `neon`, …) and Keel's event backend (`epoll`, `kqueue`, …) |
 
 ### Alerts
 
@@ -470,7 +471,10 @@ for a GPU never answers from the CPU
 - **Development mode** (`jb-serve MODEL PORT`) keeps the library's own choice
   unless `JB_SERVE_DEVICE` is set, which then applies as above.
 
-`/metrics` reports the device as `jb_serving_device{kind,uuid,math}`.
+`/metrics` reports the device as `jb_serving_device{kind,uuid,math}`, and the
+CPU kernel tier and Keel event backend as
+`jb_serving_build_info{kernels,event_backend}`; the same appear in the startup
+`{"type":"build",…}` line on stderr.
 
 ## Several processes behind a proxy
 

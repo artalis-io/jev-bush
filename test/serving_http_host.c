@@ -9,6 +9,11 @@
 #include <serving/jb_transport_keel.h>
 #include <signal.h>
 
+/* The Keel event backend linked, from the Makefile. */
+#ifndef JB_KEEL_BACKEND
+#define JB_KEEL_BACKEND "unknown"
+#endif
+
 static jb_http_observation jb_http_test_observations[512];
 static size_t jb_http_test_observation_count;
 
@@ -161,6 +166,8 @@ int main(int argc, char **argv) {
     c.device = getenv("JB_HTTP_TEST_DEVICE");
     c.device_uuid = getenv("JB_HTTP_TEST_DEVICE_UUID");
     c.math = getenv("JB_HTTP_TEST_MATH");
+    c.kernels = "provider-double";
+    c.event_backend = JB_KEEL_BACKEND;
     c.observe = jb_http_test_observe;
     if (key) {
         c.authorize = jb_http_test_authorize;

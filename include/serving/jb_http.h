@@ -98,6 +98,10 @@ typedef struct {
      * bytes, identity ASCII) and math "strict" or "fast" (default unknown).
      * /metrics reports them as jb_serving_device{kind,uuid,math} 1. */
     const char *device, *device_uuid, *math;
+    /* Optional, copied identity strings (<=24 bytes): the library's CPU kernel
+     * tier and the transport's event backend, reported as
+     * jb_serving_build_info{kernels,event_backend} 1 ("unknown" when unset). */
+    const char *kernels, *event_backend;
     /* Optional loop-only sink: copy the borrowed record, return promptly without
      * reentry. Zero accepts; nonzero drops and increments a bounded-cardinality
      * metric. Sink failure must not alter request admission/execution. */

@@ -250,6 +250,12 @@ jobs:
         if: matrix.math == 'strict'
         run: make serving-sanitize
 
+      # The same suites over Keel's completion model (pollcomp); readiness is
+      # the default and what jb-serve qualifies.
+      - name: Serving over Keel's completion backend under ASan + UBSan
+        if: matrix.math == 'strict'
+        run: make serving-completion-sanitize
+
       # The CLI root frame releases tracked allocations on rejected requests.
       - name: Malformed requests (leak-checked)
         env:

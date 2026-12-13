@@ -145,3 +145,23 @@ No sanitizer report appeared in any run.
 - io_uring and IOCP.
 - A GPU run of the serving stack beyond the 0.6.0 receipts.
 - Root-causing AX1 inside Keel.
+
+## Follow-up, 13 December 2026
+
+**AX1 is the adapter's, not Keel's.** The adapter was instrumented on `core`
+(Linux pollcomp). Every cancel that misreported a response arrived with
+`finishing=1 ended=1 pending=0`. The response was finished, its terminal chunk
+accepted, and Keel held no output. Only the adapter's own `kl_async_complete`,
+which runs on the next tick, was still to come. Keel behaved as documented.
+Inkleberry's adapter has the same shape (its AX44-2) and needs the same fix.
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| AX1 | `jb_keel_cancel` retires a response that is finishing, ended and drained as completed. That is `jb_keel_complete`'s own test, and still exactly one `closed` per response | On `core`, Linux pollcomp under GCC ASan/UBSan: HTTP 23 of 23 (19 before), and the probe records `completed: 6` (3 before). Epoll unchanged |
+| AX2 | `test_disconnect_cancels` reads the event backend from `/metrics`. It expects prompt cancellation where Keel advertises prompt hangup detection; elsewhere it expects the decision to retire and the next request to succeed | macOS pollcomp: HTTP 23 of 23 (22 before) |
+| AX3 | `jb_http_config` gains `kernels` and `event_backend`. `/metrics` reports `jb_serving_build_info{kernels,event_backend}`. `jb-serve` logs `{"type":"build",…}` at startup. The Makefile records Keel's backend (`BACKEND`, else epoll on Linux, kqueue elsewhere) | `test/serving_http.py` checks the metric |
+| AX4 | `docs/serving.md` ("Event backends"), `docs/serving-operations.md` and the release-readiness matrix say readiness is the qualified backend. `make serving-completion-sanitize`, now in CI on Linux, runs the serving, HTTP, example and `jb-mcp` suites over pollcomp | macOS: passes under ASan/UBSan |
+
+The formal source maps record the review: no modelled state, transition, guard
+or exported table changed.
+

@@ -31,8 +31,15 @@ typedef struct {
     const jb_infer_api_v1 *api;
     jb_serve_options *options;
     bool service, fast_math;
+    char kernels[25]; /* the library's CPU kernel tier, from the model info */
     jb_http_server *http;
 } jb_serve_host;
+
+/* The Keel event backend this build links, from the Makefile (BACKEND, or the
+ * platform's default readiness backend). */
+#ifndef JB_KEEL_BACKEND
+#define JB_KEEL_BACKEND "unknown"
+#endif
 
 static void *jb_serve_allocate(void *context, size_t bytes) {
     (void)context;
@@ -210,6 +217,11 @@ static void *jb_serve_worker(void *context) {
         JB_INFER_INIT(info);
         status = a->model_info(model, &info, &error);
         h->fast_math = !status && !info.strict_math;
+        if (!status && info.cpu_backend.data && info.cpu_backend.bytes &&
+            info.cpu_backend.bytes < sizeof h->kernels) {
+            memcpy(h->kernels, info.cpu_backend.data, (size_t)info.cpu_backend.bytes);
+            h->kernels[info.cpu_backend.bytes] = 0;
+        }
         if (!status && (h->service || h->options->device_set))
             status = jb_serve_placement(h, &info);
     }
@@ -437,6 +449,14 @@ int main(int argc, char **argv) {
     config.device = options.cuda ? "cuda" : "cpu";
     config.device_uuid = options.cuda ? options.gpu_uuid : NULL;
     config.math = host.fast_math ? "fast" : "strict";
+    config.kernels = host.kernels[0] ? host.kernels : NULL;
+    config.event_backend = JB_KEEL_BACKEND;
+    /* What answers, before the first request: tier, device, math and event model. */
+    fprintf(stderr,
+            "{\"type\":\"build\",\"kernels\":\"%s\",\"device\":\"%s\",\"math\":\"%s\","
+            "\"event_backend\":\"%s\"}\n",
+            host.kernels[0] ? host.kernels : "unknown", config.device, config.math,
+            JB_KEEL_BACKEND);
     config.observe = jb_serve_log_observe;
     config.observation_context = log;
     config.deadline_ns = (uint64_t)options.deadline_ms * 1000000;

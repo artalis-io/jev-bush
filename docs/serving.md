@@ -146,6 +146,27 @@ than 64 are rejected (Python keeps the last key, the library the first); a
 request as sent, while OpenJev hashes its re-serialized model, so `samples > 1`
 answers are reproducible per server rather than equal across the two.
 
+### Event backends
+
+`jb-serve` runs on Keel, built with Keel's default readiness backend: epoll on
+Linux, kqueue on macOS. That is the backend every qualification receipt used,
+and the only one supported for service. `BACKEND=pollcomp` builds Keel's
+portable completion backend instead; `make serving-completion-sanitize` (in CI
+on Linux) runs the serving, HTTP, example and `jb-mcp` suites over it under
+ASan/UBSan, so the completion path stays equivalent, but it is not qualified
+for service. io_uring and IOCP are neither built nor tested.
+
+One difference is by design: Keel detects a client's hangup promptly on epoll,
+kqueue and Linux poll or pollcomp. On pollcomp elsewhere it checks suspended
+connections once a second, so a short decision may finish before a
+disconnected client is seen; it is still released, at the latest by its
+deadline.
+
+`jb-serve` reports what answers at startup, as one JSON line on stderr
+(`{"type":"build","kernels":…,"device":…,"math":…,"event_backend":…}`), and in
+`/metrics` as `jb_serving_device{kind,uuid,math}` and
+`jb_serving_build_info{kernels,event_backend}`.
+
 ## Lifecycle
 
 One worker thread owns one library session and runs one decision at a time;

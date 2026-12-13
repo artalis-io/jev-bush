@@ -29,7 +29,7 @@
       "upstream": "src/serving/transports/keel/transport.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "3a38b6b1f3629a3dab48017fb669fbfc1eabb70d59d5ee5ac6d60c364d38d913",
-      "divergence": "Responses finished by the tick callback complete in the same turn (an idle keep-alive client waited one 5 ms tick); a request with a body copies its method, path, Content-Type and Authorization at their real size, so a long header reaches the coordinator instead of Keel's bare 415"
+      "divergence": "Responses finished by the tick callback complete in the same turn (an idle keep-alive client waited one 5 ms tick); a request with a body copies its method, path, Content-Type and Authorization at their real size, so a long header reaches the coordinator instead of Keel's bare 415; a cancel that arrives after a response finished, ended and drained (a completion backend's client closing before the next tick) retires it as completed"
     },
     {
       "path": "src/serving/transports/keel/deadline.h",
@@ -74,7 +74,7 @@
       "upstream": "include/serving/ifn_http.h",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "e443bc1c556d38bb2a7187d0621c7cca2247e42d8718a1d00a4d48dc36ec425d",
-      "divergence": "Decision routes; no tools, SSE or token counting; observation counters renamed; 0.5.1 drain documented, jb_http_unusable"
+      "divergence": "Decision routes; no tools, SSE or token counting; observation counters renamed; 0.5.1 drain documented, jb_http_unusable; optional kernels and event_backend identity strings (jb_serving_build_info)"
     },
     {
       "path": "src/serving/http/server.c",
@@ -82,7 +82,7 @@
       "upstream": "src/serving/http/server.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "ca18f667f272e17da7c7e1cbb981b5cddfebfd01ee5f44fc974189d5a5deafc0",
-      "divergence": "Generic skeleton kept; chat/SSE/tools//tokenize replaced by openjev.c; OpenJev auth, status codes and headers; 0.5.1 drain: admitted work finishes after a stop, cancellation at the limit or a second stop, an unusable session ends the loop failed, health says draining"
+      "divergence": "Generic skeleton kept; chat/SSE/tools//tokenize replaced by openjev.c; OpenJev auth, status codes and headers; 0.5.1 drain: admitted work finishes after a stop, cancellation at the limit or a second stop, an unusable session ends the loop failed, health says draining; jb_serving_build_info{kernels,event_backend} in /metrics"
     },
     {
       "path": "src/serving/http/AGENTS.md",
@@ -97,7 +97,7 @@
       "upstream": "apps/serve/serve.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "1b8d6181dd633929d6cfb7a93eeb48ba4077d04af3aea91a8207202f182378b2",
-      "divergence": "Links libjb directly; per-shard artifact manifest; no profiles or tools; transport cutoff 2 s behind the serving deadline; 0.5.1: a second signal cancels, unusable exit message; 0.6.0: JB_SERVE_DEVICE fails closed (startup device check, accelerator check after load)"
+      "divergence": "Links libjb directly; per-shard artifact manifest; no profiles or tools; transport cutoff 2 s behind the serving deadline; 0.5.1: a second signal cancels, unusable exit message; 0.6.0: JB_SERVE_DEVICE fails closed (startup device check, accelerator check after load); reports the CPU kernel tier and the Keel event backend (JB_KEEL_BACKEND) at startup and in /metrics"
     },
     {
       "path": "apps/serve/serve_options.c",
@@ -219,7 +219,7 @@
       "upstream": "test/serving_http_host.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "aa9b94e3910962ac4d83f464d50d5a40c7a8d85aa90533c742633ed5d2973e2d",
-      "divergence": "Decision routes; environment-configured"
+      "divergence": "Decision routes; environment-configured; reports its Keel event backend in jb_serving_build_info"
     },
     {
       "path": "test/serving_http.py",

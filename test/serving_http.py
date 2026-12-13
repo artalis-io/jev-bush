@@ -54,6 +54,14 @@ def same(a, b, path='$'):
         assert a == b, f'{path}: {a!r} != {b!r}'
 
 
+def event_backend(metrics):
+    """The Keel event backend a host reports in jb_serving_build_info."""
+    for key in metrics:
+        if key.startswith('jb_serving_build_info{'):
+            return key.split('event_backend="', 1)[1].split('"', 1)[0]
+    raise AssertionError('no jb_serving_build_info metric')
+
+
 class Host:
     def __init__(self, **environment):
         env = {k: v for k, v in os.environ.items() if not k.startswith('JB_HTTP_TEST_')}
@@ -504,6 +512,10 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(metrics['jb_serving_input_tokens_total'], 42)
         self.assertEqual(metrics['jb_serving_device{kind="cpu",uuid="",math="unknown"}'], 1)
         self.assertEqual(metrics['jb_http_errors_total{status="403"}'], 1)
+        # The kernel tier and the Keel event backend (audit 2026-12-13, AX3).
+        self.assertIn(event_backend(metrics), ('epoll', 'kqueue', 'poll', 'pollcomp', 'iouring'))
+        self.assertEqual(metrics['jb_serving_build_info{kernels="provider-double",event_backend="'
+                                 + event_backend(metrics) + '"}'], 1)
 
     def test_device_metric(self):
         """jb-serve names its device and math mode; jb_http_create refuses
@@ -523,7 +535,15 @@ class Behaviour(unittest.TestCase):
                 self.assertEqual(r.stdout, b'')
 
     def test_disconnect_cancels(self):
+        """A client that closes while its decision runs cancels it promptly
+        where Keel detects hangups (KL_EVENT_CAP_HANGUP: epoll, kqueue,
+        io_uring, and poll or pollcomp on Linux). Elsewhere Keel peeks once a
+        second, best effort, so the decision may finish first; it still
+        retires, and the server answers the next request (audit AX2)."""
         host = self.host()
+        backend = event_backend(host.metrics())
+        prompt = backend in ('epoll', 'kqueue', 'iouring') or (
+            backend in ('poll', 'pollcomp') and sys.platform.startswith('linux'))
         connection = socket.create_connection(('127.0.0.1', host.port))
         body = json.dumps(self.systemone('__slow__')).encode()
         connection.sendall(b'POST /v1/systemone HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n'
@@ -536,7 +556,12 @@ class Behaviour(unittest.TestCase):
             if metrics['jb_serving_jobs_retired_total'] == 1:
                 break
             time.sleep(.02)
-        self.assertEqual(metrics['jb_serving_jobs_total{outcome="cancelled"}'], 1)
+        self.assertEqual(metrics['jb_serving_jobs_retired_total'], 1)
+        if prompt:
+            self.assertEqual(metrics['jb_serving_jobs_total{outcome="cancelled"}'], 1)
+        else:
+            self.assertEqual(metrics['jb_serving_jobs_total{outcome="cancelled"}'] +
+                             metrics['jb_serving_jobs_total{outcome="ok"}'], 1)
         self.assertEqual(host.post('/v1/systemone', self.systemone())[0], 200)
 
     def disconnect_while_running(self, host, state):
