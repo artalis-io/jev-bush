@@ -102,13 +102,18 @@ test-provider: test/provider.c libjb.a $(PUBLIC_HEADERS)
 test-library-api: test/library_api.c libjb.a $(PUBLIC_HEADERS)
 	$(CC) $(CPPFLAGS) $(JB_CFLAGS) -Iinclude test/library_api.c libjb.a $(LDFLAGS) $(OMPFLAGS) $(LDLIBS) -o $@
 
+# White-box regressions for internals (test/internals.c includes dist/jb.c).
+.build/internals: test/internals.c $(DIST) | .build
+	$(CC) $(CPPFLAGS) $(JB_CFLAGS) test/internals.c $(LDFLAGS) $(OMPFLAGS) $(LDLIBS) -o $@
+
 check: generated-check check-amalgamation jb jb-modular test-library-faults test-library-api \
-	test-provider .build/sha256 abi-contract-check namespace-check cxx-check
+	test-provider .build/sha256 .build/internals abi-contract-check namespace-check cxx-check
 	./jb --selftest
 	./jb-modular --selftest
 	./test-library-faults
 	./test-library-api
 	./test-provider
+	.build/internals
 	$(PYTHON) test/sha256.py .build/sha256
 	sh tools/check_requests.sh ./jb
 

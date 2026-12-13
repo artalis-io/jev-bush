@@ -575,6 +575,7 @@ typedef struct {
 } DGMT;
 
 static DGTensor *dg_tensor(DGModel *m, const char *name);
+static void dg_load_nvexpert(DGModel *m, int l, int e, DGNvExpert *v);
 static void dg_verify_shards(const DGModel *m, const DGArtifactManifest *manifest);
 static void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned);
 static void dg_load(DGModel *m, const char *dir);
@@ -2365,6 +2366,34 @@ static void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned)
     *owned = m->exact_bytes;
 }
 
+/* Every expert is checked, not only the first: the kernels, the CUDA upload
+ * and the exact AVX-512 packing all index these tensors with fixed shapes. */
+static void dg_load_nvexpert(DGModel *m, int l, int e, DGNvExpert *v) {
+    v->wg = dg_expert_tensor(m, l, e, "gate_proj.weight");
+    v->sg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale");
+    v->gg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale_2");
+    v->ag = dg_expert_tensor(m, l, e, "gate_proj.input_scale");
+    v->wu = dg_expert_tensor(m, l, e, "up_proj.weight");
+    v->su = dg_expert_tensor(m, l, e, "up_proj.weight_scale");
+    v->gu = dg_expert_tensor(m, l, e, "up_proj.weight_scale_2");
+    v->wd = dg_expert_tensor(m, l, e, "down_proj.weight");
+    v->sd = dg_expert_tensor(m, l, e, "down_proj.weight_scale");
+    v->gd = dg_expert_tensor(m, l, e, "down_proj.weight_scale_2");
+    v->ad = dg_expert_tensor(m, l, e, "down_proj.input_scale");
+    (void)dg_nvfp4_matrix(v->wg, v->sg, v->gg, DG_MOE, DG_H);
+    (void)dg_nvfp4_matrix(v->wu, v->su, v->gu, DG_MOE, DG_H);
+    (void)dg_nvfp4_matrix(v->wd, v->sd, v->gd, DG_H, DG_MOE);
+    (void)dg_positive_f32_scalar(v->gg, "bad NVFP4 global scale");
+    (void)dg_positive_f32_scalar(v->gu, "bad NVFP4 global scale");
+    (void)dg_positive_f32_scalar(v->gd, "bad NVFP4 global scale");
+    float a13 = dg_positive_f32_scalar(v->ag, "bad NVFP4 input scale");
+    float a2 = dg_positive_f32_scalar(v->ad, "bad NVFP4 input scale");
+    if (a13 > m->nv_a13[l])
+        m->nv_a13[l] = a13;
+    if (a2 > m->nv_a2[l])
+        m->nv_a2[l] = a2;
+}
+
 static void dg_load(DGModel *m, const char *dir) {
     memset(m, 0, sizeof *m);
     char probe[768];
@@ -2424,29 +2453,8 @@ static void dg_load(DGModel *m, const char *dir) {
                   DG_MOE / 2, 0);
         m->nvexpert = xcalloc((size_t)DG_L * DG_EXPERTS, sizeof *m->nvexpert);
         for (int l = 0; l < DG_L; l++)
-            for (int e = 0; e < DG_EXPERTS; e++) {
-                DGNvExpert *v = &m->nvexpert[l * DG_EXPERTS + e];
-                v->wg = dg_expert_tensor(m, l, e, "gate_proj.weight");
-                v->sg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale");
-                v->gg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale_2");
-                v->ag = dg_expert_tensor(m, l, e, "gate_proj.input_scale");
-                v->wu = dg_expert_tensor(m, l, e, "up_proj.weight");
-                v->su = dg_expert_tensor(m, l, e, "up_proj.weight_scale");
-                v->gu = dg_expert_tensor(m, l, e, "up_proj.weight_scale_2");
-                v->wd = dg_expert_tensor(m, l, e, "down_proj.weight");
-                v->sd = dg_expert_tensor(m, l, e, "down_proj.weight_scale");
-                v->gd = dg_expert_tensor(m, l, e, "down_proj.weight_scale_2");
-                v->ad = dg_expert_tensor(m, l, e, "down_proj.input_scale");
-                (void)dg_positive_f32_scalar(v->gg, "bad NVFP4 global scale");
-                (void)dg_positive_f32_scalar(v->gu, "bad NVFP4 global scale");
-                (void)dg_positive_f32_scalar(v->gd, "bad NVFP4 global scale");
-                float a13 = dg_positive_f32_scalar(v->ag, "bad NVFP4 input scale");
-                float a2 = dg_positive_f32_scalar(v->ad, "bad NVFP4 input scale");
-                if (a13 > m->nv_a13[l])
-                    m->nv_a13[l] = a13;
-                if (a2 > m->nv_a2[l])
-                    m->nv_a2[l] = a2;
-            }
+            for (int e = 0; e < DG_EXPERTS; e++)
+                dg_load_nvexpert(m, l, e, &m->nvexpert[l * DG_EXPERTS + e]);
     }
 }
 
@@ -8095,12 +8103,22 @@ static int jb_numeric_format(char *out, size_t size, double value, int milliseco
 #endif
 }
 
+/* JSON has no NaN or infinity, and the formatting below would write "." for
+ * them. Answers come from finite logits; a non-finite one means a corrupt
+ * checkpoint or an engine fault, so the call fails instead. */
+static void db_finite(double value) {
+    if (!isfinite(value))
+        die("non-finite number in output");
+}
+
 static void db_number(DGBuf *b, double value) {
+    db_finite(value);
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, value, 0));
 }
 
 static void db_millis(DGBuf *b, double ms) {
+    db_finite(ms);
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, ms, 1));
 }

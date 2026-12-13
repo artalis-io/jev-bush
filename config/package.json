@@ -528,6 +528,7 @@
     "test/gpu_guard.py",
     "test/http_examples.py",
     "test/install_contract.py",
+    "test/internals.c",
     "test/installed_consumer.c",
     "test/library_api.c",
     "test/library_faults.c",

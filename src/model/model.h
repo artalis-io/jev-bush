@@ -90,6 +90,7 @@ typedef struct {
 } DGMT;
 
 JB_INTERNAL DGTensor *dg_tensor(DGModel *m, const char *name);
+JB_INTERNAL void dg_load_nvexpert(DGModel *m, int l, int e, DGNvExpert *v);
 JB_INTERNAL void dg_verify_shards(const DGModel *m, const DGArtifactManifest *manifest);
 JB_INTERNAL void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned);
 JB_INTERNAL void dg_load(DGModel *m, const char *dir);

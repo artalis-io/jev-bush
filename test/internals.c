@@ -1,0 +1,170 @@
+/* SPDX-License-Identifier: Apache-2.0; Copyright (c) 2026 Artalis */
+/* White-box regressions for library internals that no public call can reach
+ * without a full checkpoint: dist/jb.c is included, as the fuzz harnesses do,
+ * and each case runs under an error frame. Findings from
+ * docs/audits/2026-12-13-c-audit.md are named by their ids. */
+#define main jb_main
+#include "../dist/jb.c"
+#undef main
+
+static int failures;
+
+#define CHECK(cond, ...)                                                                           \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__);                                   \
+            fprintf(stderr, __VA_ARGS__);                                                          \
+            fputc('\n', stderr);                                                                   \
+            failures++;                                                                            \
+        }                                                                                          \
+    } while (0)
+
+/* Run fn under a frame; the failure message, or NULL when it succeeded. */
+static const char *run(void (*fn)(void *), void *arg) {
+    static char message[512];
+    JBErrorFrame frame;
+    jb_frame_enter(&frame, JB_ERROR_MODEL);
+    if (setjmp(frame.jump)) {
+        (void)jb_frame_fail(&frame);
+        snprintf(message, sizeof message, "%s", jb_error_message);
+        return message;
+    }
+    fn(arg);
+    jb_frame_leave(&frame);
+    return NULL;
+}
+
+/* ── H1: every NVFP4 expert is shape-checked at load ──────────────────── */
+
+typedef struct {
+    DGModel model;
+    DGTensor tensors[11];
+    char names[11][96];
+    uint8_t scalar[4];
+    DGNvExpert expert;
+} Expert;
+
+static int tensor_order(const void *a, const void *b) {
+    return strcmp(((const DGTensor *)a)->name, ((const DGTensor *)b)->name);
+}
+
+static void expert_init(Expert *x, int l, int e) {
+    static const struct {
+        const char *tail;
+        int dtype, nd;
+        uint64_t a, b;
+    } spec[11] = {
+        {"gate_proj.weight", DG_U8, 2, DG_MOE, DG_H / 2},
+        {"gate_proj.weight_scale", DG_F8E4M3, 2, DG_MOE, DG_H / 16},
+        {"gate_proj.weight_scale_2", DG_F32, 0, 0, 0},
+        {"gate_proj.input_scale", DG_F32, 0, 0, 0},
+        {"up_proj.weight", DG_U8, 2, DG_MOE, DG_H / 2},
+        {"up_proj.weight_scale", DG_F8E4M3, 2, DG_MOE, DG_H / 16},
+        {"up_proj.weight_scale_2", DG_F32, 0, 0, 0},
+        {"down_proj.weight", DG_U8, 2, DG_H, DG_MOE / 2},
+        {"down_proj.weight_scale", DG_F8E4M3, 2, DG_H, DG_MOE / 16},
+        {"down_proj.weight_scale_2", DG_F32, 0, 0, 0},
+        {"down_proj.input_scale", DG_F32, 0, 0, 0},
+    };
+
+    memset(x, 0, sizeof *x);
+    float one = 1.0f;
+    memcpy(x->scalar, &one, 4);
+    for (int i = 0; i < 11; i++) {
+        DGTensor *t = &x->tensors[i];
+        snprintf(x->names[i], sizeof x->names[i], "model.decoder.layers.%d.experts.%d.%s", l, e,
+                 spec[i].tail);
+        t->name = x->names[i];
+        t->dtype = spec[i].dtype;
+        t->nd = spec[i].nd;
+        t->shape[0] = spec[i].a;
+        t->shape[1] = spec[i].b;
+        t->data = x->scalar; /* only the scalars are read here */
+        t->bytes = spec[i].nd ? spec[i].a * spec[i].b : 4;
+    }
+    qsort(x->tensors, 11, sizeof *x->tensors, tensor_order);
+    x->model.tensor = x->tensors;
+    x->model.nt = 11;
+}
+
+static DGTensor *expert_tensor(Expert *x, const char *tail) {
+    for (int i = 0; i < 11; i++) {
+        const char *name = x->tensors[i].name;
+        size_t n = strlen(name), k = strlen(tail);
+        if (n > k && name[n - k - 1] == '.' && !strcmp(name + n - k, tail))
+            return &x->tensors[i];
+    }
+    return NULL;
+}
+
+static void expert_load(void *arg) {
+    Expert *x = arg;
+    dg_load_nvexpert(&x->model, 5, 7, &x->expert);
+}
+
+static void test_nvfp4_experts(void) {
+    static Expert x;
+    expert_init(&x, 5, 7);
+    CHECK(!run(expert_load, &x), "a well-formed expert is accepted");
+
+    /* The shapes the audit found accepted for experts other than 0.0. */
+    struct {
+        const char *tail;
+        int dtype, nd;
+        uint64_t a, b;
+    } bad[] = {
+        {"gate_proj.weight", DG_U8, 1, 2, 0},         /* far too small: an over-read */
+        {"up_proj.weight", DG_BF16, 2, DG_MOE, DG_H}, /* BF16 in the slot: an overflow write */
+        {"down_proj.weight", DG_U8, 2, DG_MOE, DG_H / 2},
+        {"down_proj.weight_scale", DG_F8E4M3, 2, DG_H, DG_MOE / 32},
+        {"gate_proj.weight_scale_2", DG_F32, 1, 1, 0},
+    };
+
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        expert_init(&x, 5, 7);
+        DGTensor *t = expert_tensor(&x, bad[i].tail);
+        t->dtype = bad[i].dtype;
+        t->nd = bad[i].nd;
+        t->shape[0] = bad[i].a;
+        t->shape[1] = bad[i].b;
+        const char *message = run(expert_load, &x);
+        CHECK(message && strstr(message, "bad NVFP4 expert tensor"), "%s refused, got %s",
+              bad[i].tail, message ? message : "success");
+    }
+}
+
+/* ── L4: a non-finite number is never written as invalid JSON ─────────── */
+
+typedef struct {
+    double value;
+    DGBuf out;
+} Number;
+
+static void number_write(void *arg) {
+    Number *n = arg;
+    db_number(&n->out, n->value);
+}
+
+static void test_non_finite_numbers(void) {
+    double values[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < 3; i++) {
+        Number n = {values[i], {0}};
+        const char *message = run(number_write, &n);
+        CHECK(message && strstr(message, "non-finite"), "%g refused, got %s", values[i],
+              message ? message : n.out.p);
+    }
+    Number n = {0.25, {0}};
+    CHECK(!run(number_write, &n) && !strcmp(n.out.p, "0.25"), "0.25 written");
+    jb_release(n.out.p);
+}
+
+int main(void) {
+    test_nvfp4_experts();
+    test_non_finite_numbers();
+    if (failures) {
+        fprintf(stderr, "%d internal check(s) failed\n", failures);
+        return 1;
+    }
+    puts("{\"internals\":\"ok\"}");
+    return 0;
+}

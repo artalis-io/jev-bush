@@ -112,12 +112,22 @@ static int jb_numeric_format(char *out, size_t size, double value, int milliseco
 #endif
 }
 
+/* JSON has no NaN or infinity, and the formatting below would write "." for
+ * them. Answers come from finite logits; a non-finite one means a corrupt
+ * checkpoint or an engine fault, so the call fails instead. */
+static void db_finite(double value) {
+    if (!isfinite(value))
+        die("non-finite number in output");
+}
+
 JB_INTERNAL void db_number(DGBuf *b, double value) {
+    db_finite(value);
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, value, 0));
 }
 
 JB_INTERNAL void db_millis(DGBuf *b, double ms) {
+    db_finite(ms);
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, ms, 1));
 }
