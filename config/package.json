@@ -501,6 +501,7 @@
     "src/serving/transports/keel/transport.c",
     "test/abi_contract.c",
     "test/abi_contract.py",
+    "test/cuda_context.c",
     "test/cxx_consumer.cc",
     "test/fake_cuda.c",
     "test/fixtures/abi-3.json",

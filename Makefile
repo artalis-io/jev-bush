@@ -6,7 +6,7 @@ include config/sources.mk
 
 MODULAR_OBJECTS = $(patsubst %.c,.build/modular/%.o,$(LIBRARY_SOURCES) $(CLI_SOURCES))
 
-.PHONY: all clean check check-amalgamation debug format install install-hooks lint sanitize \
+.PHONY: cuda-context-check all clean check check-amalgamation debug format install install-hooks lint sanitize \
 	thread-sanitize uninstall generated-check abi-contract-check namespace-check cxx-check \
 	install-check install-contract-check harden-check fuzz-smoke source-package \
 	embedding-package runtime-package packages release-check FORCE
@@ -101,6 +101,14 @@ test-provider: test/provider.c libjb.a $(PUBLIC_HEADERS)
 
 test-library-api: test/library_api.c libjb.a $(PUBLIC_HEADERS)
 	$(CC) $(CPPFLAGS) $(JB_CFLAGS) -Iinclude test/library_api.c libjb.a $(LDFLAGS) $(OMPFLAGS) $(LDLIBS) -o $@
+
+# On a CUDA host only (not part of check): the caller's context survives
+# Jev Bush's calls, and the accelerator is published once ready.
+.build/cuda-context: test/cuda_context.c $(DIST) | .build
+	$(CC) -O1 -std=c11 -DJB_CUDA test/cuda_context.c -ldl -lpthread -lm -o $@
+
+cuda-context-check: .build/cuda-context
+	.build/cuda-context
 
 # White-box regressions for internals (test/internals.c includes dist/jb.c).
 .build/internals: test/internals.c $(DIST) | .build
