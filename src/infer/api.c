@@ -380,7 +380,12 @@ jb_status jb_session_create(jb_model *model, const jb_schema *schema, jb_session
 void jb_session_free(jb_session *session) {
     if (!session)
         return;
+    /* Freeing device buffers makes Jev Bush's context current; restore the
+     * caller's, as jb_model_release does. */
+    JBAccelContext previous = 0;
+    int entered = jb_accel_context_enter_quiet(&previous);
     dg_workspace_destroy(&session->workspace);
+    jb_accel_context_leave(entered, previous);
     dg_prefix_free(&session->prefix);
     jb_release(session->questions_json);
     jb_model *model = session->model;

@@ -6315,6 +6315,11 @@ static void dg_cuda_compile(int major, int minor) {
     dg_cuda.destroy(&prog);
 }
 
+/* dg_cuda is written once, inside pthread_once. Paths that do not go through
+ * dg_accel() (a BF16 model's load, any model's release) read this instead,
+ * stored last with release ordering, so they never see a half-written table. */
+static atomic_int dg_cuda_published;
+
 static void dg_cuda_open(void) {
     static const char *const nvrtc[] = {"libnvrtc.so", "libnvrtc.so.13", "libnvrtc.so.12"};
     const char *env = getenv("JB_CUDA");
@@ -6369,6 +6374,7 @@ static void dg_cuda_open(void) {
         dg_cuda_compile(major, minor);
     }
     (void)dg_cuda.ctx_set(previous);
+    atomic_store_explicit(&dg_cuda_published, dg_cuda.ready, memory_order_release);
 }
 
 static void dg_cuda_check(CUresult r, const char *what) {
@@ -6732,7 +6738,7 @@ static const DGAccelOps *dg_accel(void) {
 static pthread_mutex_t jb_cuda_call_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static int jb_accel_context_enter(JBAccelContext *previous) {
-    if (!dg_cuda.ready)
+    if (!atomic_load_explicit(&dg_cuda_published, memory_order_acquire))
         return 0;
     CUcontext context = NULL;
     if (dg_cuda.ctx_get(&context) || dg_cuda.ctx_set(dg_cuda.ctx))
@@ -6742,7 +6748,7 @@ static int jb_accel_context_enter(JBAccelContext *previous) {
 }
 
 static int jb_accel_context_enter_quiet(JBAccelContext *previous) {
-    if (!dg_cuda.ready)
+    if (!atomic_load_explicit(&dg_cuda_published, memory_order_acquire))
         return 0;
     CUcontext context = NULL;
     if (dg_cuda.ctx_get(&context) || dg_cuda.ctx_set(dg_cuda.ctx))
@@ -9949,7 +9955,12 @@ jb_status jb_session_create(jb_model *model, const jb_schema *schema, jb_session
 void jb_session_free(jb_session *session) {
     if (!session)
         return;
+    /* Freeing device buffers makes Jev Bush's context current; restore the
+     * caller's, as jb_model_release does. */
+    JBAccelContext previous = 0;
+    int entered = jb_accel_context_enter_quiet(&previous);
     dg_workspace_destroy(&session->workspace);
+    jb_accel_context_leave(entered, previous);
     dg_prefix_free(&session->prefix);
     jb_release(session->questions_json);
     jb_model *model = session->model;
