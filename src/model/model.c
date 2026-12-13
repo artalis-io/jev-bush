@@ -540,6 +540,26 @@ static void dgt_validate_configuration(const char *j, JTok *t, int nt) {
         die("unsupported DiffusionGemma tokenizer configuration");
 }
 
+/* Longest first, then by bytes: the first match is the longest. */
+static int dgt_special_order(const void *a, const void *b) {
+    const Vocab *x = *(Vocab *const *)a, *y = *(Vocab *const *)b;
+    if (x->n != y->n)
+        return x->n > y->n ? -1 : 1;
+    return memcmp(x->s, y->s, x->n);
+}
+
+/* Sort the special tokens and record where each length begins. */
+JB_INTERNAL void dgt_index_specials(DGTokenizer *d) {
+    if (d->ns > 1)
+        qsort(d->special, d->ns, sizeof *d->special, dgt_special_order);
+    d->special_group = xcalloc((size_t)d->ns + 1, sizeof *d->special_group);
+    d->special_groups = 0;
+    for (uint32_t q = 0; q < d->ns; q++)
+        if (!q || d->special[q]->n != d->special[q - 1]->n)
+            d->special_group[d->special_groups++] = q;
+    d->special_group[d->special_groups] = d->ns;
+}
+
 JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
     memset(d, 0, sizeof *d);
     char path[768];
@@ -686,11 +706,13 @@ JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_
         d->special[si++] = v;
     }
     d->ns = si;
+    dgt_index_specials(d);
     jb_release(t);
     jb_release(j);
 }
 
 JB_INTERNAL void dgt_free(DGTokenizer *d) {
+    jb_release(d->special_group);
     jb_release(d->vocab_data);
     jb_release(d->vocab);
     jb_release(d->by_id);
@@ -808,6 +830,29 @@ static void dgt_piece(DGTokenizer *d, const char *s, size_t n, Tokens *out) {
     jb_arena_free(&scratch);
 }
 
+/* The longest special token at the start of s (n bytes), or NULL: a binary
+ * search per length, so the cost is set by the number of distinct lengths,
+ * not of special tokens. */
+JB_INTERNAL Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n) {
+    for (uint32_t g = 0; g < d->special_groups; g++) {
+        uint32_t lo = d->special_group[g], hi = d->special_group[g + 1];
+        uint32_t len = d->special[lo]->n;
+        if (len > n)
+            continue;
+        while (lo < hi) {
+            uint32_t mid = lo + (hi - lo) / 2;
+            int c = memcmp(s, d->special[mid]->s, len);
+            if (!c)
+                return d->special[mid];
+            if (c < 0)
+                hi = mid;
+            else
+                lo = mid + 1;
+        }
+    }
+    return NULL;
+}
+
 JB_INTERNAL Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
     Tokens out = {0};
     size_t n = strlen(s), plain = 0, i = 0;
@@ -817,11 +862,7 @@ JB_INTERNAL Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
             i++;
             continue;
         }
-        for (uint32_t q = 0; q < d->ns; q++) {
-            Vocab *v = d->special[q];
-            if (v->n <= n - i && !memcmp(s + i, v->s, v->n) && (!hit || v->n > hit->n))
-                hit = v;
-        }
+        hit = dgt_special_at(d, s + i, n - i);
         if (!hit) {
             i++;
             continue;

@@ -667,7 +667,11 @@ JB_INTERNAL void dg_request_parse(DGRequest *r, const char *j, size_t len) {
     r->requested = requested;
     r->state =
         t[si].type == JT_STRING ? jt_string(j, &t[si]) : dg_json_canonical(j, t, nt, si, 0, 0);
-    r->reqid = ii >= 0 ? jt_string(j, &t[ii]) : NULL;
+    /* A string, which jt_string checks as UTF-8 now rather than when the
+     * answer is written after the whole read, or null. */
+    if (ii >= 0 && t[ii].type != JT_STRING && !jt_literal(j, &t[ii], "null"))
+        die("request id must be a string");
+    r->reqid = ii >= 0 && t[ii].type == JT_STRING ? jt_string(j, &t[ii]) : NULL;
     r->qj = j;
     r->qt = t;
     r->qnt = nt;
@@ -829,6 +833,8 @@ JB_INTERNAL void dg_schema_validate(DGTokenizer *tokenizer, const char *json, si
     char *system = dg_system_prompt(json, request.qt, request.qnt, work, question_count);
     DGBuf prefix = {0};
     db_fmt(&prefix, "<bos><|turn>system\n%s<turn|>\n<|turn>user\n", system);
+    if (prefix.n > (size_t)JB_MAX_CTX * tokenizer->maxlen)
+        die("session schema exceeds DiffusionGemma context");
     Tokens tokens = dgt_tokenize(tokenizer, prefix.p);
     if (tokens.n > JB_MAX_CTX)
         die("session schema exceeds DiffusionGemma context");
@@ -887,11 +893,13 @@ static void dg_job_prepare_request(DGJob *g, DGTokenizer *tok) {
     DGBuf pre = {0}, pb = {0};
     db_fmt(&pre, "<bos><|turn>system\n%s<turn|>\n<|turn>user\n", g->sys);
     g->pre = pre.p;
-    g->pre_tokens = dgt_tokenize(tok, g->pre);
     db_fmt(&pb, "%s%s<turn|>\n<|turn>model\n", g->pre, g->rq.state);
     g->prompt = pb.p;
+    /* A token covers at most maxlen bytes, so a longer prompt cannot fit:
+     * refuse it before tokenizing any of it. */
     if (strlen(g->prompt) > (size_t)JB_MAX_CTX * tok->maxlen)
         die("prompt exceeds DiffusionGemma context");
+    g->pre_tokens = dgt_tokenize(tok, g->pre);
     g->pt = dgt_tokenize(tok, g->prompt);
     if (g->pt.n > JB_MAX_CTX)
         die("prompt exceeds DiffusionGemma context");

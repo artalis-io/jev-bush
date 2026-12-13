@@ -186,10 +186,70 @@ static void test_messages_stay_utf8(void) {
     }
 }
 
+/* ── L6: special-token matching is the longest match, in bounded time ── */
+
+static Vocab *linear_special(Vocab *const *special, uint32_t ns, const char *s, size_t n) {
+    Vocab *hit = NULL;
+    for (uint32_t q = 0; q < ns; q++)
+        if (special[q]->n <= n && !memcmp(s, special[q]->s, special[q]->n) &&
+            (!hit || special[q]->n > hit->n))
+            hit = special[q];
+    return hit;
+}
+
+static void index_specials(void *arg) {
+    dgt_index_specials(arg);
+}
+
+static void test_special_tokens(void) {
+    enum { count = 6000 };
+
+    static Vocab vocab[count];
+    static Vocab *special[count], *original[count];
+    static char text[count][24];
+    uint64_t rs = 7;
+    for (int i = 0; i < count; i++) {
+        /* Many tokens share "<", and lengths and prefixes overlap. */
+        int len = snprintf(text[i], sizeof text[i], "<%x%s", (unsigned)(jb_rng(&rs) % 4096),
+                           i % 3 ? ">" : "");
+        vocab[i] = (Vocab){i, text[i], (uint32_t)len};
+        special[i] = original[i] = &vocab[i];
+    }
+    DGTokenizer d = {0};
+    d.special = special;
+    d.ns = count;
+    CHECK(!run(index_specials, &d), "specials indexed");
+    char probe[32];
+    for (int t = 0; t < 20000; t++) {
+        snprintf(probe, sizeof probe, "<%x%s rest", (unsigned)(jb_rng(&rs) % 5000),
+                 t % 2 ? ">" : "");
+        size_t n = strlen(probe);
+        Vocab *want = linear_special(original, count, probe, n),
+              *got = dgt_special_at(&d, probe, n);
+        CHECK(want == got ||
+                  (want && got && want->n == got->n && !memcmp(want->s, got->s, want->n)),
+              "longest special match for %s", probe);
+    }
+    /* The audit's case: a megabyte of "<" took about 18 s with 6000 tokens. */
+    size_t n = 1 << 20;
+    char *many = malloc(n + 1);
+    memset(many, '<', n);
+    many[n] = 0;
+    uint64_t start = now_ns();
+    size_t hits = 0;
+    for (size_t i = 0; i < n; i++)
+        hits += dgt_special_at(&d, many + i, n - i) != NULL;
+    double seconds = (double)(now_ns() - start) / 1e9;
+    CHECK(!hits && seconds < 2.0, "1 MiB of '<' scanned in %.2f s (%zu hits)", seconds, hits);
+    free(many);
+    jb_release(d.special_group);
+}
+
 int main(void) {
     test_nvfp4_experts();
     test_non_finite_numbers();
     test_messages_stay_utf8();
+    test_special_tokens();
     if (failures) {
         fprintf(stderr, "%d internal check(s) failed\n", failures);
         return 1;

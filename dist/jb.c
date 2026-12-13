@@ -575,7 +575,10 @@ enum { DG_UNKNOWN = -1, DG_BF16, DG_U8, DG_F8E4M3, DG_F32 };
 typedef struct {
     Vocab *vocab, **by_id;
     Merge *merge;
+    /* Special tokens sorted longest first, then by bytes; group g of equal
+     * length is special[special_group[g]] up to special_group[g + 1]. */
     Vocab **special;
+    uint32_t *special_group, special_groups;
     char *vocab_data;
     uint32_t nv, nm, ns, maxlen;
     uint8_t special_first[256];
@@ -609,6 +612,8 @@ static void dg_upload_model(DGModel *m);
 static void dg_free(DGModel *m);
 static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256);
 static void dgt_free(DGTokenizer *d);
+static void dgt_index_specials(DGTokenizer *d);
+static Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n);
 static Tokens dgt_tokenize(DGTokenizer *d, const char *s);
 static void dg_mt_seed(DGMT *r, uint32_t seed);
 static uint32_t dg_mt_vocab(DGMT *r);
@@ -2752,6 +2757,26 @@ static void dgt_validate_configuration(const char *j, JTok *t, int nt) {
         die("unsupported DiffusionGemma tokenizer configuration");
 }
 
+/* Longest first, then by bytes: the first match is the longest. */
+static int dgt_special_order(const void *a, const void *b) {
+    const Vocab *x = *(Vocab *const *)a, *y = *(Vocab *const *)b;
+    if (x->n != y->n)
+        return x->n > y->n ? -1 : 1;
+    return memcmp(x->s, y->s, x->n);
+}
+
+/* Sort the special tokens and record where each length begins. */
+static void dgt_index_specials(DGTokenizer *d) {
+    if (d->ns > 1)
+        qsort(d->special, d->ns, sizeof *d->special, dgt_special_order);
+    d->special_group = xcalloc((size_t)d->ns + 1, sizeof *d->special_group);
+    d->special_groups = 0;
+    for (uint32_t q = 0; q < d->ns; q++)
+        if (!q || d->special[q]->n != d->special[q - 1]->n)
+            d->special_group[d->special_groups++] = q;
+    d->special_group[d->special_groups] = d->ns;
+}
+
 static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
     memset(d, 0, sizeof *d);
     char path[768];
@@ -2898,11 +2923,13 @@ static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha25
         d->special[si++] = v;
     }
     d->ns = si;
+    dgt_index_specials(d);
     jb_release(t);
     jb_release(j);
 }
 
 static void dgt_free(DGTokenizer *d) {
+    jb_release(d->special_group);
     jb_release(d->vocab_data);
     jb_release(d->vocab);
     jb_release(d->by_id);
@@ -3020,6 +3047,29 @@ static void dgt_piece(DGTokenizer *d, const char *s, size_t n, Tokens *out) {
     jb_arena_free(&scratch);
 }
 
+/* The longest special token at the start of s (n bytes), or NULL: a binary
+ * search per length, so the cost is set by the number of distinct lengths,
+ * not of special tokens. */
+static Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n) {
+    for (uint32_t g = 0; g < d->special_groups; g++) {
+        uint32_t lo = d->special_group[g], hi = d->special_group[g + 1];
+        uint32_t len = d->special[lo]->n;
+        if (len > n)
+            continue;
+        while (lo < hi) {
+            uint32_t mid = lo + (hi - lo) / 2;
+            int c = memcmp(s, d->special[mid]->s, len);
+            if (!c)
+                return d->special[mid];
+            if (c < 0)
+                hi = mid;
+            else
+                lo = mid + 1;
+        }
+    }
+    return NULL;
+}
+
 static Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
     Tokens out = {0};
     size_t n = strlen(s), plain = 0, i = 0;
@@ -3029,11 +3079,7 @@ static Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
             i++;
             continue;
         }
-        for (uint32_t q = 0; q < d->ns; q++) {
-            Vocab *v = d->special[q];
-            if (v->n <= n - i && !memcmp(s + i, v->s, v->n) && (!hit || v->n > hit->n))
-                hit = v;
-        }
+        hit = dgt_special_at(d, s + i, n - i);
         if (!hit) {
             i++;
             continue;
@@ -8768,7 +8814,11 @@ static void dg_request_parse(DGRequest *r, const char *j, size_t len) {
     r->requested = requested;
     r->state =
         t[si].type == JT_STRING ? jt_string(j, &t[si]) : dg_json_canonical(j, t, nt, si, 0, 0);
-    r->reqid = ii >= 0 ? jt_string(j, &t[ii]) : NULL;
+    /* A string, which jt_string checks as UTF-8 now rather than when the
+     * answer is written after the whole read, or null. */
+    if (ii >= 0 && t[ii].type != JT_STRING && !jt_literal(j, &t[ii], "null"))
+        die("request id must be a string");
+    r->reqid = ii >= 0 && t[ii].type == JT_STRING ? jt_string(j, &t[ii]) : NULL;
     r->qj = j;
     r->qt = t;
     r->qnt = nt;
@@ -8930,6 +8980,8 @@ static void dg_schema_validate(DGTokenizer *tokenizer, const char *json, size_t 
     char *system = dg_system_prompt(json, request.qt, request.qnt, work, question_count);
     DGBuf prefix = {0};
     db_fmt(&prefix, "<bos><|turn>system\n%s<turn|>\n<|turn>user\n", system);
+    if (prefix.n > (size_t)JB_MAX_CTX * tokenizer->maxlen)
+        die("session schema exceeds DiffusionGemma context");
     Tokens tokens = dgt_tokenize(tokenizer, prefix.p);
     if (tokens.n > JB_MAX_CTX)
         die("session schema exceeds DiffusionGemma context");
@@ -8988,11 +9040,13 @@ static void dg_job_prepare_request(DGJob *g, DGTokenizer *tok) {
     DGBuf pre = {0}, pb = {0};
     db_fmt(&pre, "<bos><|turn>system\n%s<turn|>\n<|turn>user\n", g->sys);
     g->pre = pre.p;
-    g->pre_tokens = dgt_tokenize(tok, g->pre);
     db_fmt(&pb, "%s%s<turn|>\n<|turn>model\n", g->pre, g->rq.state);
     g->prompt = pb.p;
+    /* A token covers at most maxlen bytes, so a longer prompt cannot fit:
+     * refuse it before tokenizing any of it. */
     if (strlen(g->prompt) > (size_t)JB_MAX_CTX * tok->maxlen)
         die("prompt exceeds DiffusionGemma context");
+    g->pre_tokens = dgt_tokenize(tok, g->pre);
     g->pt = dgt_tokenize(tok, g->prompt);
     if (g->pt.n > JB_MAX_CTX)
         die("prompt exceeds DiffusionGemma context");
