@@ -155,6 +155,23 @@
 #define JB_STRICT_MATH 1
 #endif
 
+/* A strict build is canonical only with IEEE arithmetic as written. Partial
+ * unsafe-math flags leave __FAST_MATH__ undefined but still reassociate,
+ * approximate or drop signed zeros; refuse them. */
+#if JB_STRICT_MATH &&                                                                              \
+    (defined(__ASSOCIATIVE_MATH__) || defined(__RECIPROCAL_MATH__) ||                             \
+     defined(__NO_SIGNED_ZEROS__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__))
+#error "strict builds need IEEE arithmetic: drop -fassociative-math, -freciprocal-math, -fno-signed-zeros and -ffinite-math-only, or build the fast tier with -ffast-math"
+#endif
+
+/* GCC ignores #pragma STDC FP_CONTRACT and in GNU mode (its default) fuses
+ * multiply-adds; ISO mode (-std=c11) keeps them apart. A GNU-mode build that
+ * passes -ffp-contract=off says so with -DJB_FP_CONTRACT_OFF. */
+#if JB_STRICT_MATH && defined(__GNUC__) && !defined(__clang__) && !defined(__STRICT_ANSI__) &&    \
+    !defined(JB_FP_CONTRACT_OFF)
+#error "strict GCC builds need -std=c11, or -ffp-contract=off with -DJB_FP_CONTRACT_OFF"
+#endif
+
 #ifdef JB_PROFILE
 typedef struct {
     uint64_t layers, attention, attention_qkv, attention_prepare;

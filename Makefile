@@ -115,6 +115,7 @@ check: generated-check check-amalgamation jb jb-modular test-library-faults test
 	./test-provider
 	.build/internals
 	$(PYTHON) test/guards.py
+	$(PYTHON) test/math_flags.py '$(CC)'
 	$(PYTHON) test/sha256.py .build/sha256
 	sh tools/check_requests.sh ./jb
 

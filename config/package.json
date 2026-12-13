@@ -534,6 +534,7 @@
     "test/library_api.c",
     "test/library_faults.c",
     "test/library_model_faults.c",
+    "test/math_flags.py",
     "test/mcp.py",
     "test/namespace.py",
     "test/package_policy.py",
