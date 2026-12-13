@@ -96,9 +96,10 @@ question shapes so the harness model can write them. `steps`, `think` and
 
 Before dispatch `jb-mcp` checks only what it owns: unknown top-level fields,
 the alias, `samples`, `timeout_ms`, the number of questions against
-`max_questions` and the input bytes against `max_input_bytes`. Question
-validation stays in `jb-serve`, which already matches OpenJev; its 400 and 422
-messages come back to the caller as `rejected`. `jb-mcp` adds `model` (the
+`max_questions` and the size of the body it would forward against
+`max_request_bytes`. Question validation stays in `jb-serve`, which already
+matches OpenJev; its 400 and 422 messages come back to the caller as
+`rejected`. `jb-mcp` adds `model` (the
 alias's `upstream_model`) and the remaining fields to the body it forwards.
 
 The result is MCP text content (the JSON below, for clients that ignore
@@ -180,7 +181,7 @@ are refused (Ask Inkleberry uses TOML, which would need a parser):
 ```json
 {
   "default_model": "local",
-  "max_input_bytes": 65536,
+  "max_request_bytes": 65536,
   "max_questions": 32,
   "max_samples": 1,
   "max_timeout_ms": 60000,
@@ -249,10 +250,11 @@ never re-encodes them.
 ```text
 apps/mcp/
   README.md              setup for Claude Code, Codex and Pi; validation record
-  mcp.c                  main, event loop, stdin framing
-  mcp_protocol.{c,h}     JSON-RPC and MCP messages, tool schemas
+  mcp.h                  the server and call state shared by the files below
+  mcp.c                  main, event loop, stdin framing, JSON-RPC, tools
   mcp_config.{c,h}       configuration loading and checks
-  mcp_upstream.{c,h}     HTTP calls, retries, cancellation
+  mcp_json.{c,h}         reading through the scanner; the writer
+  mcp_upstream.c         HTTP calls, retries, cancellation
 deploy/mcp.example.json
 test/mcp.py              protocol, fake-host and failure tests
 ```

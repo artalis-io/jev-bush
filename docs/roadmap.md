@@ -249,7 +249,7 @@ Design: [`jb-mcp`: decisions for coding agents over MCP](design/mcp-adapter.md) 
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 23 | `jb-mcp` in `apps/mcp/`: MCP over stdio to a loopback `jb-serve`, on Keel and an error-returning split of the library's JSON tokenizer; fake-host tests in `make check`; Claude Code, Codex and Pi registration | In progress |
+| 23 | `jb-mcp` in `apps/mcp/`: MCP over stdio to a loopback `jb-serve`, on Keel and an error-returning split of the library's JSON tokenizer; fake-host tests in `make check`; Claude Code, Codex and Pi registration | **Implemented**: [`apps/mcp`](../apps/mcp/README.md); Claude Code and Codex calls recorded, Pi skipped (no built-in MCP in 0.73.1); a real `jb-serve` check on `core` waits for approval |
 
 ## Decisions
 

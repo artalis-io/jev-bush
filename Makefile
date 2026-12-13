@@ -164,8 +164,8 @@ install-contract-check:
 	$(PYTHON) test/install_contract.py CC='$(CC)'
 
 # ELF hardening of the shipped CLI and shared library (Linux).
-harden-check: jb $(SHARED_REAL) jb-serve
-	$(PYTHON) tools/check_hardening.py jb $(SHARED_REAL) jb-serve
+harden-check: jb $(SHARED_REAL) jb-serve jb-mcp
+	$(PYTHON) tools/check_hardening.py jb $(SHARED_REAL) jb-serve jb-mcp
 
 # Short libFuzzer runs over the seed corpora, from the amalgamation.
 fuzz-smoke: | .build
@@ -233,7 +233,7 @@ uninstall:
 clean:
 	rm -f jb jb-modular jb.o jb.pic.o libjb.a libjb.so libjb.so.0 libjb.so.0.2.0 libjb.so.0.3.0 \
 	  libjb.so.$(VERSION) libjb.dylib libjb.0.2.0.dylib libjb.0.3.0.dylib libjb.$(VERSION).dylib \
-	  test-library-faults test-library-api test-provider jb-serve
+	  test-library-faults test-library-api test-provider jb-serve jb-mcp
 	rm -rf .build
 
 # Optional serving stack (POSIX).

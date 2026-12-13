@@ -291,9 +291,9 @@ static int json_size_add(JsonParser *p, size_t *total, size_t n) {
 }
 
 /* Duplicate keys are rejected: lookups would take the first value where
- * Python's json keeps the last, and canonical seeds would diverge. Only
- * objects with four or more members are checked here, as in the library;
- * smaller ones are compared directly by their consumers. */
+ * Python's json keeps the last, and canonical seeds would diverge. An
+ * object's size counts keys and values, so every object with two or more
+ * members is checked. */
 static int json_check_keys(JsonParser *p) {
     JsonScan *scan = p->scan;
     const JTok *t = p->t;

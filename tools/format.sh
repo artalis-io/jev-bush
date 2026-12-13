@@ -22,7 +22,7 @@ if [ -z "$major" ] || [ "$major" -lt 18 ]; then
 fi
 
 set -- include/jb.h include/serving/*.h src/*/*.h src/*/*.c src/serving/http/*.[ch] \
-    src/serving/transports/keel/*.[ch] apps/serve/*.[ch] cli/*.c examples/*.c test/*.c test/*.h \
+    src/serving/transports/keel/*.[ch] apps/serve/*.[ch] apps/mcp/*.[ch] cli/*.c examples/*.c test/*.c test/*.h \
     test/*.cc fuzz/*.c
 if [ "$mode" = --check ]; then
     "$formatter" --dry-run --Werror "$@"

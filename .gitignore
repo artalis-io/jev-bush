@@ -44,4 +44,5 @@ __pycache__/
 /.codex/
 pi-session-*.html
 jb-serve
+jb-mcp
 vendor/keel/build/
