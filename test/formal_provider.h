@@ -176,6 +176,12 @@ uint64_t now_ns(void) {
     return clock += 1000;
 }
 
+/* The provider times runs with the non-failing clock. */
+int jb_clock_ns(uint64_t *out) {
+    *out = now_ns();
+    return 1;
+}
+
 void jb_free(void *p) {
     free(p);
 }
