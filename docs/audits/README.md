@@ -24,4 +24,8 @@ Automated guards that an audit builds on:
 | Parser fuzzing | `fuzz-smoke` |
 | Package allowlist and extracted archives | `release-check` |
 
-No audit has been recorded yet.
+## Reports
+
+| Date | Kind | Revision | Summary |
+| --- | --- | --- | --- |
+| 13 December 2026 | [C audit](2026-12-13-c-audit.md) | `4f333a0` | 2 high, 4 medium, 13 low; no runtime changes |
