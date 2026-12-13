@@ -25,7 +25,7 @@ KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "defined", "_Pra
 # must themselves remain allocation- and failure-free.
 INDIRECT_PARALLEL_CALLBACKS = {
     "dg_dot_avx2", "dg_dot_avx512", "dg_dot_ref", "dg_dots_each", "dg_dots_neon",
-    "dg_rms_avx2", "dg_rms_avx512", "dg_rms_neon", "dg_rms_ref",
+    "dg_rms_avx2", "dg_rms_avx512", "dg_rms_exact_avx512", "dg_rms_neon", "dg_rms_ref",
 }
 
 

@@ -54,10 +54,12 @@ JB_INTERNAL const DGKernelOps *dg_kernels(void) {
     (void)dg_nvfp4_mm_avx512;
     (void)dg_mm_data_avx512;
     (void)dg_dot_avx512;
+    (void)dg_rms_avx512;
     static const DGKernelOps avx512 = {
-        "avx512-exact", dg_nvfp4_qdq_ref, NULL,       dg_nvfp4_mm_ref, dg_nvfp4_gated_each,
-        dg_mm_data_ref, dg_rms_avx512,    dg_dot_ref, dg_dots_each,    1};
+        "avx512-exact", dg_nvfp4_qdq_ref,    NULL,       dg_nvfp4_mm_ref, dg_nvfp4_gated_each,
+        dg_mm_data_ref, dg_rms_exact_avx512, dg_dot_ref, dg_dots_each,    1};
 #else
+    (void)dg_rms_exact_avx512;
     static const DGKernelOps avx512 = {"avx512",
                                        dg_nvfp4_qdq_avx512,
                                        dg_nvfp4_swizzle,

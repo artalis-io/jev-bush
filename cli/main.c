@@ -548,6 +548,24 @@ static void dg_test_rms_dot(uint64_t *rs) {
         jb_release(y);
         jb_release(sw);
     }
+
+    /* M1 (audit 2026-12-13): one row whose sum of squares rounds differently
+     * when summed in parallel lanes instead of in index order. Random rows
+     * almost never show it. */
+    enum { mixed_n = 256 };
+
+    float *x = xmalloc(mixed_n * 4), *y = xmalloc(mixed_n * 4), *yref = xmalloc(mixed_n * 4);
+    x[0] = 0x1.a6ae1ap+0f;
+    x[1] = 0x1.5ec738p-12f;
+    for (int i = 2; i < mixed_n; i++)
+        x[i] = 0x1p-27f;
+    dg_rms_ref(yref, x, NULL, mixed_n);
+    jb_poison(y, mixed_n);
+    dg_rms(y, x, NULL, mixed_n);
+    jb_check_reference_bits("RMS norm (mixed magnitude)", y, yref, mixed_n * 4);
+    jb_release(x);
+    jb_release(y);
+    jb_release(yref);
 }
 
 /* The accelerator's BF16 product, RMS norm, GELU, gather and MoE tail

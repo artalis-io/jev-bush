@@ -339,6 +339,24 @@ JB_INTERNAL JB_TARGET_AVX512 void dg_nvfp4_mm_avx512(const uint8_t *wd, const ui
     }
 }
 
+/* y = (x * q) * scale, as the reference multiplies. */
+static JB_TARGET_AVX512 void dg_rms_scale_avx512(float *y, const float *x, const DGTensor *scale,
+                                                 int n, float q) {
+    int i = 0;
+    if (scale)
+        for (; i + 15 < n; i += 16)
+            _mm512_storeu_ps(y + i,
+                             _mm512_mul_ps(_mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_set1_ps(q)),
+                                           dg_bf16x16(scale->data + (size_t)i * 2)));
+    else
+        for (; i + 15 < n; i += 16)
+            _mm512_storeu_ps(y + i, _mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_set1_ps(q)));
+    for (; i < n; i++)
+        y[i] = x[i] * q * (scale ? dg_at(scale, i) : 1.0f);
+}
+
+/* Fast tier: the sum of squares in parallel lanes, so its rounding differs
+ * from the reference's. */
 JB_INTERNAL JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const DGTensor *scale,
                                                 int n) {
     __m512d a = _mm512_setzero_pd(), b = a, c = a, d = a;
@@ -357,18 +375,14 @@ JB_INTERNAL JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const 
     double ss = _mm512_reduce_add_pd(_mm512_add_pd(_mm512_add_pd(a, b), _mm512_add_pd(c, d)));
     for (; i < n; i++)
         ss += (double)x[i] * x[i];
-    float q = 1.0f / sqrtf((float)(ss / n) + 1e-6f);
-    i = 0;
-    if (scale)
-        for (; i + 15 < n; i += 16)
-            _mm512_storeu_ps(y + i,
-                             _mm512_mul_ps(_mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_set1_ps(q)),
-                                           dg_bf16x16(scale->data + (size_t)i * 2)));
-    else
-        for (; i + 15 < n; i += 16)
-            _mm512_storeu_ps(y + i, _mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_set1_ps(q)));
-    for (; i < n; i++)
-        y[i] = x[i] * q * (scale ? dg_at(scale, i) : 1.0f);
+    dg_rms_scale_avx512(y, x, scale, n, 1.0f / sqrtf((float)(ss / n) + 1e-6f));
+}
+
+/* Strict tier: the reference's sequential sum of squares (double addition
+ * is not associative), with only the scaling vectorized. */
+JB_INTERNAL JB_TARGET_AVX512 void dg_rms_exact_avx512(float *y, const float *x,
+                                                      const DGTensor *scale, int n) {
+    dg_rms_scale_avx512(y, x, scale, n, dg_rms_inverse(x, n));
 }
 
 JB_INTERNAL JB_TARGET_AVX512 double dg_dot_avx512(const float *a, const float *b, int n) {
