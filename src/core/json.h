@@ -12,12 +12,23 @@ typedef struct {
     int type, start, end, parent, size;
 } JTok;
 
+/* json_scan() reports errors in message instead of calling die(), and gets
+ * memory from grow: grow(context, pointer, bytes) resizes like realloc, and
+ * frees when bytes is 0; NULL means out of memory. check_strings also decodes
+ * every string, refusing bad escapes, surrogates and UTF-8 before any use. */
+typedef void *(*JsonGrow)(void *context, void *pointer, size_t bytes);
+
 typedef struct {
-    const char *s;
-    size_t n, pos;
-    JTok *t;
-    int nt, cap, depth;
-} JParser;
+    JsonGrow grow;
+    void *context;
+    size_t max_bytes;
+    int max_depth, check_strings;
+    char message[256];
+} JsonScan;
+
+JB_INTERNAL int json_scan(JsonScan *scan, const char *s, size_t n, JTok **tokens, int *count);
+JB_INTERNAL const char *json_decode(const char *j, const JTok *t, char *out, size_t *length);
+JB_INTERNAL int json_utf8_valid(const char *s, size_t n);
 
 JB_INTERNAL JTok *json_tokens(const char *s, size_t n, int *nt);
 JB_INTERNAL int jt_eq(const char *j, const JTok *t, const char *z);

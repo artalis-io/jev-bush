@@ -14,7 +14,7 @@ numerical results or public ownership contracts.
 | `src/core/foundation.*` | Error frames, cleanup stack, allocator, arenas, shared limits and model geometry | All failure paths end in an error frame |
 | `src/platform/` | Monotonic clock and file mapping (`host_posix.c`, `host_win.c`) | OS calls stay here; each file is empty on the other platform |
 | `src/core/sha256.*` | Streaming SHA-256 for seeding and artifact verification | Never allocates |
-| `src/core/json.*` | Bounded JSON tokenizer and emitter | Depth, size and duplicate-key limits |
+| `src/core/json.*`, `src/core/json_scan.c` | Bounded JSON tokenizer and emitter; `json_scan.c` is the tokenizer without error frames, also linked by `jb-mcp` | Depth, size and duplicate-key limits |
 | `src/model/` | `tokenizer.json`, safetensors shard validation and mapping, model ownership | Fixed DiffusionGemma layouts only |
 | `src/kernels/scalar.c` | Canonical reference kernels | Defines strict results |
 | `src/kernels/{avx2,avx512,neon}.c` | SIMD kernels | NEON and exact AVX-512 must match scalar bit for bit |

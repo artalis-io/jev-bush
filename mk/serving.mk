@@ -15,7 +15,7 @@ endif
 
 .PHONY: serving serving-check serving-dependency-check serving-boundary-check \
 	serving-sanitize serving-thread-sanitize serving-options-check http-examples-check \
-	serve-device-check serve-fault-check
+	serve-device-check serve-fault-check mcp-check
 
 serving-dependency-check:
 	$(PYTHON) tools/check_serving_dependencies.py
@@ -78,7 +78,15 @@ jb-serve: $(SERVE_SOURCES) $(SERVE_HEADERS) $(SERVING_LIBS) jb.o .build/config
 	$(CC) $(SERVING_CFLAGS) $(OMPFLAGS) $(SERVE_SOURCES) $(SERVING_LIBS) jb.o \
 	  $(LDFLAGS) $(HARDEN_EXE_LDFLAGS) $(OMPFLAGS) $(THREAD_LIBS) $(SERVE_LIBS) $(LDLIBS) -o $@
 
-serving: jb-serve
+serving: jb-serve jb-mcp
+
+# jb-mcp: MCP over stdio to a loopback jb-serve. Keel and the library's JSON
+# scanner (src/core/json_scan.c), not libjb.
+jb-mcp $(SERVING_DIR)/jb-mcp: $(MCP_SOURCES) $(MCP_HEADERS) $(MCP_LIBRARY_SOURCES) \
+	$(PRIVATE_HEADERS) $(PUBLIC_HEADERS) $(SERVING_DIR)/libkeel.a VERSION .build/config
+	$(CC) $(SERVING_CFLAGS) -DJB_MCP_VERSION='"$(VERSION)"' -Isrc -Ivendor/keel/include \
+	  $(MCP_SOURCES) $(MCP_LIBRARY_SOURCES) $(SERVING_DIR)/libkeel.a \
+	  $(LDFLAGS) $(HARDEN_EXE_LDFLAGS) $(THREAD_LIBS) $(LDLIBS) -o $@
 
 $(SERVING_DIR)/serving-test: test/serving.c test/serving_provider.h $(SERVING_DIR)/libjb-serving.a \
 	$(SERVING_DIR)/yyjson.o
@@ -149,22 +157,31 @@ http-examples-check: $(SERVING_DIR)/serving-http-host
 
 serving-check: http-examples-check
 
+mcp-check: jb-mcp $(SERVING_DIR)/serving-http-host
+	$(PYTHON) test/mcp.py ./jb-mcp $(SERVING_DIR)/serving-http-host
+
+serving-check: mcp-check
+
 check: serving-check
 
 serving-sanitize:
 	$(MAKE) SERVING_DIR=.build/serving-asan CC=clang \
 	  CFLAGS='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all' \
 	  LDFLAGS='-fsanitize=address,undefined' HARDEN_CFLAGS= \
-	  .build/serving-asan/serving-test .build/serving-asan/serving-http-host
+	  .build/serving-asan/serving-test .build/serving-asan/serving-http-host \
+	  .build/serving-asan/jb-mcp
 	.build/serving-asan/serving-test
 	$(PYTHON) test/serving_http.py .build/serving-asan/serving-http-host
+	$(PYTHON) test/mcp.py .build/serving-asan/jb-mcp .build/serving-asan/serving-http-host
 
 serving-thread-sanitize:
 	$(MAKE) SERVING_DIR=.build/serving-tsan CC=clang CFLAGS='-O1 -g -fsanitize=thread' \
 	  LDFLAGS='-fsanitize=thread' HARDEN_CFLAGS= \
-	  .build/serving-tsan/serving-test .build/serving-tsan/serving-http-host
+	  .build/serving-tsan/serving-test .build/serving-tsan/serving-http-host \
+	  .build/serving-tsan/jb-mcp
 	.build/serving-tsan/serving-test
 	$(PYTHON) test/serving_http.py .build/serving-tsan/serving-http-host
+	$(PYTHON) test/mcp.py .build/serving-tsan/jb-mcp .build/serving-tsan/serving-http-host
 
 thread-sanitize: serving-thread-sanitize
 
@@ -172,9 +189,10 @@ thread-sanitize: serving-thread-sanitize
 # of `install`: the library installs without the serving stack.
 SERVING_SHARE = $(PREFIX)/share/jev-bush
 .PHONY: install-serving uninstall-serving serving-install-check
-install-serving: jb-serve
+install-serving: jb-serve jb-mcp
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(SERVING_SHARE)/serving-licenses
 	install -m 0755 jb-serve $(DESTDIR)$(BINDIR)/jb-serve
+	install -m 0755 jb-mcp $(DESTDIR)$(BINDIR)/jb-mcp
 	install -m 0644 vendor/keel/LICENSE $(DESTDIR)$(SERVING_SHARE)/serving-licenses/keel.LICENSE
 	install -m 0644 vendor/yyjson/LICENSE $(DESTDIR)$(SERVING_SHARE)/serving-licenses/yyjson.LICENSE
 	install -m 0644 vendor/serving-licenses/llhttp.LICENSE \
@@ -182,24 +200,29 @@ install-serving: jb-serve
 	@# deploy/activate.sh compares the installed unit with the release's
 	@# share/jev-bush/jev-bush@.service, so the templates sit directly there.
 	install -m 0644 deploy/jev-bush@.service deploy/hardening.conf deploy/service.env.example \
-	  $(DESTDIR)$(SERVING_SHARE)/
+	  deploy/mcp.example.json $(DESTDIR)$(SERVING_SHARE)/
 	install -m 0755 deploy/activate.sh $(DESTDIR)$(SERVING_SHARE)/activate.sh
 
 uninstall-serving:
-	rm -f $(DESTDIR)$(BINDIR)/jb-serve
+	rm -f $(DESTDIR)$(BINDIR)/jb-serve $(DESTDIR)$(BINDIR)/jb-mcp
 	rm -rf $(DESTDIR)$(SERVING_SHARE)/serving-licenses
 	rm -f $(DESTDIR)$(SERVING_SHARE)/jev-bush@.service $(DESTDIR)$(SERVING_SHARE)/hardening.conf \
-	  $(DESTDIR)$(SERVING_SHARE)/service.env.example $(DESTDIR)$(SERVING_SHARE)/activate.sh
+	  $(DESTDIR)$(SERVING_SHARE)/service.env.example $(DESTDIR)$(SERVING_SHARE)/activate.sh \
+	  $(DESTDIR)$(SERVING_SHARE)/mcp.example.json
 
-serving-install-check: jb-serve
+serving-install-check: jb-serve jb-mcp
 	rm -rf .build/serving-stage
 	$(MAKE) install-serving DESTDIR=$(CURDIR)/.build/serving-stage
 	.build/serving-stage$(BINDIR)/jb-serve --version
+	.build/serving-stage$(BINDIR)/jb-mcp --version
+	.build/serving-stage$(BINDIR)/jb-mcp --check-config \
+	  --config .build/serving-stage$(SERVING_SHARE)/mcp.example.json
 	test -f .build/serving-stage$(SERVING_SHARE)/serving-licenses/keel.LICENSE
 	test -x .build/serving-stage$(SERVING_SHARE)/activate.sh
 	cmp deploy/jev-bush@.service .build/serving-stage$(SERVING_SHARE)/jev-bush@.service
 	$(MAKE) uninstall-serving DESTDIR=$(CURDIR)/.build/serving-stage
 	test ! -e .build/serving-stage$(BINDIR)/jb-serve
+	test ! -e .build/serving-stage$(BINDIR)/jb-mcp
 	test ! -e .build/serving-stage$(SERVING_SHARE)/jev-bush@.service
 
 install-check: serving-install-check

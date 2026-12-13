@@ -66,6 +66,24 @@ NVFP4 checkpoint:
 
 The serving benchmark is optional and has no receipt.
 
+## `jb-mcp` against a real `jb-serve`, 13 December 2026 (milestone 23)
+
+On `core` (CPU, 32 OpenMP threads, built with GCC 13 from `git archive` of
+`0064a70`), with the pinned NVFP4 checkpoint; vLLM stayed up on the GPUs.
+
+- [Receipt](mcp-live-2026-12-13.json). `jb-mcp` drove a development-mode
+  `jb-serve` over MCP:
+  - `decide_with_jev_bush` returned answers and usage equal to `jb decide` on
+    the translated System One request.
+  - `system_one_with_jev_bush` returned answers and usage equal to `jb decide`.
+  - A cancellation closed the connection; `jb-serve` counted the decision
+    cancelled 0.22 s later, and the call got no reply.
+  - A 1.5 s `timeout_ms` answered `timeout`, and the server cancelled that
+    decision too.
+  - The next call recovered and gave the first answer again.
+  - Both processes exited 0; `jb-mcp` wrote only its two lifecycle lines.
+- `make mcp-check` (26 tests) also passed on that host.
+
 ## CUDA serving, 12 December 2026 (0.6.0, milestone 19)
 
 On `core`, GPU 1 (`GPU-e5f713d1-…`, RTX PRO 6000 Blackwell Max-Q, driver

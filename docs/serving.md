@@ -36,6 +36,9 @@ does not include the server.
 To deploy, size, monitor and upgrade it, see
 [operating jb-serve](serving-operations.md). Runnable clients (curl, Python
 with retries, the OpenAI SDK) are in [`examples/http/`](../examples/http/README.md).
+Coding agents (Claude Code, Codex, Pi) reach it through
+[`jb-mcp`](../apps/mcp/README.md), an MCP server over stdio that
+`make install-serving` installs beside it.
 
 ## Routes
 

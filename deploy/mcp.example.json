@@ -1,0 +1,22 @@
+{
+  "default_model": "local",
+  "max_request_bytes": 65536,
+  "max_questions": 32,
+  "max_samples": 1,
+  "max_timeout_ms": 60000,
+  "max_inflight": 4,
+  "models": {
+    "local": {
+      "endpoint": "local",
+      "upstream_model": "jev-latest",
+      "description": "Jev Bush on this machine."
+    }
+  },
+  "endpoints": {
+    "local": {
+      "base_url": "http://127.0.0.1:8080",
+      "allow_anonymous": true,
+      "concurrency": 2
+    }
+  }
+}
