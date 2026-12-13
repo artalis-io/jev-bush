@@ -114,6 +114,20 @@ static uint64_t retry_after(const KlHttpClientResponse *r) {
     return (uint64_t)atoi(v) * 1000;
 }
 
+/* Drop a character that snprintf cut in half at the end of s: the message
+ * goes to the client as JSON, which needs whole UTF-8 characters. */
+static void utf8_tail(char *s) {
+    size_t n = strlen(s), k = n;
+    while (k && ((unsigned char)s[k - 1] & 0xc0) == 0x80 && n - k < 3)
+        k--;
+    if (k && (unsigned char)s[k - 1] >= 0xc0) {
+        unsigned char lead = (unsigned char)s[k - 1];
+        size_t want = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+        if (n - (k - 1) < want)
+            s[k - 1] = 0;
+    }
+}
+
 /* Copy text into a message, ending on a UTF-8 boundary if it is cut. */
 static void clip(char *out, size_t size, const char *text) {
     size_t n = strlen(text);
@@ -146,6 +160,7 @@ static void rejection(const McpDoc *doc, char *out, size_t size) {
             snprintf(out, size, "%s (at %s)", text, where);
         else
             clip(out, size, text);
+        utf8_tail(out);
         return;
     }
     if (mcp_json_type(doc, detail) == MCP_JSON_ARRAY && mcp_json_size(doc, detail) > 0) {
@@ -175,6 +190,7 @@ static void rejection(const McpDoc *doc, char *out, size_t size) {
                 break;
             used += (size_t)w;
         }
+        utf8_tail(where);
         int more = mcp_json_size(doc, detail) - 1;
         char tail[48] = "";
         if (more > 0)
@@ -183,6 +199,7 @@ static void rejection(const McpDoc *doc, char *out, size_t size) {
             snprintf(out, size, "%s: %s%s", text, where, tail);
         else
             snprintf(out, size, "%s%s", text, tail);
+        utf8_tail(out);
         return;
     }
     snprintf(out, size, "jb-serve refused the request");

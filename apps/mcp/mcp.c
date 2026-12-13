@@ -5,6 +5,7 @@
  * never request text, answers or keys. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ enum {
 typedef struct {
     char *data;
     size_t size, capacity, limit;
+    size_t scanned; /* bytes already searched for a newline */
     int discarding;
 } Input;
 
@@ -54,6 +56,13 @@ static int write_all(const char *data, size_t size) {
         ssize_t w = write(STDOUT_FILENO, data, size);
         if (w < 0 && errno == EINTR)
             continue;
+        if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            /* A non-blocking stdout: wait until the client reads. */
+            struct pollfd p = {STDOUT_FILENO, POLLOUT, 0};
+            if (poll(&p, 1, -1) < 0 && errno != EINTR)
+                return -1;
+            continue;
+        }
         if (w <= 0)
             return -1;
         data += w;
@@ -330,6 +339,11 @@ static void handle_decision(McpServer *s, const McpDoc *doc, int args, int route
     v = mcp_json_get(doc, args, "timeout_ms");
     if (v >= 0 && mcp_json_integer(doc, v, 1, c->max_timeout_ms, &timeout))
         INVALID("timeout_ms must be an integer from 1 to %lld", (long long)c->max_timeout_ms);
+    for (const McpCall *other = s->calls; other; other = other->next)
+        if (other->id_size == id_size && !memcmp(other->id, id, id_size)) {
+            send_error(s, id, id_size, RPC_INVALID, "Request id already in use");
+            return;
+        }
     const McpEndpoint *e = &c->endpoints[c->models[model].endpoint];
     if (s->inflight >= c->max_inflight || e->active >= e->concurrency) {
         mcp_send_tool_error(s, id, id_size, "busy",
@@ -489,7 +503,8 @@ static void handle_message(McpServer *s, const char *line, size_t size) {
 
 static void take_lines(McpServer *s, Input *in) {
     size_t start = 0;
-    for (size_t i = 0; i < in->size; i++) {
+    /* Only new bytes are searched, so a slowly written line costs O(n). */
+    for (size_t i = in->scanned; i < in->size && !s->write_failed; i++) {
         if (in->data[i] != '\n')
             continue;
         size_t end = i;
@@ -497,18 +512,21 @@ static void take_lines(McpServer *s, Input *in) {
             end--;
         if (in->discarding)
             in->discarding = 0;
+        else if (end - start > in->limit)
+            send_error(s, NULL, 0, RPC_INVALID, "Message too large");
         else if (end > start && strspn(in->data + start, " \t\r") < end - start)
             handle_message(s, in->data + start, end - start);
         start = i + 1;
     }
     memmove(in->data, in->data + start, in->size - start);
     in->size -= start;
+    in->scanned = in->size;
     if (in->size > in->limit) {
         /* An oversized message: refuse it once and drop it up to its newline. */
         if (!in->discarding)
             send_error(s, NULL, 0, RPC_INVALID, "Message too large");
         in->discarding = 1;
-        in->size = 0;
+        in->size = in->scanned = 0;
     }
 }
 
@@ -518,11 +536,13 @@ static void on_stdin(KlSocketHandle fd, KlEventMask ready, void *user_data) {
     Input *in = &state->input;
     (void)ready;
     if (in->capacity - in->size < READ_BYTES) {
-        size_t capacity = in->size + READ_BYTES;
+        /* Doubling keeps a long line's growth linear. */
+        size_t capacity =
+            in->capacity * 2 > in->size + READ_BYTES ? in->capacity * 2 : in->size + READ_BYTES;
         char *data = realloc(in->data, capacity);
         if (!data) {
             send_error(s, NULL, 0, RPC_INTERNAL, "out of memory");
-            in->size = 0;
+            in->size = in->scanned = 0;
             in->discarding = 1;
             return;
         }
