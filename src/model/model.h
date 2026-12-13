@@ -104,6 +104,7 @@ JB_INTERNAL void dg_free(DGModel *m);
 JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256);
 JB_INTERNAL void dgt_free(DGTokenizer *d);
 JB_INTERNAL void dgt_index_specials(DGTokenizer *d);
+JB_INTERNAL void dgt_sort_merges(DGTokenizer *d);
 JB_INTERNAL Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n);
 JB_INTERNAL Tokens dgt_tokenize(DGTokenizer *d, const char *s);
 JB_INTERNAL void dg_mt_seed(DGMT *r, uint32_t seed);

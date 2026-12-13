@@ -285,12 +285,33 @@ static void test_nested_json(void) {
     free(json);
 }
 
+/* ── L8: a merge pair listed twice is refused ──────────────────────────── */
+
+static void sort_merges(void *arg) {
+    dgt_sort_merges(arg);
+}
+
+static void test_duplicate_merges(void) {
+    Merge merges[4] = {{5, 6, 0}, {1, 2, 1}, {3, 4, 2}, {7, 8, 3}};
+    DGTokenizer d = {0};
+    d.merge = merges;
+    d.nm = 4;
+    CHECK(!run(sort_merges, &d), "distinct merges accepted");
+    CHECK(merges[0].a == 1 && merges[3].a == 7, "merges sorted by pair");
+    Merge repeated[3] = {{5, 6, 0}, {1, 2, 1}, {5, 6, 2}};
+    d.merge = repeated;
+    d.nm = 3;
+    const char *message = run(sort_merges, &d);
+    CHECK(message && strstr(message, "duplicate tokenizer merge"), "a repeated pair refused");
+}
+
 int main(void) {
     test_nvfp4_experts();
     test_non_finite_numbers();
     test_messages_stay_utf8();
     test_special_tokens();
     test_nested_json();
+    test_duplicate_merges();
     if (failures) {
         fprintf(stderr, "%d internal check(s) failed\n", failures);
         return 1;

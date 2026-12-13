@@ -615,6 +615,7 @@ static void dg_free(DGModel *m);
 static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256);
 static void dgt_free(DGTokenizer *d);
 static void dgt_index_specials(DGTokenizer *d);
+static void dgt_sort_merges(DGTokenizer *d);
 static Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n);
 static Tokens dgt_tokenize(DGTokenizer *d, const char *s);
 static void dg_mt_seed(DGMT *r, uint32_t seed);
@@ -2704,6 +2705,16 @@ static Merge *dgt_mfind(DGTokenizer *d, uint32_t a, uint32_t b) {
     return bsearch(&k, d->merge, d->nm, sizeof *d->merge, cmp_merge);
 }
 
+/* Sort merges by pair for lookup. A pair listed twice would get an
+ * unspecified rank (Hugging Face keeps the last), so refuse it. */
+static void dgt_sort_merges(DGTokenizer *d) {
+    if (d->nm > 1)
+        qsort(d->merge, d->nm, sizeof *d->merge, cmp_merge);
+    for (uint32_t i = 1; i < d->nm; i++)
+        if (!cmp_merge(&d->merge[i - 1], &d->merge[i]))
+            die("duplicate tokenizer merge");
+}
+
 static char *read_whole(const char *path, size_t *n) {
     FILE *f = fopen(path, "rb");
     if (!f)
@@ -2886,14 +2897,19 @@ static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha25
         Vocab *va = dgt_vfind(d, sa, na), *vb = dgt_vfind(d, sb, nb);
         if (!va || !vb || mi == d->nm)
             die("tokenizer merge references absent token");
+        /* The pair's result must be a token too, found now rather than by
+         * the first request that reaches this merge. sa and sb are adjacent
+         * in merge_text only when a fills its slot, so join them here. */
+        memmove(sa + na, sb, nb);
+        if (!dgt_vfind(d, sa, na + nb))
+            die("tokenizer merge produces absent token");
         d->merge[mi] = (Merge){(uint32_t)va->id, (uint32_t)vb->id, mi};
         mi++;
     }
     if (mi != d->nm)
         die("incomplete tokenizer merges");
     jb_release(merge_text);
-    if (d->nm > 1)
-        qsort(d->merge, d->nm, sizeof *d->merge, cmp_merge);
+    dgt_sort_merges(d);
     d->ns = (uint32_t)t[added].size;
     d->special = xcalloc(d->ns, sizeof *d->special);
     uint32_t si = 0;
