@@ -55,7 +55,14 @@ static void fail(McpServer *s, McpCall *c, const char *code, const char *message
 static void on_deadline(void *user_data) {
     McpCall *c = user_data;
     c->deadline_timer = -1;
-    char message[128];
+    char message[256];
+    if (c->retry_timer >= 0 && c->retry_code) {
+        /* Waiting to retry: report what the call was retrying. */
+        snprintf(message, sizeof message, "%s after %d attempt%s; the deadline passed",
+                 c->retry_what, c->attempts, c->attempts == 1 ? "" : "s");
+        fail(c->server, c, c->retry_code, message);
+        return;
+    }
     snprintf(message, sizeof message, "no answer within the call's timeout_ms (%d attempt%s)",
              c->attempts, c->attempts == 1 ? "" : "s");
     fail(c->server, c, "timeout", message);
@@ -95,6 +102,8 @@ static void retry_or_fail(McpServer *s, McpCall *c, const char *code, const char
         fail(s, c, code, message);
         return;
     }
+    c->retry_code = code;
+    c->retry_what = what;
     c->retry_timer = kl_timer_add(&s->loop, wait, on_retry, c);
     if (c->retry_timer < 0)
         fail(s, c, code, what);
@@ -337,7 +346,15 @@ static void attempt(McpServer *s, McpCall *c) {
     const McpEndpoint *e = &s->config.endpoints[m->endpoint];
     uint64_t now = mcp_now_ms();
     if (now >= c->deadline_ms) {
-        fail(s, c, "timeout", "no answer within the call's timeout_ms");
+        /* A retry timer that fires just after the deadline: the reason is
+         * what made the call retry, not a slow answer. */
+        if (c->retry_code) {
+            char message[256];
+            snprintf(message, sizeof message, "%s after %d attempt%s; the deadline passed",
+                     c->retry_what, c->attempts, c->attempts == 1 ? "" : "s");
+            fail(s, c, c->retry_code, message);
+        } else
+            fail(s, c, "timeout", "no answer within the call's timeout_ms");
         return;
     }
     c->attempts++;

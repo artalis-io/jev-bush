@@ -26,6 +26,8 @@ typedef struct McpCall {
     uint64_t started_ms, deadline_ms;
     KlHttpClient *client;
     int64_t deadline_timer, retry_timer;
+    /* Why the last retry was scheduled, reported if the deadline then passes. */
+    const char *retry_code, *retry_what;
 } McpCall;
 
 struct McpServer {

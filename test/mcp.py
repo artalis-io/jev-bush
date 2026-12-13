@@ -465,7 +465,7 @@ class FakeHost(Base):
         result = client.call('decide_with_jev_bush', dict(DECISIONS, timeout_ms=6000), timeout=15)
         holder.join()
         message = self.assertToolError(result, 'unavailable')
-        self.assertRegex(message, r'after [2-9] attempts')
+        self.assertRegex(message, r'after [2-9] attempts')  # also if the deadline passes mid-wait
 
 
 class Scripts(Base):
