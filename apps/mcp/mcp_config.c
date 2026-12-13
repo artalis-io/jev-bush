@@ -19,6 +19,9 @@ typedef struct {
     size_t message_size;
 } Loader;
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 2, 3)))
+#endif
 static int fail(Loader *l, const char *format, ...) {
     va_list args;
     va_start(args, format);

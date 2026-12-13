@@ -68,8 +68,15 @@ JB_FAKE_EXPORT int cuDeviceGetAttribute(int *value, int attribute, int device) {
     return 0;
 }
 
+/* The caller's own type names: a call through a pointer of another function
+ * type is undefined, and clang's -fsanitize=function reports it. */
+typedef struct {
+    unsigned char bytes[16];
+} jb_cu_uuid;
+typedef struct jb_cu_context *jb_cu_context;
+
 /* JB_FAKE_CUDA_UUID: 32 hex digits, the device's 16 UUID bytes. */
-JB_FAKE_EXPORT int cuDeviceGetUuid_v2(unsigned char uuid[16], int device) {
+JB_FAKE_EXPORT int cuDeviceGetUuid_v2(jb_cu_uuid *uuid, int device) {
     (void)device;
     const char *hex = getenv("JB_FAKE_CUDA_UUID");
     if (!hex || strlen(hex) != 32)
@@ -78,16 +85,16 @@ JB_FAKE_EXPORT int cuDeviceGetUuid_v2(unsigned char uuid[16], int device) {
         unsigned value;
         if (sscanf(hex + 2 * i, "%2x", &value) != 1)
             return 1;
-        uuid[i] = (unsigned char)value;
+        uuid->bytes[i] = (unsigned char)value;
     }
     return 0;
 }
 
-JB_FAKE_EXPORT int cuDevicePrimaryCtxRetain(void **context, int device) {
+JB_FAKE_EXPORT int cuDevicePrimaryCtxRetain(jb_cu_context *context, int device) {
     (void)device;
     if (fake_fails("cuDevicePrimaryCtxRetain"))
         return 1;
-    *context = &fake_context;
+    *context = (jb_cu_context)&fake_context;
     fake_retained++;
     return 0;
 }
@@ -98,12 +105,12 @@ JB_FAKE_EXPORT int cuDevicePrimaryCtxRelease_v2(int device) {
     return 0;
 }
 
-JB_FAKE_EXPORT int cuCtxGetCurrent(void **context) {
+JB_FAKE_EXPORT int cuCtxGetCurrent(jb_cu_context *context) {
     *context = NULL;
     return 0;
 }
 
-JB_FAKE_EXPORT int cuCtxSetCurrent(void *context) {
+JB_FAKE_EXPORT int cuCtxSetCurrent(jb_cu_context context) {
     (void)context;
     return 0;
 }
