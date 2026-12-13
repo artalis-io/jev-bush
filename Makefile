@@ -6,7 +6,7 @@ include config/sources.mk
 
 MODULAR_OBJECTS = $(patsubst %.c,.build/modular/%.o,$(LIBRARY_SOURCES) $(CLI_SOURCES))
 
-.PHONY: all clean check check-amalgamation debug format install install-hooks lint sanitize \
+.PHONY: cuda-context-check all clean check check-amalgamation debug format install install-hooks lint sanitize \
 	thread-sanitize uninstall generated-check abi-contract-check namespace-check cxx-check \
 	install-check install-contract-check harden-check fuzz-smoke source-package \
 	embedding-package runtime-package packages release-check FORCE
@@ -102,13 +102,28 @@ test-provider: test/provider.c libjb.a $(PUBLIC_HEADERS)
 test-library-api: test/library_api.c libjb.a $(PUBLIC_HEADERS)
 	$(CC) $(CPPFLAGS) $(JB_CFLAGS) -Iinclude test/library_api.c libjb.a $(LDFLAGS) $(OMPFLAGS) $(LDLIBS) -o $@
 
+# On a CUDA host only (not part of check): the caller's context survives
+# Jev Bush's calls, and the accelerator is published once ready.
+.build/cuda-context: test/cuda_context.c $(DIST) | .build
+	$(CC) -O1 -std=c11 -DJB_CUDA test/cuda_context.c -ldl -lpthread -lm -o $@
+
+cuda-context-check: .build/cuda-context
+	.build/cuda-context
+
+# White-box regressions for internals (test/internals.c includes dist/jb.c).
+.build/internals: test/internals.c $(DIST) | .build
+	$(CC) $(CPPFLAGS) $(JB_CFLAGS) test/internals.c $(LDFLAGS) $(OMPFLAGS) $(LDLIBS) -o $@
+
 check: generated-check check-amalgamation jb jb-modular test-library-faults test-library-api \
-	test-provider .build/sha256 abi-contract-check namespace-check cxx-check
+	test-provider .build/sha256 .build/internals abi-contract-check namespace-check cxx-check
 	./jb --selftest
 	./jb-modular --selftest
 	./test-library-faults
 	./test-library-api
 	./test-provider
+	.build/internals
+	$(PYTHON) test/guards.py
+	$(PYTHON) test/math_flags.py '$(CC)'
 	$(PYTHON) test/sha256.py .build/sha256
 	sh tools/check_requests.sh ./jb
 
@@ -173,13 +188,18 @@ fuzz-smoke: | .build
 	  fuzz/fuzz_json.c -lm -o .build/fuzz-json
 	$(FUZZ_CC) -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
 	  fuzz/fuzz_safetensors.c -lm -o .build/fuzz-safetensors
+	$(FUZZ_CC) -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
+	  fuzz/fuzz_validate.c -lm -o .build/fuzz-validate
 	rm -rf .build/fuzz-corpus && mkdir -p .build/fuzz-corpus/json .build/fuzz-corpus/safetensors \
+	  .build/fuzz-corpus/validate \
 	  .build/fuzz-artifacts
 	./.build/fuzz-json -max_total_time=$(FUZZ_SECONDS) -max_len=1048576 -dict=fuzz/json.dict \
 	  -artifact_prefix=.build/fuzz-artifacts/ .build/fuzz-corpus/json fuzz/corpus
 	./.build/fuzz-safetensors -max_total_time=$(FUZZ_SECONDS) -max_len=1048576 \
 	  -dict=fuzz/safetensors.dict -artifact_prefix=.build/fuzz-artifacts/ \
 	  .build/fuzz-corpus/safetensors fuzz/safetensors-corpus
+	./.build/fuzz-validate -max_total_time=$(FUZZ_SECONDS) -max_len=4096 \
+	  -artifact_prefix=.build/fuzz-artifacts/ .build/fuzz-corpus/validate fuzz/validate-corpus
 
 # Deterministic, allowlisted archives with checksum manifests (.build/releases).
 source-package: generated-check

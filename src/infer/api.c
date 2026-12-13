@@ -380,7 +380,12 @@ jb_status jb_session_create(jb_model *model, const jb_schema *schema, jb_session
 void jb_session_free(jb_session *session) {
     if (!session)
         return;
+    /* Freeing device buffers makes Jev Bush's context current; restore the
+     * caller's, as jb_model_release does. */
+    JBAccelContext previous = 0;
+    int entered = jb_accel_context_enter_quiet(&previous);
     dg_workspace_destroy(&session->workspace);
+    jb_accel_context_leave(entered, previous);
     dg_prefix_free(&session->prefix);
     jb_release(session->questions_json);
     jb_model *model = session->model;
@@ -413,13 +418,19 @@ static jb_status jb_session_decide_json_call(jb_session *session, const char *re
     jb_cleanup_push(&frame, jb_call_cleanup, cleanup);
     cleanup->accelerator_locked =
         jb_accel_call_lock(&session->model->model, &cleanup->accelerator_context);
+    /* Staged: the caller's outputs are written only once nothing can fail,
+     * so a failed call never leaves them pointing at freed memory. */
+    char *json = NULL;
+    size_t length = 0;
     dg_systemone(&session->model->model, &session->model->tokenizer, request_json, request_length,
-                 &session->prefix, &session->workspace, out_json, out_length, NULL);
+                 &session->prefix, &session->workspace, &json, &length, NULL);
     jb_cleanup_disarm(&frame, jb_call_cleanup, cleanup);
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
     jb_error_message[0] = 0;
+    *out_json = json;
+    *out_length = length;
     return JB_OK;
 }
 
@@ -516,6 +527,7 @@ static jb_status jb_session_decide_call(jb_session *session, const jb_input *inp
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
+    jb_error_message[0] = 0; /* as the JSON calls do */
     *out_result = result;
     return JB_OK;
 }
@@ -565,6 +577,7 @@ static jb_status jb_session_decide_batch_call(jb_session *session, const jb_inpu
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
+    jb_error_message[0] = 0; /* as the JSON calls do */
     *out_results = result;
     return JB_OK;
 }

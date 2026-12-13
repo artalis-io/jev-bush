@@ -376,6 +376,70 @@ class Behaviour(unittest.TestCase):
                                     content_type='application/x-www-form-urlencoded')
         self.assertEqual(status, 200, data)
 
+    def test_echoed_text_is_cut_between_characters(self):
+        """M2 (audit 2026-12-13): user text echoed in an error is cut by code
+        points and the raw body is shown as valid UTF-8, so the client gets
+        its 400 or 422, never 503 'request memory'."""
+        host = self.host()
+        long = 'a' * 199 + 'é'
+        question = {'name': 'q', 'type': 'predicate', 'instructions': 'x'}
+        cases = [
+            ('/v1/systemone', self.systemone(model=long), 'application/json', 400, long),
+            ('/v1/decisions', {'model': long, 'input': 'x', 'questions': [question]},
+             'application/json', 400, long),
+            ('/v1/decisions', {'model': 'jev-latest', 'input': 'x', 'questions': [
+                dict(question, type='a' * 47 + 'é')]}, 'application/json', 400, 'a' * 47 + 'é'),
+            ('/v1/decisions', {'model': 'jev-latest', 'questions': [question], 'input': [
+                {'role': 'a' * 99 + 'é', 'content': 'x'}]}, 'application/json', 400,
+             'a' * 99 + 'é'),
+            ('/v1/decisions', {'model': 'jev-latest', 'input': 'x', 'questions': [
+                dict(question, name=long), dict(question, name=long)]}, 'application/json', 400,
+             long),
+            ('/v1/systemone', b'\xff\xfe not text', 'text/plain', 422, '\ufffd\ufffd not text'),
+            ('/v1/systemone', ('a' * 499 + 'é' + 'tail').encode(), 'text/plain', 422,
+             'a' * 499 + 'é'),
+        ]
+        for path, body, content_type, status, shown in cases:
+            with self.subTest(path=path, body=str(body)[:40]):
+                body = json.dumps(body, ensure_ascii=False).encode() if isinstance(body, dict) \
+                    else body
+                got, headers, data = host.request('POST', path, body,
+                                                  {'Content-Type': content_type})
+                self.assertEqual(got, status, data)
+                self.assertNotIn('retry-after', headers)
+                self.assertIn(shown, data.decode())
+
+    def test_long_headers_reach_the_coordinator(self):
+        """L11 (audit 2026-12-13): a long Authorization or Content-Type on a
+        request with a body got the transport's bare 415."""
+        key = 'k' * 24
+        host = self.host(JB_HTTP_TEST_KEY=key)
+        body = json.dumps(self.systemone()).encode()
+        status, headers, data = host.request('POST', '/v1/systemone', body, {
+            'Content-Type': 'application/json', 'Authorization': 'Bearer ' + 'x' * 600})
+        self.assertEqual(status, 401, data)
+        self.assertEqual(json.loads(data)['detail']['error_type'], 'authentication_error')
+        self.assertIn('x-request-id', headers)
+        status, _, data = host.request('POST', '/v1/systemone', body, {
+            'Content-Type': 'application/json; x=' + 'y' * 200, 'Authorization': 'Bearer ' + key})
+        self.assertEqual(status, 200, data)
+
+    def test_decisions_join_inputs_as_openjev(self):
+        """openjev/decisions.py joins input texts with "\\n\\n".join, so a leading
+        empty text still gets a separator (audit 2026-12-13). The double
+        rejects a state of exactly __reject__, which shows the join."""
+        host = self.host()
+        question = [{'type': 'predicate', 'instructions': 'x'}]
+
+        def decide(*texts):
+            body = {'model': 'jev-latest', 'questions': question,
+                    'input': [{'role': 'user', 'content': t} for t in texts]}
+            return host.post('/v1/decisions', body)[0]
+
+        self.assertEqual(decide('__reject__'), 400)
+        self.assertEqual(decide('', '__reject__'), 200)  # "\n\n__reject__"
+        self.assertEqual(decide('__reject__', ''), 200)  # "__reject__\n\n"
+
     def test_ambiguous_bodies(self):
         host = self.host()
         duplicate = b'{"model":"jev-latest","state":"a","state":"b","questions":{"q":{"type":"noul"}}}'

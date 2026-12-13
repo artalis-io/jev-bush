@@ -8,6 +8,7 @@
 
 /* Implemented in host_posix.c or host_win.c. The monotonic clock in
  * nanoseconds; die()s if none is available. */
+JB_INTERNAL int jb_clock_ns(uint64_t *out);
 JB_INTERNAL uint64_t now_ns(void);
 /* Maps a file read-only, or reads it into owned memory when mapping fails.
  * The file must stay unchanged while mapped. */

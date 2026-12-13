@@ -72,13 +72,7 @@ int mcp_json_size(const McpDoc *doc, int i) {
 
 int mcp_json_skip(const McpDoc *doc, int i) {
     const JTok *t = token(doc, i);
-    if (!t)
-        return doc->count;
-    int j = i + 1;
-    if (t->type == JT_OBJECT || t->type == JT_ARRAY)
-        while (j < doc->count && ((const JTok *)doc->tokens)[j].start < t->end)
-            j++;
-    return j;
+    return t ? t->skip : doc->count; /* the scanner's subtree index */
 }
 
 int mcp_json_child(const McpDoc *doc, int i) {

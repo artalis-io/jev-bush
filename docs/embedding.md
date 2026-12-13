@@ -18,7 +18,12 @@ cc -O3 -std=c11 -DJB_NO_MAIN -Idist examples/library.c dist/jb.c -lm -o library
 Add `-fopenmp` for multi-threaded inference. `-DJB_SCALAR` builds the portable
 scalar reference; `-DJB_CUDA` (Linux) adds the run-time loaded CUDA backend.
 `-ffast-math` trades exact reproducibility for throughput; strict builds are
-canonical.
+canonical. A strict build refuses partial unsafe-math flags
+(`-fassociative-math`, `-freciprocal-math`, `-fno-signed-zeros`,
+`-ffinite-math-only`). With GCC it also needs ISO mode (`-std=c11`), because
+GCC's default GNU mode fuses multiply-adds; a GNU-mode build may instead pass
+`-ffp-contract=off -DJB_FP_CONTRACT_OFF`. Bit identity holds within one C
+library: the reference uses libm's `exp`, `log`, `powf`, `sinf` and `cosf`.
 
 `dist/jb.h` is the public API. It compiles as C and C++. A model is immutable
 and shareable between threads; a session permits one call at a time; results

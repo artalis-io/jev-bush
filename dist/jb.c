@@ -155,6 +155,24 @@
 #define JB_STRICT_MATH 1
 #endif
 
+/* A strict build is canonical only with IEEE arithmetic as written. Partial
+ * unsafe-math flags leave __FAST_MATH__ undefined but still reassociate,
+ * approximate or drop signed zeros; refuse them. */
+#if JB_STRICT_MATH &&                                                                              \
+    (defined(__ASSOCIATIVE_MATH__) || defined(__RECIPROCAL_MATH__) ||                              \
+     defined(__NO_SIGNED_ZEROS__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__))
+#error                                                                                             \
+    "strict builds need IEEE arithmetic: drop -fassociative-math, -freciprocal-math, -fno-signed-zeros and -ffinite-math-only, or build the fast tier with -ffast-math"
+#endif
+
+/* GCC ignores #pragma STDC FP_CONTRACT and in GNU mode (its default) fuses
+ * multiply-adds; ISO mode (-std=c11) keeps them apart. A GNU-mode build that
+ * passes -ffp-contract=off says so with -DJB_FP_CONTRACT_OFF. */
+#if JB_STRICT_MATH && defined(__GNUC__) && !defined(__clang__) && !defined(__STRICT_ANSI__) &&     \
+    !defined(JB_FP_CONTRACT_OFF)
+#error "strict GCC builds need -std=c11, or -ffp-contract=off with -DJB_FP_CONTRACT_OFF"
+#endif
+
 #ifdef JB_PROFILE
 typedef struct {
     uint64_t layers, attention, attention_qkv, attention_prepare;
@@ -170,9 +188,12 @@ typedef struct {
 /* A request's counters live in its session's workspace. This points at the
  * running request's counters, or is NULL (kernel self-tests, benchmarks),
  * for code that has no session in scope: allocators and kernels. */
-#define JB_TICK(name) uint64_t name = now_ns()
+/* Profiling never fails a call, destructors included: a clock failure
+ * reads as 0. */
+static uint64_t jb_profile_ns(void);
+#define JB_TICK(name) uint64_t name = jb_profile_ns()
 #define JB_TO(field, name)                                                                         \
-    (jb_profile_active ? (void)(jb_profile_active->field += now_ns() - (name)) : (void)0)
+    (jb_profile_active ? (void)(jb_profile_active->field += jb_profile_ns() - (name)) : (void)0)
 #define JB_OMP() (jb_profile_active ? (void)jb_profile_active->omp_regions++ : (void)0)
 #else
 #define JB_TICK(name)
@@ -263,6 +284,14 @@ typedef struct JBErrorFrame {
     uint64_t mark;
     jb_status previous_status;
     unsigned cleanup_mark;
+    /* Active OpenMP levels when the frame was entered: a host may call the
+     * library from inside its own parallel region. */
+    int parallel_level;
+    /* Entered from inside an allocator callback: a separate call that owns
+     * only its own allocations; the caller's tracked list waits here. */
+    int isolated;
+    unsigned saved_allocator_depth;
+    void *saved_tracked;
 } JBErrorFrame;
 
 typedef struct {
@@ -325,6 +354,7 @@ static uint32_t next_cp(const unsigned char *s, size_t n, size_t *i);
 
 /* Implemented in host_posix.c or host_win.c. The monotonic clock in
  * nanoseconds; die()s if none is available. */
+static int jb_clock_ns(uint64_t *out);
 static uint64_t now_ns(void);
 /* Maps a file read-only, or reads it into owned memory when mapping fails.
  * The file must stay unchanged while mapped. */
@@ -341,8 +371,10 @@ static void unmap_file(FileMap *m);
 
 enum { JT_UNDEF, JT_OBJECT, JT_ARRAY, JT_STRING, JT_PRIMITIVE };
 
+/* skip is the index just past the token's subtree, so a walk over an
+ * object's members or an array's elements goes from sibling to sibling. */
 typedef struct {
-    int type, start, end, parent, size;
+    int type, start, end, parent, size, skip;
 } JTok;
 
 /* json_scan() reports errors in message instead of calling die(), and gets
@@ -551,7 +583,10 @@ enum { DG_UNKNOWN = -1, DG_BF16, DG_U8, DG_F8E4M3, DG_F32 };
 typedef struct {
     Vocab *vocab, **by_id;
     Merge *merge;
+    /* Special tokens sorted longest first, then by bytes; group g of equal
+     * length is special[special_group[g]] up to special_group[g + 1]. */
     Vocab **special;
+    uint32_t *special_group, special_groups;
     char *vocab_data;
     uint32_t nv, nm, ns, maxlen;
     uint8_t special_first[256];
@@ -575,15 +610,21 @@ typedef struct {
 } DGMT;
 
 static DGTensor *dg_tensor(DGModel *m, const char *name);
+static void dg_load_nvexpert(DGModel *m, int l, int e, DGNvExpert *v);
 static void dg_verify_shards(const DGModel *m, const DGArtifactManifest *manifest);
 static void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned);
 static void dg_load(DGModel *m, const char *dir);
+static void dg_validate(DGModel *m);
 static void dg_unmap_shards(DGModel *m);
 static void dg_release_accel(DGModel *m);
 static void dg_upload_model(DGModel *m);
 static void dg_free(DGModel *m);
+static void dgt_parse(DGTokenizer *d, const char *j, size_t nj, uint32_t vocabulary_size);
 static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256);
 static void dgt_free(DGTokenizer *d);
+static void dgt_index_specials(DGTokenizer *d);
+static void dgt_sort_merges(DGTokenizer *d);
+static Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n);
 static Tokens dgt_tokenize(DGTokenizer *d, const char *s);
 static void dg_mt_seed(DGMT *r, uint32_t seed);
 static uint32_t dg_mt_vocab(DGMT *r);
@@ -725,6 +766,8 @@ static JB_TARGET_AVX512 void dg_nvfp4_mm_avx512(const uint8_t *wd, const uint8_t
 #if (defined(JB_HAVE_AVX512))
 static JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const DGTensor *scale,
                                                 int n);
+static JB_TARGET_AVX512 void dg_rms_exact_avx512(float *y, const float *x,
+                                                      const DGTensor *scale, int n);
 #endif
 #if (defined(JB_HAVE_AVX512))
 static JB_TARGET_AVX512 double dg_dot_avx512(const float *a, const float *b, int n);
@@ -941,12 +984,20 @@ static jb_status jb_session_run_json(jb_session *session, const char *request_js
 
 #ifdef JB_PROFILE
 static _Thread_local JBProfile *jb_profile_active;
+
+static uint64_t jb_profile_ns(void) {
+    uint64_t t = 0;
+    (void)jb_clock_ns(&t);
+    return t;
+}
 #endif
 
 static _Thread_local JBErrorFrame *jb_error_frame;
 static _Thread_local jb_status jb_error_status;
 static _Thread_local char jb_error_message[JB_ERROR_MESSAGE_BYTES];
 static _Thread_local JBAllocation *jb_tracked;
+/* Inside a user allocator callback, which may itself call the library. */
+static _Thread_local unsigned jb_allocator_depth;
 static _Thread_local uint64_t jb_allocation_sequence;
 static _Thread_local const jb_allocator *jb_active_allocator;
 static _Thread_local JBCleanup jb_cleanup_stack[JB_CLEANUP_STACK_MAX];
@@ -974,12 +1025,23 @@ static const jb_allocator *jb_allocator_current(void) {
     return jb_active_allocator ? jb_active_allocator : &jb_system_allocator;
 }
 
-static int jb_in_parallel(void) {
-#ifdef _OPENMP
+static int jb_parallel_level(void) {
+#if defined(_OPENMP) && _OPENMP >= 200805
+    return omp_get_active_level();
+#elif defined(_OPENMP)
+    /* OpenMP 2.0 (MSVC) has no levels: any active region counts, so there a
+     * host's own region still looks like the library's. */
     return omp_in_parallel();
 #else
     return 0;
 #endif
+}
+
+/* Inside one of the library's own parallel regions. A region the host opened
+ * around the call does not count: the frame records the level it began at.
+ * Without a frame (the CLI), any active region counts. */
+static int jb_in_parallel(void) {
+    return jb_parallel_level() > (jb_error_frame ? jb_error_frame->parallel_level : 0);
 }
 
 /* die() must never run inside an OpenMP parallel region: workers have no
@@ -993,6 +1055,20 @@ static void jb_forbid_parallel(const char *a, const char *b) {
     }
 }
 
+/* snprintf cuts at a byte; drop a character it cut in half, so a message
+ * that names user text stays valid UTF-8 for the JSON that carries it. */
+static void jb_message_trim(char *s) {
+    size_t n = strlen(s), k = n;
+    while (k && ((unsigned char)s[k - 1] & 0xc0) == 0x80 && n - k < 3)
+        k--;
+    if (k && (unsigned char)s[k - 1] >= 0xc0) {
+        unsigned char lead = (unsigned char)s[k - 1];
+        size_t want = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+        if (n - (k - 1) < want)
+            s[k - 1] = 0;
+    }
+}
+
 static void die(const char *s) {
     jb_forbid_parallel(s, NULL);
     if (jb_error_frame) {
@@ -1000,6 +1076,7 @@ static void die(const char *s) {
          * overlapping snprintf is undefined and glibc empties it. */
         if (s != jb_error_message)
             snprintf(jb_error_message, sizeof jb_error_message, "%s", s);
+        jb_message_trim(jb_error_message);
         longjmp(jb_error_frame->jump, 1);
     }
     fprintf(stderr, "jb: %s\n", s);
@@ -1012,6 +1089,7 @@ static void die2(const char *a, const char *b) {
         /* Either part may alias jb_error_message; format into a copy first. */
         char message[sizeof jb_error_message];
         snprintf(message, sizeof message, "%s: %s", a, b);
+        jb_message_trim(message);
         memcpy(jb_error_message, message, sizeof message);
         longjmp(jb_error_frame->jump, 1);
     }
@@ -1067,13 +1145,15 @@ static void *jb_try_allocate(size_t n, int clear) {
     if (n > SIZE_MAX - sizeof(JBAllocation))
         return NULL;
 #ifdef JB_PROFILE
-    uint64_t start = now_ns();
+    uint64_t start = jb_profile_ns();
 #endif
     const jb_allocator *allocator = jb_allocator_current();
+    jb_allocator_depth++;
     JBAllocation *a = allocator->allocate(allocator->context, sizeof *a + n);
+    jb_allocator_depth--;
 #ifdef JB_PROFILE
     if (jb_profile_active) {
-        jb_profile_active->alloc_ns += now_ns() - start;
+        jb_profile_active->alloc_ns += jb_profile_ns() - start;
         jb_profile_active->alloc_calls++;
         jb_profile_active->hot_alloc_calls += (uint64_t)jb_profile_active->hot;
     }
@@ -1138,12 +1218,14 @@ static void *xrealloc(void *p, size_t n) {
     if (tracked)
         jb_unlink(a);
 #ifdef JB_PROFILE
-    uint64_t start = now_ns();
+    uint64_t start = jb_profile_ns();
 #endif
+    jb_allocator_depth++;
     JBAllocation *b = a->link.allocator.reallocate(a->link.allocator.context, a, sizeof *a + n);
+    jb_allocator_depth--;
 #ifdef JB_PROFILE
     if (jb_profile_active) {
-        jb_profile_active->alloc_ns += now_ns() - start;
+        jb_profile_active->alloc_ns += jb_profile_ns() - start;
         jb_profile_active->alloc_calls++;
         jb_profile_active->hot_alloc_calls += (uint64_t)jb_profile_active->hot;
     }
@@ -1165,7 +1247,9 @@ static void jb_release(void *p) {
     JBAllocation *a = (JBAllocation *)p - 1;
     if (a->link.tracked)
         jb_unlink(a);
+    jb_allocator_depth++;
     a->link.allocator.release(a->link.allocator.context, a);
+    jb_allocator_depth--;
 }
 
 /* Detach an allocation that a long-lived object now owns. */
@@ -1188,6 +1272,16 @@ static void jb_frame_enter(JBErrorFrame *f, jb_status status) {
     f->previous_status = jb_error_status;
     f->mark = jb_allocation_sequence;
     f->cleanup_mark = jb_cleanup_count;
+    f->parallel_level = jb_parallel_level();
+    /* A call made from an allocator callback must not hand its results to the
+     * interrupted call's frame, which would free them if it failed. */
+    f->isolated = jb_allocator_depth > 0;
+    if (f->isolated) {
+        f->saved_tracked = jb_tracked;
+        f->saved_allocator_depth = jb_allocator_depth;
+        jb_tracked = NULL;
+        jb_allocator_depth = 0;
+    }
     jb_error_status = status;
     jb_error_frame = f;
 }
@@ -1223,13 +1317,17 @@ static void jb_frame_leave(JBErrorFrame *f) {
         die_status(JB_ERROR_INTERNAL, "armed cleanup on successful return");
     jb_error_frame = f->previous;
     jb_error_status = f->previous_status;
-    if (!jb_error_frame)
+    if (!jb_error_frame || f->isolated)
         while (jb_tracked) {
             JBAllocation *a = jb_tracked;
             jb_tracked = a->link.next;
             a->link.tracked = 0;
             a->link.previous = a->link.next = NULL;
         }
+    if (f->isolated) {
+        jb_tracked = f->saved_tracked;
+        jb_allocator_depth = f->saved_allocator_depth;
+    }
 }
 
 /* Failed return, including an inner call's failure: release everything
@@ -1240,7 +1338,9 @@ static void jb_frame_abandon(JBErrorFrame *f) {
         next = a->link.next;
         if (a->link.sequence > f->mark) {
             jb_unlink(a);
+            jb_allocator_depth++;
             a->link.allocator.release(a->link.allocator.context, a);
+            jb_allocator_depth--;
         }
     }
     jb_frame_leave(f);
@@ -1446,10 +1546,19 @@ static uint32_t next_cp(const unsigned char *s, size_t n, size_t *i) {
 /* POSIX clock and file mapping; empty on Windows. */
 #if !defined(_WIN32)
 
-static uint64_t now_ns(void) {
+/* 1 with the monotonic time in *out, or 0; never fails the call. */
+static int jb_clock_ns(uint64_t *out) {
     struct timespec t;
-    if (!clock_gettime(CLOCK_MONOTONIC, &t))
-        return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    if (clock_gettime(CLOCK_MONOTONIC, &t))
+        return 0;
+    *out = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    return 1;
+}
+
+static uint64_t now_ns(void) {
+    uint64_t t;
+    if (jb_clock_ns(&t))
+        return t;
     die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
     return 0;
 }
@@ -1490,12 +1599,21 @@ static void unmap_file(FileMap *m) {
 /* Windows clock and file mapping; empty elsewhere. */
 #if defined(_WIN32)
 
-static uint64_t now_ns(void) {
+/* 1 with the monotonic time in *out, or 0; never fails the call. */
+static int jb_clock_ns(uint64_t *out) {
     LARGE_INTEGER counter, frequency;
-    if (QueryPerformanceCounter(&counter) && QueryPerformanceFrequency(&frequency) &&
-        frequency.QuadPart > 0)
-        return (uint64_t)((long double)counter.QuadPart * 1000000000.0L /
-                          (long double)frequency.QuadPart);
+    if (!QueryPerformanceCounter(&counter) || !QueryPerformanceFrequency(&frequency) ||
+        frequency.QuadPart <= 0)
+        return 0;
+    *out =
+        (uint64_t)((long double)counter.QuadPart * 1000000000.0L / (long double)frequency.QuadPart);
+    return 1;
+}
+
+static uint64_t now_ns(void) {
+    uint64_t t;
+    if (jb_clock_ns(&t))
+        return t;
     die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
     return 0;
 }
@@ -1565,7 +1683,7 @@ static int json_new_token(JsonParser *p, int type, int start, int parent) {
         p->cap = cap;
     }
     int i = p->nt++;
-    p->t[i] = (JTok){type, start, -1, parent, 0};
+    p->t[i] = (JTok){type, start, -1, parent, 0, 0};
     if (parent >= 0)
         p->t[parent].size++;
     return i;
@@ -1637,8 +1755,14 @@ static int json_string_token(JsonParser *p, int parent) {
     return json_fail(p, "unterminated JSON string");
 }
 
+/* JSON's four whitespace bytes only; isspace would also take \v and \f,
+ * which Python's json and yyjson refuse. */
+static int json_is_space(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
 static void json_space(JsonParser *p) {
-    while (p->pos < p->n && isspace((unsigned char)p->s[p->pos]))
+    while (p->pos < p->n && json_is_space(p->s[p->pos]))
         p->pos++;
 }
 
@@ -1685,7 +1809,7 @@ static int json_value(JsonParser *p, int parent) {
     int i = json_new_token(p, JT_PRIMITIVE, (int)p->pos, parent);
     if (i < 0)
         return -1;
-    while (p->pos < p->n && !isspace((unsigned char)p->s[p->pos]) && !strchr(",]}:", p->s[p->pos]))
+    while (p->pos < p->n && !json_is_space(p->s[p->pos]) && !strchr(",]}:", p->s[p->pos]))
         p->pos++;
     p->t[i].end = (int)p->pos;
     if (p->t[i].end == p->t[i].start)
@@ -1812,6 +1936,19 @@ static const char *json_decode(const char *j, const JTok *t, char *out, size_t *
     return json_utf8_valid(out, *length) ? NULL : "invalid UTF-8";
 }
 
+/* A long key is cut at a byte; drop a character cut in half. */
+static void json_message_trim(char *s) {
+    size_t n = strlen(s), k = n;
+    while (k && ((unsigned char)s[k - 1] & 0xc0) == 0x80 && n - k < 3)
+        k--;
+    if (k && (unsigned char)s[k - 1] >= 0xc0) {
+        unsigned char lead = (unsigned char)s[k - 1];
+        size_t want = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+        if (n - (k - 1) < want)
+            s[k - 1] = 0;
+    }
+}
+
 static int json_compare(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
@@ -1837,30 +1974,30 @@ static int json_check_keys(JsonParser *p) {
             continue;
         int nk = 0;
         size_t slab_bytes = 0;
-        for (int i = obj + 1; i < nt && t[i].parent >= obj && !status; i++)
-            if (t[i].parent == obj) {
-                if (nk == cap) {
-                    if (cap > INT32_MAX / 2) {
-                        status = json_fail(p, "JSON key array size overflow");
-                        break;
-                    }
-                    int grown = cap ? cap * 2 : 64;
-                    char **k = scan->grow(scan->context, keys, (size_t)grown * sizeof *keys);
-                    if (!k) {
-                        status = json_fail(p, "out of memory");
-                        break;
-                    }
-                    keys = k;
-                    cap = grown;
+        /* Keys only: each value's subtree is stepped over, so the check is
+         * linear however deep the nesting. */
+        for (int i = obj + 1; i < t[obj].skip && !status; i = t[i + 1].skip) {
+            if (nk == cap) {
+                if (cap > INT32_MAX / 2) {
+                    status = json_fail(p, "JSON key array size overflow");
+                    break;
                 }
-                size_t key_bytes = (size_t)(t[i].end - t[i].start);
-                if (key_bytes > (SIZE_MAX - 1) / 3)
-                    status = json_fail(p, "allocation size overflow");
-                else
-                    status = json_size_add(p, &slab_bytes, key_bytes * 3 + 1);
-                nk++;
-                i++;
+                int grown = cap ? cap * 2 : 64;
+                char **k = scan->grow(scan->context, keys, (size_t)grown * sizeof *keys);
+                if (!k) {
+                    status = json_fail(p, "out of memory");
+                    break;
+                }
+                keys = k;
+                cap = grown;
             }
+            size_t key_bytes = (size_t)(t[i].end - t[i].start);
+            if (key_bytes > (SIZE_MAX - 1) / 3)
+                status = json_fail(p, "allocation size overflow");
+            else
+                status = json_size_add(p, &slab_bytes, key_bytes * 3 + 1);
+            nk++;
+        }
         if (status)
             break;
         char local_slab[4096];
@@ -1872,18 +2009,16 @@ static int json_check_keys(JsonParser *p) {
         }
         char *cursor = slab;
         nk = 0;
-        for (int i = obj + 1; i < nt && t[i].parent >= obj; i++)
-            if (t[i].parent == obj) {
-                size_t length;
-                const char *error = json_decode(p->s, &t[i], cursor, &length);
-                if (error) {
-                    status = json_fail(p, error);
-                    break;
-                }
-                keys[nk++] = cursor;
-                cursor += length + 1;
-                i++;
+        for (int i = obj + 1; i < t[obj].skip; i = t[i + 1].skip) {
+            size_t length;
+            const char *error = json_decode(p->s, &t[i], cursor, &length);
+            if (error) {
+                status = json_fail(p, error);
+                break;
             }
+            keys[nk++] = cursor;
+            cursor += length + 1;
+        }
         if (!status) {
             if (nk > 1)
                 qsort(keys, (size_t)nk, sizeof *keys, json_compare);
@@ -1891,6 +2026,7 @@ static int json_check_keys(JsonParser *p) {
                 if (!strcmp(keys[i - 1], keys[i])) {
                     snprintf(scan->message, sizeof scan->message, "duplicate JSON object key: %s",
                              keys[i]);
+                    json_message_trim(scan->message);
                     status = -1;
                     break;
                 }
@@ -1940,8 +2076,18 @@ static int json_scan(JsonScan *scan, const char *s, size_t n, JTok **tokens, int
         json_space(p);
         if (p->pos != n)
             status = json_fail(p, "trailing JSON data");
-        else
+        else {
+            /* Children follow their parent, so one backward pass gives each
+             * token the end of its subtree. */
+            for (int i = p->nt - 1; i >= 0; i--) {
+                if (!p->t[i].skip)
+                    p->t[i].skip = i + 1;
+                int parent = p->t[i].parent;
+                if (parent >= 0 && p->t[i].skip > p->t[parent].skip)
+                    p->t[parent].skip = p->t[i].skip;
+            }
             status = json_check_keys(p);
+        }
         if (!status && scan->check_strings)
             status = json_check_strings(p);
     }
@@ -1996,15 +2142,9 @@ static int jt_literal(const char *j, const JTok *t, const char *z) {
 static int jt_obj_get(const char *j, JTok *t, int nt, int obj, const char *key) {
     if (obj < 0 || obj >= nt || t[obj].type != JT_OBJECT)
         return -1;
-    for (int i = obj + 1; i + 1 < nt; i++) {
-        if (t[i].parent < obj)
-            break;
-        if (t[i].parent == obj && t[i].type == JT_STRING) {
-            if (jt_eq(j, &t[i], key))
-                return i + 1;
-            i++;
-        }
-    }
+    for (int i = obj + 1; i + 1 < nt && i < t[obj].skip; i = t[i + 1].skip)
+        if (t[i].type == JT_STRING && jt_eq(j, &t[i], key))
+            return i + 1;
     return -1;
 }
 
@@ -2365,6 +2505,34 @@ static void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned)
     *owned = m->exact_bytes;
 }
 
+/* Every expert is checked, not only the first: the kernels, the CUDA upload
+ * and the exact AVX-512 packing all index these tensors with fixed shapes. */
+static void dg_load_nvexpert(DGModel *m, int l, int e, DGNvExpert *v) {
+    v->wg = dg_expert_tensor(m, l, e, "gate_proj.weight");
+    v->sg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale");
+    v->gg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale_2");
+    v->ag = dg_expert_tensor(m, l, e, "gate_proj.input_scale");
+    v->wu = dg_expert_tensor(m, l, e, "up_proj.weight");
+    v->su = dg_expert_tensor(m, l, e, "up_proj.weight_scale");
+    v->gu = dg_expert_tensor(m, l, e, "up_proj.weight_scale_2");
+    v->wd = dg_expert_tensor(m, l, e, "down_proj.weight");
+    v->sd = dg_expert_tensor(m, l, e, "down_proj.weight_scale");
+    v->gd = dg_expert_tensor(m, l, e, "down_proj.weight_scale_2");
+    v->ad = dg_expert_tensor(m, l, e, "down_proj.input_scale");
+    (void)dg_nvfp4_matrix(v->wg, v->sg, v->gg, DG_MOE, DG_H);
+    (void)dg_nvfp4_matrix(v->wu, v->su, v->gu, DG_MOE, DG_H);
+    (void)dg_nvfp4_matrix(v->wd, v->sd, v->gd, DG_H, DG_MOE);
+    (void)dg_positive_f32_scalar(v->gg, "bad NVFP4 global scale");
+    (void)dg_positive_f32_scalar(v->gu, "bad NVFP4 global scale");
+    (void)dg_positive_f32_scalar(v->gd, "bad NVFP4 global scale");
+    float a13 = dg_positive_f32_scalar(v->ag, "bad NVFP4 input scale");
+    float a2 = dg_positive_f32_scalar(v->ad, "bad NVFP4 input scale");
+    if (a13 > m->nv_a13[l])
+        m->nv_a13[l] = a13;
+    if (a2 > m->nv_a2[l])
+        m->nv_a2[l] = a2;
+}
+
 static void dg_load(DGModel *m, const char *dir) {
     memset(m, 0, sizeof *m);
     char probe[768];
@@ -2379,6 +2547,12 @@ static void dg_load(DGModel *m, const char *dir) {
     for (int i = 0; i < m->nshard; i++)
         dg_parse_shard(m, i, dir);
     dg_finalize_tensor_index(m);
+    dg_validate(m);
+}
+
+/* Every tensor the kernels index, by name, dtype and shape. Split from
+ * dg_load so the fuzz harness can check a tensor table without files. */
+static void dg_validate(DGModel *m) {
     dg_expect(m, "model.decoder.embed_tokens.weight", DG_BF16, 2, DG_VOCAB, DG_H, 0);
     dg_expect_count(m, "model.decoder.norm.weight", DG_BF16, DG_H);
     /* Validate every layer, not a sample: kernels index these tensors by the
@@ -2424,29 +2598,8 @@ static void dg_load(DGModel *m, const char *dir) {
                   DG_MOE / 2, 0);
         m->nvexpert = xcalloc((size_t)DG_L * DG_EXPERTS, sizeof *m->nvexpert);
         for (int l = 0; l < DG_L; l++)
-            for (int e = 0; e < DG_EXPERTS; e++) {
-                DGNvExpert *v = &m->nvexpert[l * DG_EXPERTS + e];
-                v->wg = dg_expert_tensor(m, l, e, "gate_proj.weight");
-                v->sg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale");
-                v->gg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale_2");
-                v->ag = dg_expert_tensor(m, l, e, "gate_proj.input_scale");
-                v->wu = dg_expert_tensor(m, l, e, "up_proj.weight");
-                v->su = dg_expert_tensor(m, l, e, "up_proj.weight_scale");
-                v->gu = dg_expert_tensor(m, l, e, "up_proj.weight_scale_2");
-                v->wd = dg_expert_tensor(m, l, e, "down_proj.weight");
-                v->sd = dg_expert_tensor(m, l, e, "down_proj.weight_scale");
-                v->gd = dg_expert_tensor(m, l, e, "down_proj.weight_scale_2");
-                v->ad = dg_expert_tensor(m, l, e, "down_proj.input_scale");
-                (void)dg_positive_f32_scalar(v->gg, "bad NVFP4 global scale");
-                (void)dg_positive_f32_scalar(v->gu, "bad NVFP4 global scale");
-                (void)dg_positive_f32_scalar(v->gd, "bad NVFP4 global scale");
-                float a13 = dg_positive_f32_scalar(v->ag, "bad NVFP4 input scale");
-                float a2 = dg_positive_f32_scalar(v->ad, "bad NVFP4 input scale");
-                if (a13 > m->nv_a13[l])
-                    m->nv_a13[l] = a13;
-                if (a2 > m->nv_a2[l])
-                    m->nv_a2[l] = a2;
-            }
+            for (int e = 0; e < DG_EXPERTS; e++)
+                dg_load_nvexpert(m, l, e, &m->nvexpert[l * DG_EXPERTS + e]);
     }
 }
 
@@ -2599,6 +2752,16 @@ static Merge *dgt_mfind(DGTokenizer *d, uint32_t a, uint32_t b) {
     return bsearch(&k, d->merge, d->nm, sizeof *d->merge, cmp_merge);
 }
 
+/* Sort merges by pair for lookup. A pair listed twice would get an
+ * unspecified rank (Hugging Face keeps the last), so refuse it. */
+static void dgt_sort_merges(DGTokenizer *d) {
+    if (d->nm > 1)
+        qsort(d->merge, d->nm, sizeof *d->merge, cmp_merge);
+    for (uint32_t i = 1; i < d->nm; i++)
+        if (!cmp_merge(&d->merge[i - 1], &d->merge[i]))
+            die("duplicate tokenizer merge");
+}
+
 static char *read_whole(const char *path, size_t *n) {
     FILE *f = fopen(path, "rb");
     if (!f)
@@ -2656,19 +2819,30 @@ static void dgt_validate_configuration(const char *j, JTok *t, int nt) {
         die("unsupported DiffusionGemma tokenizer configuration");
 }
 
-static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
+/* Longest first, then by bytes: the first match is the longest. */
+static int dgt_special_order(const void *a, const void *b) {
+    const Vocab *x = *(Vocab *const *)a, *y = *(Vocab *const *)b;
+    if (x->n != y->n)
+        return x->n > y->n ? -1 : 1;
+    return memcmp(x->s, y->s, x->n);
+}
+
+/* Sort the special tokens and record where each length begins. */
+static void dgt_index_specials(DGTokenizer *d) {
+    if (d->ns > 1)
+        qsort(d->special, d->ns, sizeof *d->special, dgt_special_order);
+    d->special_group = xcalloc((size_t)d->ns + 1, sizeof *d->special_group);
+    d->special_groups = 0;
+    for (uint32_t q = 0; q < d->ns; q++)
+        if (!q || d->special[q]->n != d->special[q - 1]->n)
+            d->special_group[d->special_groups++] = q;
+    d->special_group[d->special_groups] = d->ns;
+}
+
+/* tokenizer.json's bytes into d. vocabulary_size is DiffusionGemma's 262144;
+ * 0 accepts 1 to 65536 entries, so the fuzz harness reaches what follows. */
+static void dgt_parse(DGTokenizer *d, const char *j, size_t nj, uint32_t vocabulary_size) {
     memset(d, 0, sizeof *d);
-    char path[768];
-    jb_path(path, sizeof path, "%s/tokenizer.json", dir);
-    size_t nj;
-    char *j = read_whole(path, &nj);
-    if (expected_sha256) {
-        /* The bytes parsed below are the bytes verified. */
-        uint8_t digest[32];
-        dg_sha256((const uint8_t *)j, nj, digest);
-        if (!dg_sha256_matches(digest, expected_sha256))
-            die2_status(JB_ERROR_MODEL, "tokenizer does not match its expected SHA-256", path);
-    }
     int nt;
     JTok *t = json_tokens(j, nj, &nt);
     int model = jt_obj_get(j, t, nt, 0, "model");
@@ -2680,7 +2854,7 @@ static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha25
         die("unsupported DiffusionGemma tokenizer JSON");
     dgt_validate_configuration(j, t, nt);
     uint32_t nv = (uint32_t)(t[vocab].size / 2);
-    if (nv != 262144)
+    if (vocabulary_size ? nv != vocabulary_size : !nv || nv > 65536)
         die("unexpected DiffusionGemma vocabulary size");
     d->vocab = xcalloc(nv, sizeof *d->vocab);
     d->nv = nv;
@@ -2761,14 +2935,19 @@ static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha25
         Vocab *va = dgt_vfind(d, sa, na), *vb = dgt_vfind(d, sb, nb);
         if (!va || !vb || mi == d->nm)
             die("tokenizer merge references absent token");
+        /* The pair's result must be a token too, found now rather than by
+         * the first request that reaches this merge. sa and sb are adjacent
+         * in merge_text only when a fills its slot, so join them here. */
+        memmove(sa + na, sb, nb);
+        if (!dgt_vfind(d, sa, na + nb))
+            die("tokenizer merge produces absent token");
         d->merge[mi] = (Merge){(uint32_t)va->id, (uint32_t)vb->id, mi};
         mi++;
     }
     if (mi != d->nm)
         die("incomplete tokenizer merges");
     jb_release(merge_text);
-    if (d->nm > 1)
-        qsort(d->merge, d->nm, sizeof *d->merge, cmp_merge);
+    dgt_sort_merges(d);
     d->ns = (uint32_t)t[added].size;
     d->special = xcalloc(d->ns, sizeof *d->special);
     uint32_t si = 0;
@@ -2802,11 +2981,29 @@ static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha25
         d->special[si++] = v;
     }
     d->ns = si;
+    dgt_index_specials(d);
     jb_release(t);
+}
+
+static void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
+    memset(d, 0, sizeof *d);
+    char path[768];
+    jb_path(path, sizeof path, "%s/tokenizer.json", dir);
+    size_t nj;
+    char *j = read_whole(path, &nj);
+    if (expected_sha256) {
+        /* The bytes parsed below are the bytes verified. */
+        uint8_t digest[32];
+        dg_sha256((const uint8_t *)j, nj, digest);
+        if (!dg_sha256_matches(digest, expected_sha256))
+            die2_status(JB_ERROR_MODEL, "tokenizer does not match its expected SHA-256", path);
+    }
+    dgt_parse(d, j, nj, 262144);
     jb_release(j);
 }
 
 static void dgt_free(DGTokenizer *d) {
+    jb_release(d->special_group);
     jb_release(d->vocab_data);
     jb_release(d->vocab);
     jb_release(d->by_id);
@@ -2924,6 +3121,29 @@ static void dgt_piece(DGTokenizer *d, const char *s, size_t n, Tokens *out) {
     jb_arena_free(&scratch);
 }
 
+/* The longest special token at the start of s (n bytes), or NULL: a binary
+ * search per length, so the cost is set by the number of distinct lengths,
+ * not of special tokens. */
+static Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n) {
+    for (uint32_t g = 0; g < d->special_groups; g++) {
+        uint32_t lo = d->special_group[g], hi = d->special_group[g + 1];
+        uint32_t len = d->special[lo]->n;
+        if (len > n)
+            continue;
+        while (lo < hi) {
+            uint32_t mid = lo + (hi - lo) / 2;
+            int c = memcmp(s, d->special[mid]->s, len);
+            if (!c)
+                return d->special[mid];
+            if (c < 0)
+                hi = mid;
+            else
+                lo = mid + 1;
+        }
+    }
+    return NULL;
+}
+
 static Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
     Tokens out = {0};
     size_t n = strlen(s), plain = 0, i = 0;
@@ -2933,11 +3153,7 @@ static Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
             i++;
             continue;
         }
-        for (uint32_t q = 0; q < d->ns; q++) {
-            Vocab *v = d->special[q];
-            if (v->n <= n - i && !memcmp(s + i, v->s, v->n) && (!hit || v->n > hit->n))
-                hit = v;
-        }
+        hit = dgt_special_at(d, s + i, n - i);
         if (!hit) {
             i++;
             continue;
@@ -4093,6 +4309,24 @@ static JB_TARGET_AVX512 void dg_nvfp4_mm_avx512(const uint8_t *wd, const uint8_t
     }
 }
 
+/* y = (x * q) * scale, as the reference multiplies. */
+static JB_TARGET_AVX512 void dg_rms_scale_avx512(float *y, const float *x, const DGTensor *scale,
+                                                 int n, float q) {
+    int i = 0;
+    if (scale)
+        for (; i + 15 < n; i += 16)
+            _mm512_storeu_ps(y + i,
+                             _mm512_mul_ps(_mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_set1_ps(q)),
+                                           dg_bf16x16(scale->data + (size_t)i * 2)));
+    else
+        for (; i + 15 < n; i += 16)
+            _mm512_storeu_ps(y + i, _mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_set1_ps(q)));
+    for (; i < n; i++)
+        y[i] = x[i] * q * (scale ? dg_at(scale, i) : 1.0f);
+}
+
+/* Fast tier: the sum of squares in parallel lanes, so its rounding differs
+ * from the reference's. */
 static JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const DGTensor *scale,
                                                 int n) {
     __m512d a = _mm512_setzero_pd(), b = a, c = a, d = a;
@@ -4111,18 +4345,14 @@ static JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const DGTen
     double ss = _mm512_reduce_add_pd(_mm512_add_pd(_mm512_add_pd(a, b), _mm512_add_pd(c, d)));
     for (; i < n; i++)
         ss += (double)x[i] * x[i];
-    float q = 1.0f / sqrtf((float)(ss / n) + 1e-6f);
-    i = 0;
-    if (scale)
-        for (; i + 15 < n; i += 16)
-            _mm512_storeu_ps(y + i,
-                             _mm512_mul_ps(_mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_set1_ps(q)),
-                                           dg_bf16x16(scale->data + (size_t)i * 2)));
-    else
-        for (; i + 15 < n; i += 16)
-            _mm512_storeu_ps(y + i, _mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_set1_ps(q)));
-    for (; i < n; i++)
-        y[i] = x[i] * q * (scale ? dg_at(scale, i) : 1.0f);
+    dg_rms_scale_avx512(y, x, scale, n, 1.0f / sqrtf((float)(ss / n) + 1e-6f));
+}
+
+/* Strict tier: the reference's sequential sum of squares (double addition
+ * is not associative), with only the scaling vectorized. */
+static JB_TARGET_AVX512 void dg_rms_exact_avx512(float *y, const float *x,
+                                                      const DGTensor *scale, int n) {
+    dg_rms_scale_avx512(y, x, scale, n, dg_rms_inverse(x, n));
 }
 
 static JB_TARGET_AVX512 double dg_dot_avx512(const float *a, const float *b, int n) {
@@ -4479,10 +4709,12 @@ static const DGKernelOps *dg_kernels(void) {
     (void)dg_nvfp4_mm_avx512;
     (void)dg_mm_data_avx512;
     (void)dg_dot_avx512;
+    (void)dg_rms_avx512;
     static const DGKernelOps avx512 = {
-        "avx512-exact", dg_nvfp4_qdq_ref, NULL,       dg_nvfp4_mm_ref, dg_nvfp4_gated_each,
-        dg_mm_data_ref, dg_rms_avx512,    dg_dot_ref, dg_dots_each,    1};
+        "avx512-exact", dg_nvfp4_qdq_ref,    NULL,       dg_nvfp4_mm_ref, dg_nvfp4_gated_each,
+        dg_mm_data_ref, dg_rms_exact_avx512, dg_dot_ref, dg_dots_each,    1};
 #else
+    (void)dg_rms_exact_avx512;
     static const DGKernelOps avx512 = {"avx512",
                                        dg_nvfp4_qdq_avx512,
                                        dg_nvfp4_swizzle,
@@ -6220,6 +6452,11 @@ static void dg_cuda_compile(int major, int minor) {
     dg_cuda.destroy(&prog);
 }
 
+/* dg_cuda is written once, inside pthread_once. Paths that do not go through
+ * dg_accel() (a BF16 model's load, any model's release) read this instead,
+ * stored last with release ordering, so they never see a half-written table. */
+static atomic_int dg_cuda_published;
+
 static void dg_cuda_open(void) {
     static const char *const nvrtc[] = {"libnvrtc.so", "libnvrtc.so.13", "libnvrtc.so.12"};
     const char *env = getenv("JB_CUDA");
@@ -6274,6 +6511,7 @@ static void dg_cuda_open(void) {
         dg_cuda_compile(major, minor);
     }
     (void)dg_cuda.ctx_set(previous);
+    atomic_store_explicit(&dg_cuda_published, dg_cuda.ready, memory_order_release);
 }
 
 static void dg_cuda_check(CUresult r, const char *what) {
@@ -6637,7 +6875,7 @@ static const DGAccelOps *dg_accel(void) {
 static pthread_mutex_t jb_cuda_call_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static int jb_accel_context_enter(JBAccelContext *previous) {
-    if (!dg_cuda.ready)
+    if (!atomic_load_explicit(&dg_cuda_published, memory_order_acquire))
         return 0;
     CUcontext context = NULL;
     if (dg_cuda.ctx_get(&context) || dg_cuda.ctx_set(dg_cuda.ctx))
@@ -6647,7 +6885,7 @@ static int jb_accel_context_enter(JBAccelContext *previous) {
 }
 
 static int jb_accel_context_enter_quiet(JBAccelContext *previous) {
-    if (!dg_cuda.ready)
+    if (!atomic_load_explicit(&dg_cuda_published, memory_order_acquire))
         return 0;
     CUcontext context = NULL;
     if (dg_cuda.ctx_get(&context) || dg_cuda.ctx_set(dg_cuda.ctx))
@@ -8095,12 +8333,25 @@ static int jb_numeric_format(char *out, size_t size, double value, int milliseco
 #endif
 }
 
+/* JSON has no NaN or infinity, and the formatting below would write "." for
+ * them. Answers come from finite logits; a non-finite one means a corrupt
+ * checkpoint or an engine fault, so the call fails instead. */
+static void db_finite(double value) {
+    /* By the exponent bits: a fast-math build may assume isfinite is true. */
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    if ((bits >> 52 & 0x7ff) == 0x7ff)
+        die("non-finite number in output");
+}
+
 static void db_number(DGBuf *b, double value) {
+    db_finite(value);
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, value, 0));
 }
 
 static void db_millis(DGBuf *b, double ms) {
+    db_finite(ms);
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, ms, 1));
 }
@@ -8163,15 +8414,11 @@ static void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at, int 
     if (t[at].type == JT_ARRAY) {
         db_ch(b, '[');
         int first = 1;
-        for (int i = at + 1; i < nt; i++) {
-            if (t[i].parent < at)
-                break;
-            if (t[i].parent == at) {
-                if (!first)
-                    db_mem(b, ", ", 2);
-                dg_json_value(b, j, t, nt, i, sort_keys, ascii);
-                first = 0;
-            }
+        for (int i = at + 1; i < nt && i < t[at].skip; i = t[i].skip) {
+            if (!first)
+                db_mem(b, ", ", 2);
+            dg_json_value(b, j, t, nt, i, sort_keys, ascii);
+            first = 0;
         }
         db_ch(b, ']');
         return;
@@ -8179,15 +8426,10 @@ static void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at, int 
     int nk = t[at].size / 2;
     DGKey *k = xcalloc((size_t)nk, sizeof *k);
     int z = 0;
-    for (int i = at + 1; i + 1 < nt; i++) {
-        if (t[i].parent < at)
-            break;
-        if (t[i].parent == at) {
-            k[z].tok = i;
-            k[z].key = jt_string(j, &t[i]);
-            z++;
-            i++;
-        }
+    for (int i = at + 1; i + 1 < nt && i < t[at].skip && z < nk; i = t[i + 1].skip) {
+        k[z].tok = i;
+        k[z].key = jt_string(j, &t[i]);
+        z++;
     }
     if (z != nk)
         die("bad JSON object");
@@ -8251,17 +8493,25 @@ static char *read_all(const char *path, size_t *nn) {
     FILE *f = fopen(path, "rb");
     if (!f)
         die2("open", path);
-    if (fseek(f, 0, SEEK_END))
-        die("request seek failed");
-    long z = ftell(f);
-    if (z < 0 || (unsigned long)z > JB_MAX_JSON)
-        die("request too large");
-    if (fseek(f, 0, SEEK_SET))
-        die("request seek failed");
-    char *s = xmalloc((size_t)z + 1);
-    if (fread(s, 1, (size_t)z, f) != (size_t)z)
-        die("short request read");
+    /* The stream is closed before every failure, which does not return. */
+    const char *failure = NULL;
+    long z = -1;
+    if (fseek(f, 0, SEEK_END) || (z = ftell(f)) < 0 || fseek(f, 0, SEEK_SET))
+        failure = "request seek failed";
+    else if ((unsigned long)z > JB_MAX_JSON)
+        failure = "request too large";
+    char *s = failure ? NULL : jb_try_allocate((size_t)z + 1, 0);
+    if (!failure && !s)
+        failure = "out of memory";
+    if (!failure && fread(s, 1, (size_t)z, f) != (size_t)z)
+        failure = "short request read";
     fclose(f);
+    if (failure) {
+        jb_release(s);
+        if (!strcmp(failure, "out of memory"))
+            jb_out_of_memory();
+        die(failure);
+    }
     s[z] = 0;
     *nn = (size_t)z;
     return s;
@@ -8302,14 +8552,11 @@ static double confidence(const double *p, int n) {
 
 static int direct_keys(const JTok *t, int nt, int obj, int *keys, int max) {
     int n = 0;
-    for (int i = obj + 1; i < nt; i++) {
-        if (t[i].parent < obj)
-            break;
-        if (t[i].parent == obj && t[i].type == JT_STRING) {
+    for (int i = obj + 1; i < nt && i < t[obj].skip; i = t[i + 1].skip) {
+        if (t[i].type == JT_STRING) {
             if (n == max)
                 die("too many JSON object entries");
             keys[n++] = i;
-            i++;
         }
     }
     return n;
@@ -8640,7 +8887,11 @@ static void dg_request_parse(DGRequest *r, const char *j, size_t len) {
     r->requested = requested;
     r->state =
         t[si].type == JT_STRING ? jt_string(j, &t[si]) : dg_json_canonical(j, t, nt, si, 0, 0);
-    r->reqid = ii >= 0 ? jt_string(j, &t[ii]) : NULL;
+    /* A string, which jt_string checks as UTF-8 now rather than when the
+     * answer is written after the whole read, or null. */
+    if (ii >= 0 && t[ii].type != JT_STRING && !jt_literal(j, &t[ii], "null"))
+        die("request id must be a string");
+    r->reqid = ii >= 0 && t[ii].type == JT_STRING ? jt_string(j, &t[ii]) : NULL;
     r->qj = j;
     r->qt = t;
     r->qnt = nt;
@@ -8802,6 +9053,8 @@ static void dg_schema_validate(DGTokenizer *tokenizer, const char *json, size_t 
     char *system = dg_system_prompt(json, request.qt, request.qnt, work, question_count);
     DGBuf prefix = {0};
     db_fmt(&prefix, "<bos><|turn>system\n%s<turn|>\n<|turn>user\n", system);
+    if (prefix.n > (size_t)JB_MAX_CTX * tokenizer->maxlen)
+        die("session schema exceeds DiffusionGemma context");
     Tokens tokens = dgt_tokenize(tokenizer, prefix.p);
     if (tokens.n > JB_MAX_CTX)
         die("session schema exceeds DiffusionGemma context");
@@ -8860,11 +9113,13 @@ static void dg_job_prepare_request(DGJob *g, DGTokenizer *tok) {
     DGBuf pre = {0}, pb = {0};
     db_fmt(&pre, "<bos><|turn>system\n%s<turn|>\n<|turn>user\n", g->sys);
     g->pre = pre.p;
-    g->pre_tokens = dgt_tokenize(tok, g->pre);
     db_fmt(&pb, "%s%s<turn|>\n<|turn>model\n", g->pre, g->rq.state);
     g->prompt = pb.p;
+    /* A token covers at most maxlen bytes, so a longer prompt cannot fit:
+     * refuse it before tokenizing any of it. */
     if (strlen(g->prompt) > (size_t)JB_MAX_CTX * tok->maxlen)
         die("prompt exceeds DiffusionGemma context");
+    g->pre_tokens = dgt_tokenize(tok, g->pre);
     g->pt = dgt_tokenize(tok, g->prompt);
     if (g->pt.n > JB_MAX_CTX)
         die("prompt exceeds DiffusionGemma context");
@@ -9844,7 +10099,12 @@ jb_status jb_session_create(jb_model *model, const jb_schema *schema, jb_session
 void jb_session_free(jb_session *session) {
     if (!session)
         return;
+    /* Freeing device buffers makes Jev Bush's context current; restore the
+     * caller's, as jb_model_release does. */
+    JBAccelContext previous = 0;
+    int entered = jb_accel_context_enter_quiet(&previous);
     dg_workspace_destroy(&session->workspace);
+    jb_accel_context_leave(entered, previous);
     dg_prefix_free(&session->prefix);
     jb_release(session->questions_json);
     jb_model *model = session->model;
@@ -9877,13 +10137,19 @@ static jb_status jb_session_decide_json_call(jb_session *session, const char *re
     jb_cleanup_push(&frame, jb_call_cleanup, cleanup);
     cleanup->accelerator_locked =
         jb_accel_call_lock(&session->model->model, &cleanup->accelerator_context);
+    /* Staged: the caller's outputs are written only once nothing can fail,
+     * so a failed call never leaves them pointing at freed memory. */
+    char *json = NULL;
+    size_t length = 0;
     dg_systemone(&session->model->model, &session->model->tokenizer, request_json, request_length,
-                 &session->prefix, &session->workspace, out_json, out_length, NULL);
+                 &session->prefix, &session->workspace, &json, &length, NULL);
     jb_cleanup_disarm(&frame, jb_call_cleanup, cleanup);
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
     jb_error_message[0] = 0;
+    *out_json = json;
+    *out_length = length;
     return JB_OK;
 }
 
@@ -9980,6 +10246,7 @@ static jb_status jb_session_decide_call(jb_session *session, const jb_input *inp
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
+    jb_error_message[0] = 0; /* as the JSON calls do */
     *out_result = result;
     return JB_OK;
 }
@@ -10029,6 +10296,7 @@ static jb_status jb_session_decide_batch_call(jb_session *session, const jb_inpu
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
+    jb_error_message[0] = 0; /* as the JSON calls do */
     *out_results = result;
     return JB_OK;
 }
@@ -10176,7 +10444,8 @@ void jb_results_free(jb_result **results, size_t count) {
 /* The jb_infer_api_v1 provider: a thin facade over the public library plus
  * three internal hooks (manifest-verified load, memory report, cancellable
  * JSON decision). Provider objects use the model configuration's allocator
- * directly; they are not error-frame allocations. Nothing here calls die(). */
+ * directly; they are not error-frame allocations. Nothing here calls die():
+ * tools/check_error_boundaries.py treats the table's functions as roots. */
 
 struct jb_infer_model {
     jb_allocator allocator;
@@ -10677,18 +10946,22 @@ static jb_status jb_infer_request_run(jb_infer_request *request, jb_infer_emit_f
     }
     char *json = NULL;
     size_t bytes = 0;
-    uint64_t start = now_ns();
+    /* No error frame here: a clock failure leaves the timing invalid instead
+     * of ending the process through die(). */
+    uint64_t start = 0, end = 0;
+    int timed = jb_clock_ns(&start);
     jb_status status = JB_ERROR_CANCELLED;
     if (!atomic_load(&request->cancel))
         status = jb_session_run_json(session->session, request->json, request->json_bytes,
                                      &request->cancel, &json, &bytes, &request->stats);
-    request->run_ns = now_ns() - start;
+    timed = timed && jb_clock_ns(&end) && end >= start;
+    request->run_ns = timed ? end - start : 0;
     if (!session->prefix_cache)
         jb_infer_drop_prefix(session);
     request->status = status;
     jb_status result = status;
     if (status == JB_OK) {
-        request->timing_valid = 1;
+        request->timing_valid = timed;
         request->result_bytes = bytes;
         jb_infer_event_v1 event;
         memset(&event, 0, sizeof event);
@@ -11363,6 +11636,24 @@ static void dg_test_rms_dot(uint64_t *rs) {
         jb_release(y);
         jb_release(sw);
     }
+
+    /* M1 (audit 2026-12-13): one row whose sum of squares rounds differently
+     * when summed in parallel lanes instead of in index order. Random rows
+     * almost never show it. */
+    enum { mixed_n = 256 };
+
+    float *x = xmalloc(mixed_n * 4), *y = xmalloc(mixed_n * 4), *yref = xmalloc(mixed_n * 4);
+    x[0] = 0x1.a6ae1ap+0f;
+    x[1] = 0x1.5ec738p-12f;
+    for (int i = 2; i < mixed_n; i++)
+        x[i] = 0x1p-27f;
+    dg_rms_ref(yref, x, NULL, mixed_n);
+    jb_poison(y, mixed_n);
+    dg_rms(y, x, NULL, mixed_n);
+    jb_check_reference_bits("RMS norm (mixed magnitude)", y, yref, mixed_n * 4);
+    jb_release(x);
+    jb_release(y);
+    jb_release(yref);
 }
 
 /* The accelerator's BF16 product, RMS norm, GELU, gather and MoE tail

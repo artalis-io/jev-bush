@@ -496,8 +496,10 @@ static bool jb_http_json_type(jb_infer_bytes type) {
     const char *sub = t + sizeof prefix - 1;
     size_t bytes = end - (sizeof prefix - 1);
     bool json = bytes == 4 || (bytes > 5 && sub[bytes - 5] == '+');
-    const char *tail = sub + bytes - 4;
-    return json && (tail[0] | 0x20) == 'j' && (tail[1] | 0x20) == 's' && (tail[2] | 0x20) == 'o' &&
+    if (!json)
+        return false;
+    const char *tail = sub + bytes - 4; /* only formed when bytes >= 4 */
+    return (tail[0] | 0x20) == 'j' && (tail[1] | 0x20) == 's' && (tail[2] | 0x20) == 'o' &&
            (tail[3] | 0x20) == 'n';
 }
 
@@ -726,6 +728,26 @@ static bool jb_http_stalled(jb_http_server *s, jb_http_job *j, uint64_t now) {
     return waiting && now - j->stamp >= s->config.stall_ns;
 }
 
+/* Bytes in the longest valid UTF-8 prefix of s. */
+static size_t jb_http_utf8_prefix(const unsigned char *s, size_t n) {
+    size_t at = 0;
+    while (at < n) {
+        unsigned c = s[at];
+        size_t more = c < 0x80 ? 0 : c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc2 ? 1 : 4;
+        if (more == 4 || c > 0xf4 || n - at <= more)
+            break;
+        uint32_t v = more ? c & (0x7fu >> more) : c;
+        size_t k = 1;
+        for (; k <= more && (s[at + k] & 0xc0) == 0x80; k++)
+            v = v << 6 | (s[at + k] & 0x3f);
+        if (k <= more || (more == 2 && v < 0x800) || (more == 3 && v < 0x10000) || v > 0x10ffff ||
+            (v >= 0xd800 && v <= 0xdfff))
+            break;
+        at += more + 1;
+    }
+    return at;
+}
+
 /* A failed result: the library's request error goes back to the client;
  * everything else is the server's. */
 static void jb_http_failed_result(jb_http_server *s, jb_http_job *j, const jb_serving_result *r) {
@@ -739,7 +761,13 @@ static void jb_http_failed_result(jb_http_server *s, jb_http_job *j, const jb_se
                                                                     : sizeof r->error.message;
         memcpy(message, r->error.message, n);
         message[n] = 0;
-        if (!n || memchr(message, 0, n))
+        /* JSON needs valid UTF-8. A copy cut at the buffer may end inside a
+         * character, which is dropped; anything else invalid is replaced. */
+        size_t valid = jb_http_utf8_prefix((const unsigned char *)message, n);
+        int cut_tail = n == sizeof r->error.message && n - valid < 4;
+        if (valid < n && cut_tail)
+            message[n = valid] = 0;
+        if (!n || memchr(message, 0, n) || valid < n)
             snprintf(message, sizeof message, "the model rejected this request");
         jb_http_fail(s, j, 400, JB_HTTP_ERROR_INVALID_REQUEST, NULL, message);
         return;

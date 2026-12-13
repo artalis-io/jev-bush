@@ -66,7 +66,10 @@ enum { DG_UNKNOWN = -1, DG_BF16, DG_U8, DG_F8E4M3, DG_F32 };
 typedef struct {
     Vocab *vocab, **by_id;
     Merge *merge;
+    /* Special tokens sorted longest first, then by bytes; group g of equal
+     * length is special[special_group[g]] up to special_group[g + 1]. */
     Vocab **special;
+    uint32_t *special_group, special_groups;
     char *vocab_data;
     uint32_t nv, nm, ns, maxlen;
     uint8_t special_first[256];
@@ -90,15 +93,21 @@ typedef struct {
 } DGMT;
 
 JB_INTERNAL DGTensor *dg_tensor(DGModel *m, const char *name);
+JB_INTERNAL void dg_load_nvexpert(DGModel *m, int l, int e, DGNvExpert *v);
 JB_INTERNAL void dg_verify_shards(const DGModel *m, const DGArtifactManifest *manifest);
 JB_INTERNAL void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *owned);
 JB_INTERNAL void dg_load(DGModel *m, const char *dir);
+JB_INTERNAL void dg_validate(DGModel *m);
 JB_INTERNAL void dg_unmap_shards(DGModel *m);
 JB_INTERNAL void dg_release_accel(DGModel *m);
 JB_INTERNAL void dg_upload_model(DGModel *m);
 JB_INTERNAL void dg_free(DGModel *m);
+JB_INTERNAL void dgt_parse(DGTokenizer *d, const char *j, size_t nj, uint32_t vocabulary_size);
 JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256);
 JB_INTERNAL void dgt_free(DGTokenizer *d);
+JB_INTERNAL void dgt_index_specials(DGTokenizer *d);
+JB_INTERNAL void dgt_sort_merges(DGTokenizer *d);
+JB_INTERNAL Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n);
 JB_INTERNAL Tokens dgt_tokenize(DGTokenizer *d, const char *s);
 JB_INTERNAL void dg_mt_seed(DGMT *r, uint32_t seed);
 JB_INTERNAL uint32_t dg_mt_vocab(DGMT *r);

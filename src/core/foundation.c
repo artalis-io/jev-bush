@@ -3,12 +3,20 @@
 
 #ifdef JB_PROFILE
 JB_INTERNAL _Thread_local JBProfile *jb_profile_active;
+
+JB_INTERNAL uint64_t jb_profile_ns(void) {
+    uint64_t t = 0;
+    (void)jb_clock_ns(&t);
+    return t;
+}
 #endif
 
 static _Thread_local JBErrorFrame *jb_error_frame;
 static _Thread_local jb_status jb_error_status;
 JB_INTERNAL _Thread_local char jb_error_message[JB_ERROR_MESSAGE_BYTES];
 static _Thread_local JBAllocation *jb_tracked;
+/* Inside a user allocator callback, which may itself call the library. */
+static _Thread_local unsigned jb_allocator_depth;
 static _Thread_local uint64_t jb_allocation_sequence;
 JB_INTERNAL _Thread_local const jb_allocator *jb_active_allocator;
 static _Thread_local JBCleanup jb_cleanup_stack[JB_CLEANUP_STACK_MAX];
@@ -36,12 +44,23 @@ static const jb_allocator *jb_allocator_current(void) {
     return jb_active_allocator ? jb_active_allocator : &jb_system_allocator;
 }
 
-static int jb_in_parallel(void) {
-#ifdef _OPENMP
+static int jb_parallel_level(void) {
+#if defined(_OPENMP) && _OPENMP >= 200805
+    return omp_get_active_level();
+#elif defined(_OPENMP)
+    /* OpenMP 2.0 (MSVC) has no levels: any active region counts, so there a
+     * host's own region still looks like the library's. */
     return omp_in_parallel();
 #else
     return 0;
 #endif
+}
+
+/* Inside one of the library's own parallel regions. A region the host opened
+ * around the call does not count: the frame records the level it began at.
+ * Without a frame (the CLI), any active region counts. */
+static int jb_in_parallel(void) {
+    return jb_parallel_level() > (jb_error_frame ? jb_error_frame->parallel_level : 0);
 }
 
 /* die() must never run inside an OpenMP parallel region: workers have no
@@ -55,6 +74,20 @@ static void jb_forbid_parallel(const char *a, const char *b) {
     }
 }
 
+/* snprintf cuts at a byte; drop a character it cut in half, so a message
+ * that names user text stays valid UTF-8 for the JSON that carries it. */
+static void jb_message_trim(char *s) {
+    size_t n = strlen(s), k = n;
+    while (k && ((unsigned char)s[k - 1] & 0xc0) == 0x80 && n - k < 3)
+        k--;
+    if (k && (unsigned char)s[k - 1] >= 0xc0) {
+        unsigned char lead = (unsigned char)s[k - 1];
+        size_t want = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+        if (n - (k - 1) < want)
+            s[k - 1] = 0;
+    }
+}
+
 JB_INTERNAL JB_NORETURN void die(const char *s) {
     jb_forbid_parallel(s, NULL);
     if (jb_error_frame) {
@@ -62,6 +95,7 @@ JB_INTERNAL JB_NORETURN void die(const char *s) {
          * overlapping snprintf is undefined and glibc empties it. */
         if (s != jb_error_message)
             snprintf(jb_error_message, sizeof jb_error_message, "%s", s);
+        jb_message_trim(jb_error_message);
         longjmp(jb_error_frame->jump, 1);
     }
     fprintf(stderr, "jb: %s\n", s);
@@ -74,6 +108,7 @@ JB_INTERNAL JB_NORETURN void die2(const char *a, const char *b) {
         /* Either part may alias jb_error_message; format into a copy first. */
         char message[sizeof jb_error_message];
         snprintf(message, sizeof message, "%s: %s", a, b);
+        jb_message_trim(message);
         memcpy(jb_error_message, message, sizeof message);
         longjmp(jb_error_frame->jump, 1);
     }
@@ -129,13 +164,15 @@ JB_INTERNAL void *jb_try_allocate(size_t n, int clear) {
     if (n > SIZE_MAX - sizeof(JBAllocation))
         return NULL;
 #ifdef JB_PROFILE
-    uint64_t start = now_ns();
+    uint64_t start = jb_profile_ns();
 #endif
     const jb_allocator *allocator = jb_allocator_current();
+    jb_allocator_depth++;
     JBAllocation *a = allocator->allocate(allocator->context, sizeof *a + n);
+    jb_allocator_depth--;
 #ifdef JB_PROFILE
     if (jb_profile_active) {
-        jb_profile_active->alloc_ns += now_ns() - start;
+        jb_profile_active->alloc_ns += jb_profile_ns() - start;
         jb_profile_active->alloc_calls++;
         jb_profile_active->hot_alloc_calls += (uint64_t)jb_profile_active->hot;
     }
@@ -200,12 +237,14 @@ JB_INTERNAL void *xrealloc(void *p, size_t n) {
     if (tracked)
         jb_unlink(a);
 #ifdef JB_PROFILE
-    uint64_t start = now_ns();
+    uint64_t start = jb_profile_ns();
 #endif
+    jb_allocator_depth++;
     JBAllocation *b = a->link.allocator.reallocate(a->link.allocator.context, a, sizeof *a + n);
+    jb_allocator_depth--;
 #ifdef JB_PROFILE
     if (jb_profile_active) {
-        jb_profile_active->alloc_ns += now_ns() - start;
+        jb_profile_active->alloc_ns += jb_profile_ns() - start;
         jb_profile_active->alloc_calls++;
         jb_profile_active->hot_alloc_calls += (uint64_t)jb_profile_active->hot;
     }
@@ -227,7 +266,9 @@ JB_INTERNAL void jb_release(void *p) {
     JBAllocation *a = (JBAllocation *)p - 1;
     if (a->link.tracked)
         jb_unlink(a);
+    jb_allocator_depth++;
     a->link.allocator.release(a->link.allocator.context, a);
+    jb_allocator_depth--;
 }
 
 /* Detach an allocation that a long-lived object now owns. */
@@ -250,6 +291,16 @@ JB_INTERNAL void jb_frame_enter(JBErrorFrame *f, jb_status status) {
     f->previous_status = jb_error_status;
     f->mark = jb_allocation_sequence;
     f->cleanup_mark = jb_cleanup_count;
+    f->parallel_level = jb_parallel_level();
+    /* A call made from an allocator callback must not hand its results to the
+     * interrupted call's frame, which would free them if it failed. */
+    f->isolated = jb_allocator_depth > 0;
+    if (f->isolated) {
+        f->saved_tracked = jb_tracked;
+        f->saved_allocator_depth = jb_allocator_depth;
+        jb_tracked = NULL;
+        jb_allocator_depth = 0;
+    }
     jb_error_status = status;
     jb_error_frame = f;
 }
@@ -285,13 +336,17 @@ JB_INTERNAL void jb_frame_leave(JBErrorFrame *f) {
         die_status(JB_ERROR_INTERNAL, "armed cleanup on successful return");
     jb_error_frame = f->previous;
     jb_error_status = f->previous_status;
-    if (!jb_error_frame)
+    if (!jb_error_frame || f->isolated)
         while (jb_tracked) {
             JBAllocation *a = jb_tracked;
             jb_tracked = a->link.next;
             a->link.tracked = 0;
             a->link.previous = a->link.next = NULL;
         }
+    if (f->isolated) {
+        jb_tracked = f->saved_tracked;
+        jb_allocator_depth = f->saved_allocator_depth;
+    }
 }
 
 /* Failed return, including an inner call's failure: release everything
@@ -302,7 +357,9 @@ JB_INTERNAL void jb_frame_abandon(JBErrorFrame *f) {
         next = a->link.next;
         if (a->link.sequence > f->mark) {
             jb_unlink(a);
+            jb_allocator_depth++;
             a->link.allocator.release(a->link.allocator.context, a);
+            jb_allocator_depth--;
         }
     }
     jb_frame_leave(f);

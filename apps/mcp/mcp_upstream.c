@@ -55,7 +55,14 @@ static void fail(McpServer *s, McpCall *c, const char *code, const char *message
 static void on_deadline(void *user_data) {
     McpCall *c = user_data;
     c->deadline_timer = -1;
-    char message[128];
+    char message[256];
+    if (c->retry_timer >= 0 && c->retry_code) {
+        /* Waiting to retry: report what the call was retrying. */
+        snprintf(message, sizeof message, "%s after %d attempt%s; the deadline passed",
+                 c->retry_what, c->attempts, c->attempts == 1 ? "" : "s");
+        fail(c->server, c, c->retry_code, message);
+        return;
+    }
     snprintf(message, sizeof message, "no answer within the call's timeout_ms (%d attempt%s)",
              c->attempts, c->attempts == 1 ? "" : "s");
     fail(c->server, c, "timeout", message);
@@ -95,6 +102,8 @@ static void retry_or_fail(McpServer *s, McpCall *c, const char *code, const char
         fail(s, c, code, message);
         return;
     }
+    c->retry_code = code;
+    c->retry_what = what;
     c->retry_timer = kl_timer_add(&s->loop, wait, on_retry, c);
     if (c->retry_timer < 0)
         fail(s, c, code, what);
@@ -112,6 +121,20 @@ static uint64_t retry_after(const KlHttpClientResponse *r) {
     if (!v || !*v || strlen(v) > 4 || strspn(v, "0123456789") != strlen(v))
         return 0;
     return (uint64_t)atoi(v) * 1000;
+}
+
+/* Drop a character that snprintf cut in half at the end of s: the message
+ * goes to the client as JSON, which needs whole UTF-8 characters. */
+static void utf8_tail(char *s) {
+    size_t n = strlen(s), k = n;
+    while (k && ((unsigned char)s[k - 1] & 0xc0) == 0x80 && n - k < 3)
+        k--;
+    if (k && (unsigned char)s[k - 1] >= 0xc0) {
+        unsigned char lead = (unsigned char)s[k - 1];
+        size_t want = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+        if (n - (k - 1) < want)
+            s[k - 1] = 0;
+    }
 }
 
 /* Copy text into a message, ending on a UTF-8 boundary if it is cut. */
@@ -146,6 +169,7 @@ static void rejection(const McpDoc *doc, char *out, size_t size) {
             snprintf(out, size, "%s (at %s)", text, where);
         else
             clip(out, size, text);
+        utf8_tail(out);
         return;
     }
     if (mcp_json_type(doc, detail) == MCP_JSON_ARRAY && mcp_json_size(doc, detail) > 0) {
@@ -175,6 +199,7 @@ static void rejection(const McpDoc *doc, char *out, size_t size) {
                 break;
             used += (size_t)w;
         }
+        utf8_tail(where);
         int more = mcp_json_size(doc, detail) - 1;
         char tail[48] = "";
         if (more > 0)
@@ -183,6 +208,7 @@ static void rejection(const McpDoc *doc, char *out, size_t size) {
             snprintf(out, size, "%s: %s%s", text, where, tail);
         else
             snprintf(out, size, "%s%s", text, tail);
+        utf8_tail(out);
         return;
     }
     snprintf(out, size, "jb-serve refused the request");
@@ -320,7 +346,15 @@ static void attempt(McpServer *s, McpCall *c) {
     const McpEndpoint *e = &s->config.endpoints[m->endpoint];
     uint64_t now = mcp_now_ms();
     if (now >= c->deadline_ms) {
-        fail(s, c, "timeout", "no answer within the call's timeout_ms");
+        /* A retry timer that fires just after the deadline: the reason is
+         * what made the call retry, not a slow answer. */
+        if (c->retry_code) {
+            char message[256];
+            snprintf(message, sizeof message, "%s after %d attempt%s; the deadline passed",
+                     c->retry_what, c->attempts, c->attempts == 1 ? "" : "s");
+            fail(s, c, c->retry_code, message);
+        } else
+            fail(s, c, "timeout", "no answer within the call's timeout_ms");
         return;
     }
     c->attempts++;

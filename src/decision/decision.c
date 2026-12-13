@@ -112,12 +112,25 @@ static int jb_numeric_format(char *out, size_t size, double value, int milliseco
 #endif
 }
 
+/* JSON has no NaN or infinity, and the formatting below would write "." for
+ * them. Answers come from finite logits; a non-finite one means a corrupt
+ * checkpoint or an engine fault, so the call fails instead. */
+static void db_finite(double value) {
+    /* By the exponent bits: a fast-math build may assume isfinite is true. */
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    if ((bits >> 52 & 0x7ff) == 0x7ff)
+        die("non-finite number in output");
+}
+
 JB_INTERNAL void db_number(DGBuf *b, double value) {
+    db_finite(value);
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, value, 0));
 }
 
 JB_INTERNAL void db_millis(DGBuf *b, double ms) {
+    db_finite(ms);
     char z[64];
     db_decimal(b, z, jb_numeric_format(z, sizeof z, ms, 1));
 }
@@ -180,15 +193,11 @@ JB_INTERNAL void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at,
     if (t[at].type == JT_ARRAY) {
         db_ch(b, '[');
         int first = 1;
-        for (int i = at + 1; i < nt; i++) {
-            if (t[i].parent < at)
-                break;
-            if (t[i].parent == at) {
-                if (!first)
-                    db_mem(b, ", ", 2);
-                dg_json_value(b, j, t, nt, i, sort_keys, ascii);
-                first = 0;
-            }
+        for (int i = at + 1; i < nt && i < t[at].skip; i = t[i].skip) {
+            if (!first)
+                db_mem(b, ", ", 2);
+            dg_json_value(b, j, t, nt, i, sort_keys, ascii);
+            first = 0;
         }
         db_ch(b, ']');
         return;
@@ -196,15 +205,10 @@ JB_INTERNAL void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at,
     int nk = t[at].size / 2;
     DGKey *k = xcalloc((size_t)nk, sizeof *k);
     int z = 0;
-    for (int i = at + 1; i + 1 < nt; i++) {
-        if (t[i].parent < at)
-            break;
-        if (t[i].parent == at) {
-            k[z].tok = i;
-            k[z].key = jt_string(j, &t[i]);
-            z++;
-            i++;
-        }
+    for (int i = at + 1; i + 1 < nt && i < t[at].skip && z < nk; i = t[i + 1].skip) {
+        k[z].tok = i;
+        k[z].key = jt_string(j, &t[i]);
+        z++;
     }
     if (z != nk)
         die("bad JSON object");
@@ -268,17 +272,25 @@ JB_INTERNAL char *read_all(const char *path, size_t *nn) {
     FILE *f = fopen(path, "rb");
     if (!f)
         die2("open", path);
-    if (fseek(f, 0, SEEK_END))
-        die("request seek failed");
-    long z = ftell(f);
-    if (z < 0 || (unsigned long)z > JB_MAX_JSON)
-        die("request too large");
-    if (fseek(f, 0, SEEK_SET))
-        die("request seek failed");
-    char *s = xmalloc((size_t)z + 1);
-    if (fread(s, 1, (size_t)z, f) != (size_t)z)
-        die("short request read");
+    /* The stream is closed before every failure, which does not return. */
+    const char *failure = NULL;
+    long z = -1;
+    if (fseek(f, 0, SEEK_END) || (z = ftell(f)) < 0 || fseek(f, 0, SEEK_SET))
+        failure = "request seek failed";
+    else if ((unsigned long)z > JB_MAX_JSON)
+        failure = "request too large";
+    char *s = failure ? NULL : jb_try_allocate((size_t)z + 1, 0);
+    if (!failure && !s)
+        failure = "out of memory";
+    if (!failure && fread(s, 1, (size_t)z, f) != (size_t)z)
+        failure = "short request read";
     fclose(f);
+    if (failure) {
+        jb_release(s);
+        if (!strcmp(failure, "out of memory"))
+            jb_out_of_memory();
+        die(failure);
+    }
     s[z] = 0;
     *nn = (size_t)z;
     return s;
@@ -319,14 +331,11 @@ static double confidence(const double *p, int n) {
 
 static int direct_keys(const JTok *t, int nt, int obj, int *keys, int max) {
     int n = 0;
-    for (int i = obj + 1; i < nt; i++) {
-        if (t[i].parent < obj)
-            break;
-        if (t[i].parent == obj && t[i].type == JT_STRING) {
+    for (int i = obj + 1; i < nt && i < t[obj].skip; i = t[i + 1].skip) {
+        if (t[i].type == JT_STRING) {
             if (n == max)
                 die("too many JSON object entries");
             keys[n++] = i;
-            i++;
         }
     }
     return n;
@@ -657,7 +666,11 @@ JB_INTERNAL void dg_request_parse(DGRequest *r, const char *j, size_t len) {
     r->requested = requested;
     r->state =
         t[si].type == JT_STRING ? jt_string(j, &t[si]) : dg_json_canonical(j, t, nt, si, 0, 0);
-    r->reqid = ii >= 0 ? jt_string(j, &t[ii]) : NULL;
+    /* A string, which jt_string checks as UTF-8 now rather than when the
+     * answer is written after the whole read, or null. */
+    if (ii >= 0 && t[ii].type != JT_STRING && !jt_literal(j, &t[ii], "null"))
+        die("request id must be a string");
+    r->reqid = ii >= 0 && t[ii].type == JT_STRING ? jt_string(j, &t[ii]) : NULL;
     r->qj = j;
     r->qt = t;
     r->qnt = nt;
@@ -819,6 +832,8 @@ JB_INTERNAL void dg_schema_validate(DGTokenizer *tokenizer, const char *json, si
     char *system = dg_system_prompt(json, request.qt, request.qnt, work, question_count);
     DGBuf prefix = {0};
     db_fmt(&prefix, "<bos><|turn>system\n%s<turn|>\n<|turn>user\n", system);
+    if (prefix.n > (size_t)JB_MAX_CTX * tokenizer->maxlen)
+        die("session schema exceeds DiffusionGemma context");
     Tokens tokens = dgt_tokenize(tokenizer, prefix.p);
     if (tokens.n > JB_MAX_CTX)
         die("session schema exceeds DiffusionGemma context");
@@ -877,11 +892,13 @@ static void dg_job_prepare_request(DGJob *g, DGTokenizer *tok) {
     DGBuf pre = {0}, pb = {0};
     db_fmt(&pre, "<bos><|turn>system\n%s<turn|>\n<|turn>user\n", g->sys);
     g->pre = pre.p;
-    g->pre_tokens = dgt_tokenize(tok, g->pre);
     db_fmt(&pb, "%s%s<turn|>\n<|turn>model\n", g->pre, g->rq.state);
     g->prompt = pb.p;
+    /* A token covers at most maxlen bytes, so a longer prompt cannot fit:
+     * refuse it before tokenizing any of it. */
     if (strlen(g->prompt) > (size_t)JB_MAX_CTX * tok->maxlen)
         die("prompt exceeds DiffusionGemma context");
+    g->pre_tokens = dgt_tokenize(tok, g->pre);
     g->pt = dgt_tokenize(tok, g->prompt);
     if (g->pt.n > JB_MAX_CTX)
         die("prompt exceeds DiffusionGemma context");

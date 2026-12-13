@@ -169,6 +169,64 @@ static void fuzz_json_document(const char *j, size_t n) {
     jb_release(tokens);
 }
 
+static void *fuzz_grow(void *context, void *pointer, size_t bytes) {
+    (void)context;
+    if (!bytes) {
+        free(pointer);
+        return NULL;
+    }
+    return realloc(pointer, bytes);
+}
+
+/* jb-mcp's path: the scanner with every string decoded up front, outside the
+ * library's frames. What it accepts, the library's scan accepts too, with
+ * the same tokens; skip stays inside each parent; strings decode to UTF-8. */
+static void fuzz_scan_strings(const char *j, size_t n) {
+    JsonScan scan = {fuzz_grow, NULL, JB_MAX_JSON, 64, 1, {0}};
+    JTok *t;
+    int count;
+    if (json_scan(&scan, j, n, &t, &count))
+        return;
+    for (int i = 0; i < count; i++) {
+        int parent = t[i].parent;
+        if (t[i].skip <= i || t[i].skip > count ||
+            (parent >= 0 && (parent >= i || t[i].skip > t[parent].skip)))
+            abort();
+        if (t[i].type == JT_STRING) {
+            char *out = malloc((size_t)(t[i].end - t[i].start) + 1);
+            size_t length;
+            if (!out || json_decode(j, &t[i], out, &length) || !json_utf8_valid(out, length))
+                abort();
+            free(out);
+        }
+    }
+    fuzz_must_succeed = 1;
+    int library_count;
+    JTok *library = json_tokens(j, n, &library_count);
+    fuzz_must_succeed = 0;
+    if (library_count != count)
+        abort();
+    jb_release(library);
+    free(t);
+}
+
+/* A whole tokenizer.json with a small vocabulary: vocabulary, merges,
+ * added tokens and their index, then tokenizing text through them. */
+static void fuzz_tokenizer(const char *j, size_t n) {
+    DGTokenizer d;
+    dgt_parse(&d, j, n, 0);
+    static const char *const texts[] = {"", "a", "hello world", "<bos><|turn>user\nx<turn|>",
+                                        "\xe2\x96\x81 \xc3\xa9 <<<>>>"};
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
+        Tokens t = dgt_tokenize(&d, texts[i]);
+        for (uint32_t k = 0; k < t.n; k++)
+            if (t.v[k] < 0 || (uint32_t)t.v[k] >= d.nv)
+                abort();
+        jb_release(t.v);
+    }
+    dgt_free(&d);
+}
+
 static void fuzz_tokenizer_configuration(const char *j, size_t n) {
     int nt;
     JTok *tokens = json_tokens(j, n, &nt);
@@ -268,8 +326,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             fuzz_typed(j + 1, size - 1);
         else if (size && data[0] == 0x02)
             fuzz_json_document(j + 1, size - 1);
+        else if (size && data[0] == 0x03)
+            fuzz_scan_strings(j + 1, size - 1);
         else if (size && data[0] == 'T')
             fuzz_tokenizer_configuration(j + 1, size - 1);
+        else if (size && data[0] == 'K')
+            fuzz_tokenizer(j + 1, size - 1);
         else
             fuzz_json_request(j, size);
         jb_frame_leave(&frame);

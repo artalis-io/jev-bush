@@ -106,7 +106,8 @@ class Scripted(http.server.ThreadingHTTPServer):
                 status, headers, reply = step
                 if json.loads(body).get('input') == 'slow':
                     time.sleep(.5)
-                data = reply if isinstance(reply, bytes) else json.dumps(reply).encode()
+                data = reply if isinstance(reply, bytes) else \
+                    json.dumps(reply, ensure_ascii=False).encode()
                 handler.send_response(status)
                 for k, v in headers.items():
                     handler.send_header(k, v)
@@ -464,7 +465,7 @@ class FakeHost(Base):
         result = client.call('decide_with_jev_bush', dict(DECISIONS, timeout_ms=6000), timeout=15)
         holder.join()
         message = self.assertToolError(result, 'unavailable')
-        self.assertRegex(message, r'after [2-9] attempts')
+        self.assertRegex(message, r'after [2-9] attempts')  # also if the deadline passes mid-wait
 
 
 class Scripts(Base):
@@ -546,6 +547,30 @@ class Scripts(Base):
                 'name': 'decide_with_jev_bush', 'arguments': dict(DECISIONS, input=text)}})
         self.assertEqual([client.receive()['id'], client.receive()['id']], [2, 1])
 
+    def test_a_request_id_in_use_is_refused(self):
+        server = self.scripted(OK)
+        client = self.mcp(config(server.port))
+        call = {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call', 'params': {
+            'name': 'decide_with_jev_bush', 'arguments': dict(DECISIONS, input='slow')}}
+        client.send(call)
+        client.send(call)
+        self.assertEqual(client.receive(), {'jsonrpc': '2.0', 'id': 7, 'error': {
+            'code': -32600, 'message': 'Request id already in use'}})
+        self.assertFalse(client.receive()['result']['isError'])
+        self.assertEqual(len(server.seen), 1)
+
+    def test_long_server_messages_stay_utf8(self):
+        """L12 (audit 2026-12-13): a long rejection is cut between characters."""
+        for body in [{'error': {'message': 'x' * 1001, 'param': 'é' * 100}},
+                     {'detail': [{'msg': 'x' * 1002, 'loc': ['body', 'é' * 30]}]},
+                     {'detail': [{'msg': 'bad', 'loc': ['ab' + 'é' * 25] * 20}]}]:
+            with self.subTest(body=str(body)[:50]):
+                server = self.scripted((422, {}, body))
+                client = self.mcp(config(server.port))
+                message = self.assertToolError(client.call('decide_with_jev_bush', DECISIONS),
+                                               'rejected')
+                message.encode('utf-8')  # receive() already decoded the line strictly
+
     def test_limits_on_calls_in_flight(self):
         server = self.scripted(OK)
         for limits in [{'max_inflight': 1}, {'endpoints': {'core': {
@@ -589,6 +614,12 @@ class Configuration(Base):
                 endpoint(base_url='http://127.0.0.1', api_key_env='JB_TEST_KEY'),
                 endpoint(base_url='http://127.0.0.1:8080/v1', api_key_env='JB_TEST_KEY'),
                 endpoint(base_url='http://user@127.0.0.1:8080', api_key_env='JB_TEST_KEY'),
+                # M3 (audit 2026-12-13): a zone made the loopback check pass while Keel
+                # resolved the text as a host name.
+                endpoint(base_url='http://[::1%evil.example.com]:8080', allow_anonymous=True),
+                endpoint(base_url='http://[::1%lo0]:8080', allow_anonymous=True),
+                endpoint(base_url='http://[::1%]:8080', allow_anonymous=True),
+                endpoint(base_url='http://[::ffff:127.0.0.1]:8080', allow_anonymous=True),
                 endpoint(base_url='http://127.0.0.1:8080', api_key_env='UNSET_JB_TEST_KEY'),
                 endpoint(base_url='http://127.0.0.1:8080'),
                 endpoint(base_url='http://127.0.0.1:8080', api_key_env='JB_TEST_KEY',
@@ -606,6 +637,9 @@ class Configuration(Base):
                 r = self.check(value)
                 self.assertEqual(r.returncode, 2, r.stdout)
                 self.assertRegex(r.stderr, r'^jb-mcp: .*check\.json: .+\n$')
+        r = self.check(dict(config(8080), **{'bad\x1b[2Jkey': 1}))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('bad?[2Jkey', r.stderr)
         r = self.check(config(8080), env={'JB_TEST_KEY': 'has space'})
         self.assertEqual(r.returncode, 2)
         self.assertNotIn('has space', r.stderr)

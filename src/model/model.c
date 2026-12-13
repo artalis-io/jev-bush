@@ -242,6 +242,34 @@ JB_INTERNAL void dg_model_memory(const DGModel *m, uint64_t *mapped, uint64_t *o
     *owned = m->exact_bytes;
 }
 
+/* Every expert is checked, not only the first: the kernels, the CUDA upload
+ * and the exact AVX-512 packing all index these tensors with fixed shapes. */
+JB_INTERNAL void dg_load_nvexpert(DGModel *m, int l, int e, DGNvExpert *v) {
+    v->wg = dg_expert_tensor(m, l, e, "gate_proj.weight");
+    v->sg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale");
+    v->gg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale_2");
+    v->ag = dg_expert_tensor(m, l, e, "gate_proj.input_scale");
+    v->wu = dg_expert_tensor(m, l, e, "up_proj.weight");
+    v->su = dg_expert_tensor(m, l, e, "up_proj.weight_scale");
+    v->gu = dg_expert_tensor(m, l, e, "up_proj.weight_scale_2");
+    v->wd = dg_expert_tensor(m, l, e, "down_proj.weight");
+    v->sd = dg_expert_tensor(m, l, e, "down_proj.weight_scale");
+    v->gd = dg_expert_tensor(m, l, e, "down_proj.weight_scale_2");
+    v->ad = dg_expert_tensor(m, l, e, "down_proj.input_scale");
+    (void)dg_nvfp4_matrix(v->wg, v->sg, v->gg, DG_MOE, DG_H);
+    (void)dg_nvfp4_matrix(v->wu, v->su, v->gu, DG_MOE, DG_H);
+    (void)dg_nvfp4_matrix(v->wd, v->sd, v->gd, DG_H, DG_MOE);
+    (void)dg_positive_f32_scalar(v->gg, "bad NVFP4 global scale");
+    (void)dg_positive_f32_scalar(v->gu, "bad NVFP4 global scale");
+    (void)dg_positive_f32_scalar(v->gd, "bad NVFP4 global scale");
+    float a13 = dg_positive_f32_scalar(v->ag, "bad NVFP4 input scale");
+    float a2 = dg_positive_f32_scalar(v->ad, "bad NVFP4 input scale");
+    if (a13 > m->nv_a13[l])
+        m->nv_a13[l] = a13;
+    if (a2 > m->nv_a2[l])
+        m->nv_a2[l] = a2;
+}
+
 JB_INTERNAL void dg_load(DGModel *m, const char *dir) {
     memset(m, 0, sizeof *m);
     char probe[768];
@@ -256,6 +284,12 @@ JB_INTERNAL void dg_load(DGModel *m, const char *dir) {
     for (int i = 0; i < m->nshard; i++)
         dg_parse_shard(m, i, dir);
     dg_finalize_tensor_index(m);
+    dg_validate(m);
+}
+
+/* Every tensor the kernels index, by name, dtype and shape. Split from
+ * dg_load so the fuzz harness can check a tensor table without files. */
+JB_INTERNAL void dg_validate(DGModel *m) {
     dg_expect(m, "model.decoder.embed_tokens.weight", DG_BF16, 2, DG_VOCAB, DG_H, 0);
     dg_expect_count(m, "model.decoder.norm.weight", DG_BF16, DG_H);
     /* Validate every layer, not a sample: kernels index these tensors by the
@@ -301,29 +335,8 @@ JB_INTERNAL void dg_load(DGModel *m, const char *dir) {
                   DG_MOE / 2, 0);
         m->nvexpert = xcalloc((size_t)DG_L * DG_EXPERTS, sizeof *m->nvexpert);
         for (int l = 0; l < DG_L; l++)
-            for (int e = 0; e < DG_EXPERTS; e++) {
-                DGNvExpert *v = &m->nvexpert[l * DG_EXPERTS + e];
-                v->wg = dg_expert_tensor(m, l, e, "gate_proj.weight");
-                v->sg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale");
-                v->gg = dg_expert_tensor(m, l, e, "gate_proj.weight_scale_2");
-                v->ag = dg_expert_tensor(m, l, e, "gate_proj.input_scale");
-                v->wu = dg_expert_tensor(m, l, e, "up_proj.weight");
-                v->su = dg_expert_tensor(m, l, e, "up_proj.weight_scale");
-                v->gu = dg_expert_tensor(m, l, e, "up_proj.weight_scale_2");
-                v->wd = dg_expert_tensor(m, l, e, "down_proj.weight");
-                v->sd = dg_expert_tensor(m, l, e, "down_proj.weight_scale");
-                v->gd = dg_expert_tensor(m, l, e, "down_proj.weight_scale_2");
-                v->ad = dg_expert_tensor(m, l, e, "down_proj.input_scale");
-                (void)dg_positive_f32_scalar(v->gg, "bad NVFP4 global scale");
-                (void)dg_positive_f32_scalar(v->gu, "bad NVFP4 global scale");
-                (void)dg_positive_f32_scalar(v->gd, "bad NVFP4 global scale");
-                float a13 = dg_positive_f32_scalar(v->ag, "bad NVFP4 input scale");
-                float a2 = dg_positive_f32_scalar(v->ad, "bad NVFP4 input scale");
-                if (a13 > m->nv_a13[l])
-                    m->nv_a13[l] = a13;
-                if (a2 > m->nv_a2[l])
-                    m->nv_a2[l] = a2;
-            }
+            for (int e = 0; e < DG_EXPERTS; e++)
+                dg_load_nvexpert(m, l, e, &m->nvexpert[l * DG_EXPERTS + e]);
     }
 }
 
@@ -476,6 +489,16 @@ static Merge *dgt_mfind(DGTokenizer *d, uint32_t a, uint32_t b) {
     return bsearch(&k, d->merge, d->nm, sizeof *d->merge, cmp_merge);
 }
 
+/* Sort merges by pair for lookup. A pair listed twice would get an
+ * unspecified rank (Hugging Face keeps the last), so refuse it. */
+JB_INTERNAL void dgt_sort_merges(DGTokenizer *d) {
+    if (d->nm > 1)
+        qsort(d->merge, d->nm, sizeof *d->merge, cmp_merge);
+    for (uint32_t i = 1; i < d->nm; i++)
+        if (!cmp_merge(&d->merge[i - 1], &d->merge[i]))
+            die("duplicate tokenizer merge");
+}
+
 static char *read_whole(const char *path, size_t *n) {
     FILE *f = fopen(path, "rb");
     if (!f)
@@ -533,19 +556,30 @@ static void dgt_validate_configuration(const char *j, JTok *t, int nt) {
         die("unsupported DiffusionGemma tokenizer configuration");
 }
 
-JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
+/* Longest first, then by bytes: the first match is the longest. */
+static int dgt_special_order(const void *a, const void *b) {
+    const Vocab *x = *(Vocab *const *)a, *y = *(Vocab *const *)b;
+    if (x->n != y->n)
+        return x->n > y->n ? -1 : 1;
+    return memcmp(x->s, y->s, x->n);
+}
+
+/* Sort the special tokens and record where each length begins. */
+JB_INTERNAL void dgt_index_specials(DGTokenizer *d) {
+    if (d->ns > 1)
+        qsort(d->special, d->ns, sizeof *d->special, dgt_special_order);
+    d->special_group = xcalloc((size_t)d->ns + 1, sizeof *d->special_group);
+    d->special_groups = 0;
+    for (uint32_t q = 0; q < d->ns; q++)
+        if (!q || d->special[q]->n != d->special[q - 1]->n)
+            d->special_group[d->special_groups++] = q;
+    d->special_group[d->special_groups] = d->ns;
+}
+
+/* tokenizer.json's bytes into d. vocabulary_size is DiffusionGemma's 262144;
+ * 0 accepts 1 to 65536 entries, so the fuzz harness reaches what follows. */
+JB_INTERNAL void dgt_parse(DGTokenizer *d, const char *j, size_t nj, uint32_t vocabulary_size) {
     memset(d, 0, sizeof *d);
-    char path[768];
-    jb_path(path, sizeof path, "%s/tokenizer.json", dir);
-    size_t nj;
-    char *j = read_whole(path, &nj);
-    if (expected_sha256) {
-        /* The bytes parsed below are the bytes verified. */
-        uint8_t digest[32];
-        dg_sha256((const uint8_t *)j, nj, digest);
-        if (!dg_sha256_matches(digest, expected_sha256))
-            die2_status(JB_ERROR_MODEL, "tokenizer does not match its expected SHA-256", path);
-    }
     int nt;
     JTok *t = json_tokens(j, nj, &nt);
     int model = jt_obj_get(j, t, nt, 0, "model");
@@ -557,7 +591,7 @@ JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_
         die("unsupported DiffusionGemma tokenizer JSON");
     dgt_validate_configuration(j, t, nt);
     uint32_t nv = (uint32_t)(t[vocab].size / 2);
-    if (nv != 262144)
+    if (vocabulary_size ? nv != vocabulary_size : !nv || nv > 65536)
         die("unexpected DiffusionGemma vocabulary size");
     d->vocab = xcalloc(nv, sizeof *d->vocab);
     d->nv = nv;
@@ -638,14 +672,19 @@ JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_
         Vocab *va = dgt_vfind(d, sa, na), *vb = dgt_vfind(d, sb, nb);
         if (!va || !vb || mi == d->nm)
             die("tokenizer merge references absent token");
+        /* The pair's result must be a token too, found now rather than by
+         * the first request that reaches this merge. sa and sb are adjacent
+         * in merge_text only when a fills its slot, so join them here. */
+        memmove(sa + na, sb, nb);
+        if (!dgt_vfind(d, sa, na + nb))
+            die("tokenizer merge produces absent token");
         d->merge[mi] = (Merge){(uint32_t)va->id, (uint32_t)vb->id, mi};
         mi++;
     }
     if (mi != d->nm)
         die("incomplete tokenizer merges");
     jb_release(merge_text);
-    if (d->nm > 1)
-        qsort(d->merge, d->nm, sizeof *d->merge, cmp_merge);
+    dgt_sort_merges(d);
     d->ns = (uint32_t)t[added].size;
     d->special = xcalloc(d->ns, sizeof *d->special);
     uint32_t si = 0;
@@ -679,11 +718,29 @@ JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_
         d->special[si++] = v;
     }
     d->ns = si;
+    dgt_index_specials(d);
     jb_release(t);
+}
+
+JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
+    memset(d, 0, sizeof *d);
+    char path[768];
+    jb_path(path, sizeof path, "%s/tokenizer.json", dir);
+    size_t nj;
+    char *j = read_whole(path, &nj);
+    if (expected_sha256) {
+        /* The bytes parsed below are the bytes verified. */
+        uint8_t digest[32];
+        dg_sha256((const uint8_t *)j, nj, digest);
+        if (!dg_sha256_matches(digest, expected_sha256))
+            die2_status(JB_ERROR_MODEL, "tokenizer does not match its expected SHA-256", path);
+    }
+    dgt_parse(d, j, nj, 262144);
     jb_release(j);
 }
 
 JB_INTERNAL void dgt_free(DGTokenizer *d) {
+    jb_release(d->special_group);
     jb_release(d->vocab_data);
     jb_release(d->vocab);
     jb_release(d->by_id);
@@ -801,6 +858,29 @@ static void dgt_piece(DGTokenizer *d, const char *s, size_t n, Tokens *out) {
     jb_arena_free(&scratch);
 }
 
+/* The longest special token at the start of s (n bytes), or NULL: a binary
+ * search per length, so the cost is set by the number of distinct lengths,
+ * not of special tokens. */
+JB_INTERNAL Vocab *dgt_special_at(const DGTokenizer *d, const char *s, size_t n) {
+    for (uint32_t g = 0; g < d->special_groups; g++) {
+        uint32_t lo = d->special_group[g], hi = d->special_group[g + 1];
+        uint32_t len = d->special[lo]->n;
+        if (len > n)
+            continue;
+        while (lo < hi) {
+            uint32_t mid = lo + (hi - lo) / 2;
+            int c = memcmp(s, d->special[mid]->s, len);
+            if (!c)
+                return d->special[mid];
+            if (c < 0)
+                hi = mid;
+            else
+                lo = mid + 1;
+        }
+    }
+    return NULL;
+}
+
 JB_INTERNAL Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
     Tokens out = {0};
     size_t n = strlen(s), plain = 0, i = 0;
@@ -810,11 +890,7 @@ JB_INTERNAL Tokens dgt_tokenize(DGTokenizer *d, const char *s) {
             i++;
             continue;
         }
-        for (uint32_t q = 0; q < d->ns; q++) {
-            Vocab *v = d->special[q];
-            if (v->n <= n - i && !memcmp(s + i, v->s, v->n) && (!hit || v->n > hit->n))
-                hit = v;
-        }
+        hit = dgt_special_at(d, s + i, n - i);
         if (!hit) {
             i++;
             continue;

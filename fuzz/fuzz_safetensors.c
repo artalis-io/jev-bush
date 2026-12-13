@@ -42,6 +42,8 @@
 #endif
 
 static long fuzz_live;
+/* Set around checks that must not fail; a failure there aborts. */
+static int fuzz_must_succeed;
 
 static void *fuzz_malloc(size_t size) {
     void *allocation = malloc(size);
@@ -99,6 +101,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     jb_frame_enter(&frame, JB_ERROR_MODEL);
     if (setjmp(frame.jump)) {
         jb_frame_fail(&frame);
+        if (fuzz_must_succeed)
+            abort();
     } else {
         unsigned flags = size ? data[0] : 0;
         const uint8_t *file = size ? data + 1 : data;

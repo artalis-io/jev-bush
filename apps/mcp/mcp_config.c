@@ -19,6 +19,14 @@ typedef struct {
     size_t message_size;
 } Loader;
 
+#if defined(__GNUC__) || defined(__clang__)
+#define MCP_PRINTF(a, b) __attribute__((format(printf, a, b)))
+#else
+#define MCP_PRINTF(a, b)
+#endif
+
+static int fail(Loader *l, const char *format, ...) MCP_PRINTF(2, 3);
+
 static int fail(Loader *l, const char *format, ...) {
     va_list args;
     va_start(args, format);
@@ -52,6 +60,9 @@ static int known_keys(Loader *l, int object, const char *where, const char *cons
             char name[MCP_NAME_BYTES + 1];
             if (mcp_json_string(l->doc, key, name, sizeof name))
                 snprintf(name, sizeof name, "(long key)");
+            for (char *c = name; *c; c++) /* never a control byte on the terminal */
+                if ((unsigned char)*c < 0x20 || *c == 0x7f)
+                    *c = '?';
             return fail(l, "%sunknown setting %s", where, name);
         }
     }
@@ -109,6 +120,10 @@ static int parse_origin(const char *url, char *origin, size_t size) {
         memcpy(address, host, (size_t)(colon - host));
         address[colon - host] = 0;
     }
+    /* Only address characters: macOS inet_pton accepts "::1%<anything>" (a
+     * zone), which Keel would then resolve as a host name. */
+    if (!*address || strspn(address, "0123456789abcdefABCDEF:.") != strlen(address))
+        return -1;
     unsigned char bytes[16];
     if (v6) {
         static const unsigned char loopback[16] = {[15] = 1};
@@ -123,8 +138,12 @@ static int parse_origin(const char *url, char *origin, size_t size) {
         port = port * 10 + (*p - '0');
     if (!digits || port < 1 || port > 65535 || (*p && strcmp(p, "/")))
         return -1;
-    int n = v6 ? snprintf(origin, size, "http://[%s]:%ld", address, port)
-               : snprintf(origin, size, "http://%s:%ld", address, port);
+    /* The origin is rebuilt from the parsed address, never the text. */
+    char canonical[INET6_ADDRSTRLEN];
+    if (!inet_ntop(v6 ? AF_INET6 : AF_INET, bytes, canonical, sizeof canonical))
+        return -1;
+    int n = v6 ? snprintf(origin, size, "http://[%s]:%ld", canonical, port)
+               : snprintf(origin, size, "http://%s:%ld", canonical, port);
     return n > 0 && (size_t)n < size ? 0 : -1;
 }
 

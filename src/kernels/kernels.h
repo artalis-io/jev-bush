@@ -132,6 +132,8 @@ JB_INTERNAL JB_TARGET_AVX512 void dg_nvfp4_mm_avx512(const uint8_t *wd, const ui
 #if (defined(JB_HAVE_AVX512))
 JB_INTERNAL JB_TARGET_AVX512 void dg_rms_avx512(float *y, const float *x, const DGTensor *scale,
                                                 int n);
+JB_INTERNAL JB_TARGET_AVX512 void dg_rms_exact_avx512(float *y, const float *x,
+                                                      const DGTensor *scale, int n);
 #endif
 #if (defined(JB_HAVE_AVX512))
 JB_INTERNAL JB_TARGET_AVX512 double dg_dot_avx512(const float *a, const float *b, int n);

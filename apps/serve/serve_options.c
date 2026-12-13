@@ -267,10 +267,20 @@ int jb_serve_options_environment(jb_serve_options *o, int accelerator) {
         return jb_serve_option_error("prefix cache requires credentials");
     const char *watchdog = getenv("WATCHDOG_USEC");
     if (watchdog) {
-        uint32_t usec = 0;
-        if (jb_serve_option_number("WATCHDOG_USEC", &usec, UINT32_MAX))
-            return -1;
-        o->watchdog_ns = (uint64_t)usec * 1000 / 2;
+        /* systemd's value is 64-bit microseconds; any watchdog longer than
+         * about 71 minutes overflowed the 32-bit option parser. */
+        uint64_t usec = 0;
+        const char *s = watchdog;
+        if (!*s)
+            return jb_serve_option_error("WATCHDOG_USEC");
+        for (; *s; s++) {
+            if (*s < '0' || *s > '9' || usec > (UINT64_MAX / 1000 - 9) / 10)
+                return jb_serve_option_error("WATCHDOG_USEC");
+            usec = usec * 10 + (uint64_t)(*s - '0');
+        }
+        if (!usec)
+            return jb_serve_option_error("WATCHDOG_USEC");
+        o->watchdog_ns = usec * 1000 / 2;
     }
     return 0;
 }
