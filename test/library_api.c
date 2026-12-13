@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 static int expect(jb_status got, jb_status wanted, const char *what) {
     if (got == wanted)
@@ -13,8 +16,27 @@ static int expect(jb_status got, jb_status wanted, const char *what) {
     return 0;
 }
 
-int main(void) {
+/* H2 (audit 2026-12-13): a host may call the library from inside its own
+ * OpenMP parallel region. A failing call there must return its status, not
+ * abort as if the failure were inside one of the library's regions. */
+static int host_parallel_region(void) {
     int ok = 1;
+#ifdef _OPENMP
+#pragma omp parallel num_threads(2) reduction(& : ok)
+    {
+        jb_model *model = NULL;
+        jb_status status = jb_model_load("__jb_missing_model_directory__", &model);
+        ok = status == JB_ERROR_IO && model == NULL && *jb_last_error();
+    }
+    if (!ok)
+        fprintf(stderr,
+                "a failing call inside a host parallel region did not return JB_ERROR_IO\n");
+#endif
+    return ok;
+}
+
+int main(void) {
+    int ok = host_parallel_region();
     jb_abi_info abi = {.struct_size = sizeof abi};
     ok &= !strcmp(jb_version(), "0.6.0");
     ok &= jb_api_version() == JB_API_VERSION;

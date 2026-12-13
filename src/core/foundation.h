@@ -277,6 +277,9 @@ typedef struct JBErrorFrame {
     uint64_t mark;
     jb_status previous_status;
     unsigned cleanup_mark;
+    /* Active OpenMP levels when the frame was entered: a host may call the
+     * library from inside its own parallel region. */
+    int parallel_level;
 } JBErrorFrame;
 
 typedef struct {

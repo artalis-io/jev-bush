@@ -263,6 +263,9 @@ typedef struct JBErrorFrame {
     uint64_t mark;
     jb_status previous_status;
     unsigned cleanup_mark;
+    /* Active OpenMP levels when the frame was entered: a host may call the
+     * library from inside its own parallel region. */
+    int parallel_level;
 } JBErrorFrame;
 
 typedef struct {
@@ -975,12 +978,19 @@ static const jb_allocator *jb_allocator_current(void) {
     return jb_active_allocator ? jb_active_allocator : &jb_system_allocator;
 }
 
-static int jb_in_parallel(void) {
+static int jb_parallel_level(void) {
 #ifdef _OPENMP
-    return omp_in_parallel();
+    return omp_get_active_level();
 #else
     return 0;
 #endif
+}
+
+/* Inside one of the library's own parallel regions. A region the host opened
+ * around the call does not count: the frame records the level it began at.
+ * Without a frame (the CLI), any active region counts. */
+static int jb_in_parallel(void) {
+    return jb_parallel_level() > (jb_error_frame ? jb_error_frame->parallel_level : 0);
 }
 
 /* die() must never run inside an OpenMP parallel region: workers have no
@@ -1189,6 +1199,7 @@ static void jb_frame_enter(JBErrorFrame *f, jb_status status) {
     f->previous_status = jb_error_status;
     f->mark = jb_allocation_sequence;
     f->cleanup_mark = jb_cleanup_count;
+    f->parallel_level = jb_parallel_level();
     jb_error_status = status;
     jb_error_frame = f;
 }
