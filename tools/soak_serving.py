@@ -237,7 +237,8 @@ def group_members():
     code, text = run_text(['ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,comm='])
     for line in text.splitlines():
         parts = line.split(None, 4)
-        if len(parts) < 5:
+        # A command name with a newline continues on a line of its own.
+        if len(parts) < 5 or not all(p.isdigit() for p in parts[:3]):
             continue
         pid, ppid, pgid = int(parts[0]), int(parts[1]), int(parts[2])
         if pgid != group or pid in (me, parent) or parts[3].startswith('Z'):
