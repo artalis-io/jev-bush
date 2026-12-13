@@ -40,7 +40,7 @@ static int host_parallel_region(void) {
 int main(void) {
     int ok = host_parallel_region();
     jb_abi_info abi = {.struct_size = sizeof abi};
-    ok &= !strcmp(jb_version(), "0.6.0");
+    ok &= !strcmp(jb_version(), "0.7.0");
     ok &= jb_api_version() == JB_API_VERSION;
     ok &= expect(jb_get_abi_info(&abi), JB_OK, "ABI info");
     ok &= abi.string_size == sizeof(jb_string) && abi.result_size == sizeof(jb_result) &&

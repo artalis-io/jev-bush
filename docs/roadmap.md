@@ -243,13 +243,15 @@ Design: [CUDA serving qualification](design/cuda-serving.md) (adopted).
 | 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | **Done**: released as `v0.6.0` ([receipt](validation/service-live-2026-12-12.md)) |
 | 22 | Release 0.6.0 with the CUDA serving receipts and a gate receipt | **Done**: released as `v0.6.0` ([release notes](release-notes/v0.6.0.md)); gate [receipt](validation/model-release-v0.6.0.md) |
 
-## Next: `jb-mcp`
+## 0.7.0: `jb-mcp` and the first audits
 
 Design: [`jb-mcp`: decisions for coding agents over MCP](design/mcp-adapter.md) (agreed).
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 23 | `jb-mcp` in `apps/mcp/`: MCP over stdio to a loopback `jb-serve`, on Keel and an error-returning split of the library's JSON tokenizer; fake-host tests in `make check`; Claude Code, Codex and Pi registration | **Implemented**: [`apps/mcp`](../apps/mcp/README.md); Claude Code and Codex calls recorded, Pi skipped (no built-in MCP in 0.73.1); real CPU `jb-serve` on `core` [receipt](validation/mcp-live-2026-12-13.json) |
+| 23 | `jb-mcp` in `apps/mcp/`: MCP over stdio to a loopback `jb-serve`, on Keel and an error-returning split of the library's JSON tokenizer; fake-host tests in `make check`; Claude Code, Codex and Pi registration | **Done**: [`apps/mcp`](../apps/mcp/README.md); Claude Code and Codex calls recorded, Pi skipped (no built-in MCP in 0.73.1); real CPU `jb-serve` on `core` [receipt](validation/mcp-live-2026-12-13.json) |
+| 24 | First recorded C and architecture axis audits, every finding fixed with a regression | **Done**: [C audit](audits/2026-12-13-c-audit.md), [axis audit](audits/2026-12-13-axis-audit.md) |
+| 25 | Release 0.7.0 with a gate receipt | In progress: [release notes](release-notes/v0.7.0.md) |
 
 ## Decisions
 
