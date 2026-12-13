@@ -184,9 +184,12 @@ typedef struct {
 #ifndef JB_AMALGAMATION
 extern JB_INTERNAL _Thread_local JBProfile *jb_profile_active;
 #endif
-#define JB_TICK(name) uint64_t name = now_ns()
+/* Profiling never fails a call, destructors included: a clock failure
+ * reads as 0. */
+JB_INTERNAL uint64_t jb_profile_ns(void);
+#define JB_TICK(name) uint64_t name = jb_profile_ns()
 #define JB_TO(field, name)                                                                         \
-    (jb_profile_active ? (void)(jb_profile_active->field += now_ns() - (name)) : (void)0)
+    (jb_profile_active ? (void)(jb_profile_active->field += jb_profile_ns() - (name)) : (void)0)
 #define JB_OMP() (jb_profile_active ? (void)jb_profile_active->omp_regions++ : (void)0)
 #else
 #define JB_TICK(name)

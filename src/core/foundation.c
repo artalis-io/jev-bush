@@ -3,6 +3,12 @@
 
 #ifdef JB_PROFILE
 JB_INTERNAL _Thread_local JBProfile *jb_profile_active;
+
+JB_INTERNAL uint64_t jb_profile_ns(void) {
+    uint64_t t = 0;
+    (void)jb_clock_ns(&t);
+    return t;
+}
 #endif
 
 static _Thread_local JBErrorFrame *jb_error_frame;
@@ -152,13 +158,13 @@ JB_INTERNAL void *jb_try_allocate(size_t n, int clear) {
     if (n > SIZE_MAX - sizeof(JBAllocation))
         return NULL;
 #ifdef JB_PROFILE
-    uint64_t start = now_ns();
+    uint64_t start = jb_profile_ns();
 #endif
     const jb_allocator *allocator = jb_allocator_current();
     JBAllocation *a = allocator->allocate(allocator->context, sizeof *a + n);
 #ifdef JB_PROFILE
     if (jb_profile_active) {
-        jb_profile_active->alloc_ns += now_ns() - start;
+        jb_profile_active->alloc_ns += jb_profile_ns() - start;
         jb_profile_active->alloc_calls++;
         jb_profile_active->hot_alloc_calls += (uint64_t)jb_profile_active->hot;
     }
@@ -223,12 +229,12 @@ JB_INTERNAL void *xrealloc(void *p, size_t n) {
     if (tracked)
         jb_unlink(a);
 #ifdef JB_PROFILE
-    uint64_t start = now_ns();
+    uint64_t start = jb_profile_ns();
 #endif
     JBAllocation *b = a->link.allocator.reallocate(a->link.allocator.context, a, sizeof *a + n);
 #ifdef JB_PROFILE
     if (jb_profile_active) {
-        jb_profile_active->alloc_ns += now_ns() - start;
+        jb_profile_active->alloc_ns += jb_profile_ns() - start;
         jb_profile_active->alloc_calls++;
         jb_profile_active->hot_alloc_calls += (uint64_t)jb_profile_active->hot;
     }

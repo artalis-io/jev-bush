@@ -4,10 +4,19 @@
 /* POSIX clock and file mapping; empty on Windows. */
 #if !defined(_WIN32)
 
-JB_INTERNAL uint64_t now_ns(void) {
+/* 1 with the monotonic time in *out, or 0; never fails the call. */
+JB_INTERNAL int jb_clock_ns(uint64_t *out) {
     struct timespec t;
-    if (!clock_gettime(CLOCK_MONOTONIC, &t))
-        return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    if (clock_gettime(CLOCK_MONOTONIC, &t))
+        return 0;
+    *out = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    return 1;
+}
+
+JB_INTERNAL uint64_t now_ns(void) {
+    uint64_t t;
+    if (jb_clock_ns(&t))
+        return t;
     die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
     return 0;
 }

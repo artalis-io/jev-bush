@@ -170,9 +170,12 @@ typedef struct {
 /* A request's counters live in its session's workspace. This points at the
  * running request's counters, or is NULL (kernel self-tests, benchmarks),
  * for code that has no session in scope: allocators and kernels. */
-#define JB_TICK(name) uint64_t name = now_ns()
+/* Profiling never fails a call, destructors included: a clock failure
+ * reads as 0. */
+static uint64_t jb_profile_ns(void);
+#define JB_TICK(name) uint64_t name = jb_profile_ns()
 #define JB_TO(field, name)                                                                         \
-    (jb_profile_active ? (void)(jb_profile_active->field += now_ns() - (name)) : (void)0)
+    (jb_profile_active ? (void)(jb_profile_active->field += jb_profile_ns() - (name)) : (void)0)
 #define JB_OMP() (jb_profile_active ? (void)jb_profile_active->omp_regions++ : (void)0)
 #else
 #define JB_TICK(name)
@@ -328,6 +331,7 @@ static uint32_t next_cp(const unsigned char *s, size_t n, size_t *i);
 
 /* Implemented in host_posix.c or host_win.c. The monotonic clock in
  * nanoseconds; die()s if none is available. */
+static int jb_clock_ns(uint64_t *out);
 static uint64_t now_ns(void);
 /* Maps a file read-only, or reads it into owned memory when mapping fails.
  * The file must stay unchanged while mapped. */
@@ -947,6 +951,12 @@ static jb_status jb_session_run_json(jb_session *session, const char *request_js
 
 #ifdef JB_PROFILE
 static _Thread_local JBProfile *jb_profile_active;
+
+static uint64_t jb_profile_ns(void) {
+    uint64_t t = 0;
+    (void)jb_clock_ns(&t);
+    return t;
+}
 #endif
 
 static _Thread_local JBErrorFrame *jb_error_frame;
@@ -1096,13 +1106,13 @@ static void *jb_try_allocate(size_t n, int clear) {
     if (n > SIZE_MAX - sizeof(JBAllocation))
         return NULL;
 #ifdef JB_PROFILE
-    uint64_t start = now_ns();
+    uint64_t start = jb_profile_ns();
 #endif
     const jb_allocator *allocator = jb_allocator_current();
     JBAllocation *a = allocator->allocate(allocator->context, sizeof *a + n);
 #ifdef JB_PROFILE
     if (jb_profile_active) {
-        jb_profile_active->alloc_ns += now_ns() - start;
+        jb_profile_active->alloc_ns += jb_profile_ns() - start;
         jb_profile_active->alloc_calls++;
         jb_profile_active->hot_alloc_calls += (uint64_t)jb_profile_active->hot;
     }
@@ -1167,12 +1177,12 @@ static void *xrealloc(void *p, size_t n) {
     if (tracked)
         jb_unlink(a);
 #ifdef JB_PROFILE
-    uint64_t start = now_ns();
+    uint64_t start = jb_profile_ns();
 #endif
     JBAllocation *b = a->link.allocator.reallocate(a->link.allocator.context, a, sizeof *a + n);
 #ifdef JB_PROFILE
     if (jb_profile_active) {
-        jb_profile_active->alloc_ns += now_ns() - start;
+        jb_profile_active->alloc_ns += jb_profile_ns() - start;
         jb_profile_active->alloc_calls++;
         jb_profile_active->hot_alloc_calls += (uint64_t)jb_profile_active->hot;
     }
@@ -1476,10 +1486,19 @@ static uint32_t next_cp(const unsigned char *s, size_t n, size_t *i) {
 /* POSIX clock and file mapping; empty on Windows. */
 #if !defined(_WIN32)
 
-static uint64_t now_ns(void) {
+/* 1 with the monotonic time in *out, or 0; never fails the call. */
+static int jb_clock_ns(uint64_t *out) {
     struct timespec t;
-    if (!clock_gettime(CLOCK_MONOTONIC, &t))
-        return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    if (clock_gettime(CLOCK_MONOTONIC, &t))
+        return 0;
+    *out = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    return 1;
+}
+
+static uint64_t now_ns(void) {
+    uint64_t t;
+    if (jb_clock_ns(&t))
+        return t;
     die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
     return 0;
 }
@@ -1520,12 +1539,21 @@ static void unmap_file(FileMap *m) {
 /* Windows clock and file mapping; empty elsewhere. */
 #if defined(_WIN32)
 
-static uint64_t now_ns(void) {
+/* 1 with the monotonic time in *out, or 0; never fails the call. */
+static int jb_clock_ns(uint64_t *out) {
     LARGE_INTEGER counter, frequency;
-    if (QueryPerformanceCounter(&counter) && QueryPerformanceFrequency(&frequency) &&
-        frequency.QuadPart > 0)
-        return (uint64_t)((long double)counter.QuadPart * 1000000000.0L /
-                          (long double)frequency.QuadPart);
+    if (!QueryPerformanceCounter(&counter) || !QueryPerformanceFrequency(&frequency) ||
+        frequency.QuadPart <= 0)
+        return 0;
+    *out =
+        (uint64_t)((long double)counter.QuadPart * 1000000000.0L / (long double)frequency.QuadPart);
+    return 1;
+}
+
+static uint64_t now_ns(void) {
+    uint64_t t;
+    if (jb_clock_ns(&t))
+        return t;
     die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
     return 0;
 }
@@ -10253,7 +10281,8 @@ void jb_results_free(jb_result **results, size_t count) {
 /* The jb_infer_api_v1 provider: a thin facade over the public library plus
  * three internal hooks (manifest-verified load, memory report, cancellable
  * JSON decision). Provider objects use the model configuration's allocator
- * directly; they are not error-frame allocations. Nothing here calls die(). */
+ * directly; they are not error-frame allocations. Nothing here calls die():
+ * tools/check_error_boundaries.py treats the table's functions as roots. */
 
 struct jb_infer_model {
     jb_allocator allocator;
@@ -10754,18 +10783,22 @@ static jb_status jb_infer_request_run(jb_infer_request *request, jb_infer_emit_f
     }
     char *json = NULL;
     size_t bytes = 0;
-    uint64_t start = now_ns();
+    /* No error frame here: a clock failure leaves the timing invalid instead
+     * of ending the process through die(). */
+    uint64_t start = 0, end = 0;
+    int timed = jb_clock_ns(&start);
     jb_status status = JB_ERROR_CANCELLED;
     if (!atomic_load(&request->cancel))
         status = jb_session_run_json(session->session, request->json, request->json_bytes,
                                      &request->cancel, &json, &bytes, &request->stats);
-    request->run_ns = now_ns() - start;
+    timed = timed && jb_clock_ns(&end) && end >= start;
+    request->run_ns = timed ? end - start : 0;
     if (!session->prefix_cache)
         jb_infer_drop_prefix(session);
     request->status = status;
     jb_status result = status;
     if (status == JB_OK) {
-        request->timing_valid = 1;
+        request->timing_valid = timed;
         request->result_bytes = bytes;
         jb_infer_event_v1 event;
         memset(&event, 0, sizeof event);

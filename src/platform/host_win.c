@@ -4,12 +4,21 @@
 /* Windows clock and file mapping; empty elsewhere. */
 #if defined(_WIN32)
 
-JB_INTERNAL uint64_t now_ns(void) {
+/* 1 with the monotonic time in *out, or 0; never fails the call. */
+JB_INTERNAL int jb_clock_ns(uint64_t *out) {
     LARGE_INTEGER counter, frequency;
-    if (QueryPerformanceCounter(&counter) && QueryPerformanceFrequency(&frequency) &&
-        frequency.QuadPart > 0)
-        return (uint64_t)((long double)counter.QuadPart * 1000000000.0L /
-                          (long double)frequency.QuadPart);
+    if (!QueryPerformanceCounter(&counter) || !QueryPerformanceFrequency(&frequency) ||
+        frequency.QuadPart <= 0)
+        return 0;
+    *out =
+        (uint64_t)((long double)counter.QuadPart * 1000000000.0L / (long double)frequency.QuadPart);
+    return 1;
+}
+
+JB_INTERNAL uint64_t now_ns(void) {
+    uint64_t t;
+    if (jb_clock_ns(&t))
+        return t;
     die_status(JB_ERROR_INTERNAL, "monotonic clock unavailable");
     return 0;
 }

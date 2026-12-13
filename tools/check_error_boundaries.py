@@ -5,7 +5,7 @@
 import re
 import sys
 
-from check_parallel_regions import calls, match, strip
+from check_parallel_regions import call_graph, calls, definitions, strip
 
 
 DANGEROUS = {"die", "die2", "die_status", "die2_status", "jb_out_of_memory"}
@@ -24,13 +24,11 @@ NOFAIL_PUBLIC = {
 }
 
 
-def functions(text):
-    result = {}
-    pattern = r"^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{"
-    for found in re.finditer(pattern, text, re.M):
-        body = found.end() - 1
-        result[found.group(1)] = text[body : match(text, body, "{", "}")]
-    return result
+def provider_roots(text):
+    """Functions in the jb_infer_api_v1 table: hosts call them through the
+    table, so they are public entry points the header does not name."""
+    m = re.search(r"\bjb_infer_api_v1\s+\w+\s*=\s*\{(.*?)\};", text, re.S)
+    return set(re.findall(r"\b([A-Za-z_]\w*)\b", m.group(1))) if m else set()
 
 
 def path_to(graph, root, targets, barriers=frozenset()):
@@ -53,11 +51,20 @@ def main():
     source_path = sys.argv[1] if len(sys.argv) > 1 else "dist/jb.c"
     header_path = sys.argv[2] if len(sys.argv) > 2 else "include/jb.h"
     source = strip(open(source_path, encoding="utf-8").read())
-    bodies = functions(source)
-    graph = {name: calls(body) for name, body in bodies.items()}
-    framed = {name for name, body in bodies.items() if "setjmp" in calls(body)}
+    found = definitions(source)
+    graph = call_graph(source, found)
+    bodies = {}
+    for name, _, body, end in found:
+        bodies.setdefault(name, []).append(source[body:end])
+    # A name is framed only if every one of its definitions sets a frame.
+    framed = {name for name, texts in bodies.items()
+              if all("setjmp" in calls(body) for body in texts)}
     public = set(re.findall(r"\bJB_API\s+[^(;]+?\b(jb_[A-Za-z_]\w*)\s*\(",
                             open(header_path, encoding="utf-8").read()))
+    provider = provider_roots(source) & set(bodies)
+    if not provider:
+        print(f"{source_path}: the jb_infer_api_v1 table was not found")
+        return 1
 
     findings = []
     for root in sorted(NOFAIL_PUBLIC):
@@ -68,6 +75,17 @@ def main():
         path = path_to(graph, root, DANGEROUS, framed)
         if path and root not in framed:
             findings.append(f"public failure bypasses an error frame: {' -> '.join(path)}")
+    for root in sorted(provider):
+        path = path_to(graph, root, DANGEROUS, framed)
+        if path:
+            findings.append(f"provider failure bypasses an error frame: {' -> '.join(path)}")
+    # Every frame leaves on success and fails or abandons on the error path.
+    for name in sorted(framed):
+        for body in bodies[name]:
+            used = calls(body)
+            if "jb_frame_enter" not in used or "jb_frame_leave" not in used or \
+                    not used & {"jb_frame_fail", "jb_frame_abandon"}:
+                findings.append(f"{name} does not enter, leave and fail its error frame")
     path = path_to(graph, "main", DANGEROUS, framed)
     if path and "main" not in framed:
         findings.append(f"CLI failure bypasses its root frame: {' -> '.join(path)}")
@@ -98,14 +116,15 @@ def main():
         "jb_session_decide_json_call": "jb_call_cleanup",
     }
     for name, cleanup in cleanup_frames.items():
-        body = bodies.get(name, "")
+        body = "".join(bodies.get(name, []))
         if not (re.search(rf"\bjb_cleanup_push\s*\([^;]*\b{cleanup}\b", body) and
                 re.search(rf"\bjb_cleanup_disarm\s*\([^;]*\b{cleanup}\b", body)):
             findings.append(f"{name} does not arm and disarm {cleanup}")
     if findings:
         print("\n".join(f"{source_path}: {finding}" for finding in findings))
         return 1
-    print(f"{len(public)} public functions and {len(framed)} error frames checked")
+    print(f"{len(public)} public functions, {len(provider)} provider functions and "
+          f"{len(framed)} error frames checked")
     return 0
 
 

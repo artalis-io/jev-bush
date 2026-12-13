@@ -6,7 +6,8 @@
 /* The jb_infer_api_v1 provider: a thin facade over the public library plus
  * three internal hooks (manifest-verified load, memory report, cancellable
  * JSON decision). Provider objects use the model configuration's allocator
- * directly; they are not error-frame allocations. Nothing here calls die(). */
+ * directly; they are not error-frame allocations. Nothing here calls die():
+ * tools/check_error_boundaries.py treats the table's functions as roots. */
 
 struct jb_infer_model {
     jb_allocator allocator;
@@ -507,18 +508,22 @@ static jb_status jb_infer_request_run(jb_infer_request *request, jb_infer_emit_f
     }
     char *json = NULL;
     size_t bytes = 0;
-    uint64_t start = now_ns();
+    /* No error frame here: a clock failure leaves the timing invalid instead
+     * of ending the process through die(). */
+    uint64_t start = 0, end = 0;
+    int timed = jb_clock_ns(&start);
     jb_status status = JB_ERROR_CANCELLED;
     if (!atomic_load(&request->cancel))
         status = jb_session_run_json(session->session, request->json, request->json_bytes,
                                      &request->cancel, &json, &bytes, &request->stats);
-    request->run_ns = now_ns() - start;
+    timed = timed && jb_clock_ns(&end) && end >= start;
+    request->run_ns = timed ? end - start : 0;
     if (!session->prefix_cache)
         jb_infer_drop_prefix(session);
     request->status = status;
     jb_status result = status;
     if (status == JB_OK) {
-        request->timing_valid = 1;
+        request->timing_valid = timed;
         request->result_bytes = bytes;
         jb_infer_event_v1 event;
         memset(&event, 0, sizeof event);

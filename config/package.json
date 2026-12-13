@@ -526,6 +526,7 @@
     "test/formal_startup.c",
     "test/formal_startup.py",
     "test/gpu_guard.py",
+    "test/guards.py",
     "test/http_examples.py",
     "test/install_contract.py",
     "test/internals.c",
