@@ -40,15 +40,9 @@ JB_INTERNAL int jt_literal(const char *j, const JTok *t, const char *z) {
 JB_INTERNAL int jt_obj_get(const char *j, JTok *t, int nt, int obj, const char *key) {
     if (obj < 0 || obj >= nt || t[obj].type != JT_OBJECT)
         return -1;
-    for (int i = obj + 1; i + 1 < nt; i++) {
-        if (t[i].parent < obj)
-            break;
-        if (t[i].parent == obj && t[i].type == JT_STRING) {
-            if (jt_eq(j, &t[i], key))
-                return i + 1;
-            i++;
-        }
-    }
+    for (int i = obj + 1; i + 1 < nt && i < t[obj].skip; i = t[i + 1].skip)
+        if (t[i].type == JT_STRING && jt_eq(j, &t[i], key))
+            return i + 1;
     return -1;
 }
 

@@ -32,7 +32,7 @@ static int json_new_token(JsonParser *p, int type, int start, int parent) {
         p->cap = cap;
     }
     int i = p->nt++;
-    p->t[i] = (JTok){type, start, -1, parent, 0};
+    p->t[i] = (JTok){type, start, -1, parent, 0, 0};
     if (parent >= 0)
         p->t[parent].size++;
     return i;
@@ -317,30 +317,30 @@ static int json_check_keys(JsonParser *p) {
             continue;
         int nk = 0;
         size_t slab_bytes = 0;
-        for (int i = obj + 1; i < nt && t[i].parent >= obj && !status; i++)
-            if (t[i].parent == obj) {
-                if (nk == cap) {
-                    if (cap > INT32_MAX / 2) {
-                        status = json_fail(p, "JSON key array size overflow");
-                        break;
-                    }
-                    int grown = cap ? cap * 2 : 64;
-                    char **k = scan->grow(scan->context, keys, (size_t)grown * sizeof *keys);
-                    if (!k) {
-                        status = json_fail(p, "out of memory");
-                        break;
-                    }
-                    keys = k;
-                    cap = grown;
+        /* Keys only: each value's subtree is stepped over, so the check is
+         * linear however deep the nesting. */
+        for (int i = obj + 1; i < t[obj].skip && !status; i = t[i + 1].skip) {
+            if (nk == cap) {
+                if (cap > INT32_MAX / 2) {
+                    status = json_fail(p, "JSON key array size overflow");
+                    break;
                 }
-                size_t key_bytes = (size_t)(t[i].end - t[i].start);
-                if (key_bytes > (SIZE_MAX - 1) / 3)
-                    status = json_fail(p, "allocation size overflow");
-                else
-                    status = json_size_add(p, &slab_bytes, key_bytes * 3 + 1);
-                nk++;
-                i++;
+                int grown = cap ? cap * 2 : 64;
+                char **k = scan->grow(scan->context, keys, (size_t)grown * sizeof *keys);
+                if (!k) {
+                    status = json_fail(p, "out of memory");
+                    break;
+                }
+                keys = k;
+                cap = grown;
             }
+            size_t key_bytes = (size_t)(t[i].end - t[i].start);
+            if (key_bytes > (SIZE_MAX - 1) / 3)
+                status = json_fail(p, "allocation size overflow");
+            else
+                status = json_size_add(p, &slab_bytes, key_bytes * 3 + 1);
+            nk++;
+        }
         if (status)
             break;
         char local_slab[4096];
@@ -352,18 +352,16 @@ static int json_check_keys(JsonParser *p) {
         }
         char *cursor = slab;
         nk = 0;
-        for (int i = obj + 1; i < nt && t[i].parent >= obj; i++)
-            if (t[i].parent == obj) {
-                size_t length;
-                const char *error = json_decode(p->s, &t[i], cursor, &length);
-                if (error) {
-                    status = json_fail(p, error);
-                    break;
-                }
-                keys[nk++] = cursor;
-                cursor += length + 1;
-                i++;
+        for (int i = obj + 1; i < t[obj].skip; i = t[i + 1].skip) {
+            size_t length;
+            const char *error = json_decode(p->s, &t[i], cursor, &length);
+            if (error) {
+                status = json_fail(p, error);
+                break;
             }
+            keys[nk++] = cursor;
+            cursor += length + 1;
+        }
         if (!status) {
             if (nk > 1)
                 qsort(keys, (size_t)nk, sizeof *keys, json_compare);
@@ -421,8 +419,18 @@ JB_INTERNAL int json_scan(JsonScan *scan, const char *s, size_t n, JTok **tokens
         json_space(p);
         if (p->pos != n)
             status = json_fail(p, "trailing JSON data");
-        else
+        else {
+            /* Children follow their parent, so one backward pass gives each
+             * token the end of its subtree. */
+            for (int i = p->nt - 1; i >= 0; i--) {
+                if (!p->t[i].skip)
+                    p->t[i].skip = i + 1;
+                int parent = p->t[i].parent;
+                if (parent >= 0 && p->t[i].skip > p->t[parent].skip)
+                    p->t[parent].skip = p->t[i].skip;
+            }
             status = json_check_keys(p);
+        }
         if (!status && scan->check_strings)
             status = json_check_strings(p);
     }

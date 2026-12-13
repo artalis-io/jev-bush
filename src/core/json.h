@@ -8,8 +8,10 @@
 
 enum { JT_UNDEF, JT_OBJECT, JT_ARRAY, JT_STRING, JT_PRIMITIVE };
 
+/* skip is the index just past the token's subtree, so a walk over an
+ * object's members or an array's elements goes from sibling to sibling. */
 typedef struct {
-    int type, start, end, parent, size;
+    int type, start, end, parent, size, skip;
 } JTok;
 
 /* json_scan() reports errors in message instead of calling die(), and gets

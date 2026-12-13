@@ -190,15 +190,11 @@ JB_INTERNAL void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at,
     if (t[at].type == JT_ARRAY) {
         db_ch(b, '[');
         int first = 1;
-        for (int i = at + 1; i < nt; i++) {
-            if (t[i].parent < at)
-                break;
-            if (t[i].parent == at) {
-                if (!first)
-                    db_mem(b, ", ", 2);
-                dg_json_value(b, j, t, nt, i, sort_keys, ascii);
-                first = 0;
-            }
+        for (int i = at + 1; i < nt && i < t[at].skip; i = t[i].skip) {
+            if (!first)
+                db_mem(b, ", ", 2);
+            dg_json_value(b, j, t, nt, i, sort_keys, ascii);
+            first = 0;
         }
         db_ch(b, ']');
         return;
@@ -206,15 +202,10 @@ JB_INTERNAL void dg_json_value(DGBuf *b, const char *j, JTok *t, int nt, int at,
     int nk = t[at].size / 2;
     DGKey *k = xcalloc((size_t)nk, sizeof *k);
     int z = 0;
-    for (int i = at + 1; i + 1 < nt; i++) {
-        if (t[i].parent < at)
-            break;
-        if (t[i].parent == at) {
-            k[z].tok = i;
-            k[z].key = jt_string(j, &t[i]);
-            z++;
-            i++;
-        }
+    for (int i = at + 1; i + 1 < nt && i < t[at].skip && z < nk; i = t[i + 1].skip) {
+        k[z].tok = i;
+        k[z].key = jt_string(j, &t[i]);
+        z++;
     }
     if (z != nk)
         die("bad JSON object");
@@ -329,14 +320,11 @@ static double confidence(const double *p, int n) {
 
 static int direct_keys(const JTok *t, int nt, int obj, int *keys, int max) {
     int n = 0;
-    for (int i = obj + 1; i < nt; i++) {
-        if (t[i].parent < obj)
-            break;
-        if (t[i].parent == obj && t[i].type == JT_STRING) {
+    for (int i = obj + 1; i < nt && i < t[obj].skip; i = t[i + 1].skip) {
+        if (t[i].type == JT_STRING) {
             if (n == max)
                 die("too many JSON object entries");
             keys[n++] = i;
-            i++;
         }
     }
     return n;

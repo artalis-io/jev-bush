@@ -245,11 +245,52 @@ static void test_special_tokens(void) {
     jb_release(d.special_group);
 }
 
+/* ── L7: nested JSON is checked and canonicalized in linear time ──────── */
+
+static void canonical_nested(void *arg) {
+    const char *json = arg;
+    int count;
+    JTok *t = json_tokens(json, strlen(json), &count);
+    char *c = dg_json_canonical(json, t, count, 0, 1, 0);
+    jb_release(c);
+    jb_release(t);
+}
+
+static void test_nested_json(void) {
+    /* 250 nested objects of two members (the second at the end, so it
+     * follows the whole inner subtree) around a large array: the audit's
+     * shape, 12 s for 32 MB before. */
+    enum { depth = 250, elements = 4000000 };
+
+    size_t cap = (size_t)depth * 32 + (size_t)elements * 2 + 64, n = 0;
+    char *json = malloc(cap);
+    for (int d = 0; d < depth; d++)
+        n += (size_t)snprintf(json + n, cap - n, "{\"a\":");
+    json[n++] = '[';
+    for (int e = 0; e < elements; e++) {
+        json[n++] = '1';
+        json[n++] = e + 1 < elements ? ',' : ']';
+    }
+    for (int d = 0; d < depth; d++)
+        n += (size_t)snprintf(json + n, cap - n, ",\"b\":%d}", d);
+    json[n] = 0;
+    uint64_t start = now_ns();
+    CHECK(!run(canonical_nested, json), "nested JSON canonicalizes");
+    double seconds = (double)(now_ns() - start) / 1e9;
+    CHECK(seconds < 1.0, "%zu bytes nested %d deep took %.2f s", n, depth, seconds);
+    /* A duplicate two levels down, after a long first member, is still found. */
+    const char *duplicate = "{\"x\":{\"long\":[1,2,[3,{\"k\":4}]],\"y\":1,\"y\":2},\"z\":0}";
+    const char *message = run(canonical_nested, (void *)duplicate);
+    CHECK(message && strstr(message, "duplicate JSON object key: y"), "nested duplicate found");
+    free(json);
+}
+
 int main(void) {
     test_nvfp4_experts();
     test_non_finite_numbers();
     test_messages_stay_utf8();
     test_special_tokens();
+    test_nested_json();
     if (failures) {
         fprintf(stderr, "%d internal check(s) failed\n", failures);
         return 1;
