@@ -484,29 +484,6 @@ JB_INTERNAL void push(Tokens *t, int x) {
     t->v[t->n++] = x;
 }
 
-JB_INTERNAL int put_utf8(uint32_t c, char *z) {
-    if (c <= 0x7f) {
-        z[0] = (char)c;
-        return 1;
-    }
-    if (c <= 0x7ff) {
-        z[0] = (char)(0xc0 | c >> 6);
-        z[1] = (char)(0x80 | (c & 63));
-        return 2;
-    }
-    if (c <= 0xffff) {
-        z[0] = (char)(0xe0 | c >> 12);
-        z[1] = (char)(0x80 | ((c >> 6) & 63));
-        z[2] = (char)(0x80 | (c & 63));
-        return 3;
-    }
-    z[0] = (char)(0xf0 | c >> 18);
-    z[1] = (char)(0x80 | ((c >> 12) & 63));
-    z[2] = (char)(0x80 | ((c >> 6) & 63));
-    z[3] = (char)(0x80 | (c & 63));
-    return 4;
-}
-
 JB_INTERNAL uint32_t next_cp(const unsigned char *s, size_t n, size_t *i) {
     size_t p = (*i)++;
     uint32_t c = s[p];

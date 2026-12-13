@@ -447,6 +447,7 @@
     "src/core/internal.h",
     "src/core/json.c",
     "src/core/json.h",
+    "src/core/json_scan.c",
     "src/core/sha256.c",
     "src/core/sha256.h",
     "src/cuda/cuda.c",

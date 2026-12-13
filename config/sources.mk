@@ -9,7 +9,7 @@ PRIVATE_HEADERS = src/core/internal.h src/core/foundation.h src/platform/host.h 
 	src/decision/decision.h src/infer/api.h
 
 LIBRARY_SOURCES = src/core/foundation.c src/platform/host_posix.c src/platform/host_win.c \
-	src/core/json.c src/core/sha256.c src/model/model.c \
+	src/core/json_scan.c src/core/json.c src/core/sha256.c src/model/model.c \
 	src/kernels/scalar.c src/kernels/avx2.c src/kernels/avx512.c src/kernels/neon.c \
 	src/kernels/dispatch.c src/cuda/cuda.c src/engine/engine.c src/decision/decision.c \
 	src/infer/api.c src/infer/provider.c

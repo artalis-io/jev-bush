@@ -332,7 +332,6 @@ JB_INTERNAL int cmp_vocab(const void *a, const void *b);
 JB_INTERNAL int cmp_vocab_key(const void *a, const void *b);
 JB_INTERNAL int cmp_merge(const void *a, const void *b);
 JB_INTERNAL void push(Tokens *t, int x);
-JB_INTERNAL int put_utf8(uint32_t c, char *z);
 JB_INTERNAL uint32_t next_cp(const unsigned char *s, size_t n, size_t *i);
 
 #endif
