@@ -180,13 +180,18 @@ fuzz-smoke: | .build
 	  fuzz/fuzz_json.c -lm -o .build/fuzz-json
 	$(FUZZ_CC) -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
 	  fuzz/fuzz_safetensors.c -lm -o .build/fuzz-safetensors
+	$(FUZZ_CC) -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
+	  fuzz/fuzz_validate.c -lm -o .build/fuzz-validate
 	rm -rf .build/fuzz-corpus && mkdir -p .build/fuzz-corpus/json .build/fuzz-corpus/safetensors \
+	  .build/fuzz-corpus/validate \
 	  .build/fuzz-artifacts
 	./.build/fuzz-json -max_total_time=$(FUZZ_SECONDS) -max_len=1048576 -dict=fuzz/json.dict \
 	  -artifact_prefix=.build/fuzz-artifacts/ .build/fuzz-corpus/json fuzz/corpus
 	./.build/fuzz-safetensors -max_total_time=$(FUZZ_SECONDS) -max_len=1048576 \
 	  -dict=fuzz/safetensors.dict -artifact_prefix=.build/fuzz-artifacts/ \
 	  .build/fuzz-corpus/safetensors fuzz/safetensors-corpus
+	./.build/fuzz-validate -max_total_time=$(FUZZ_SECONDS) -max_len=4096 \
+	  -artifact_prefix=.build/fuzz-artifacts/ .build/fuzz-corpus/validate fuzz/validate-corpus
 
 # Deterministic, allowlisted archives with checksum manifests (.build/releases).
 source-package: generated-check

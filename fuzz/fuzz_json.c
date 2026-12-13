@@ -210,6 +210,23 @@ static void fuzz_scan_strings(const char *j, size_t n) {
     free(t);
 }
 
+/* A whole tokenizer.json with a small vocabulary: vocabulary, merges,
+ * added tokens and their index, then tokenizing text through them. */
+static void fuzz_tokenizer(const char *j, size_t n) {
+    DGTokenizer d;
+    dgt_parse(&d, j, n, 0);
+    static const char *const texts[] = {"", "a", "hello world", "<bos><|turn>user\nx<turn|>",
+                                        "\xe2\x96\x81 \xc3\xa9 <<<>>>"};
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
+        Tokens t = dgt_tokenize(&d, texts[i]);
+        for (uint32_t k = 0; k < t.n; k++)
+            if (t.v[k] < 0 || (uint32_t)t.v[k] >= d.nv)
+                abort();
+        jb_release(t.v);
+    }
+    dgt_free(&d);
+}
+
 static void fuzz_tokenizer_configuration(const char *j, size_t n) {
     int nt;
     JTok *tokens = json_tokens(j, n, &nt);
@@ -313,6 +330,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             fuzz_scan_strings(j + 1, size - 1);
         else if (size && data[0] == 'T')
             fuzz_tokenizer_configuration(j + 1, size - 1);
+        else if (size && data[0] == 'K')
+            fuzz_tokenizer(j + 1, size - 1);
         else
             fuzz_json_request(j, size);
         jb_frame_leave(&frame);

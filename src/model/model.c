@@ -284,6 +284,12 @@ JB_INTERNAL void dg_load(DGModel *m, const char *dir) {
     for (int i = 0; i < m->nshard; i++)
         dg_parse_shard(m, i, dir);
     dg_finalize_tensor_index(m);
+    dg_validate(m);
+}
+
+/* Every tensor the kernels index, by name, dtype and shape. Split from
+ * dg_load so the fuzz harness can check a tensor table without files. */
+JB_INTERNAL void dg_validate(DGModel *m) {
     dg_expect(m, "model.decoder.embed_tokens.weight", DG_BF16, 2, DG_VOCAB, DG_H, 0);
     dg_expect_count(m, "model.decoder.norm.weight", DG_BF16, DG_H);
     /* Validate every layer, not a sample: kernels index these tensors by the
@@ -570,19 +576,10 @@ JB_INTERNAL void dgt_index_specials(DGTokenizer *d) {
     d->special_group[d->special_groups] = d->ns;
 }
 
-JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
+/* tokenizer.json's bytes into d. vocabulary_size is DiffusionGemma's 262144;
+ * 0 accepts 1 to 65536 entries, so the fuzz harness reaches what follows. */
+JB_INTERNAL void dgt_parse(DGTokenizer *d, const char *j, size_t nj, uint32_t vocabulary_size) {
     memset(d, 0, sizeof *d);
-    char path[768];
-    jb_path(path, sizeof path, "%s/tokenizer.json", dir);
-    size_t nj;
-    char *j = read_whole(path, &nj);
-    if (expected_sha256) {
-        /* The bytes parsed below are the bytes verified. */
-        uint8_t digest[32];
-        dg_sha256((const uint8_t *)j, nj, digest);
-        if (!dg_sha256_matches(digest, expected_sha256))
-            die2_status(JB_ERROR_MODEL, "tokenizer does not match its expected SHA-256", path);
-    }
     int nt;
     JTok *t = json_tokens(j, nj, &nt);
     int model = jt_obj_get(j, t, nt, 0, "model");
@@ -594,7 +591,7 @@ JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_
         die("unsupported DiffusionGemma tokenizer JSON");
     dgt_validate_configuration(j, t, nt);
     uint32_t nv = (uint32_t)(t[vocab].size / 2);
-    if (nv != 262144)
+    if (vocabulary_size ? nv != vocabulary_size : !nv || nv > 65536)
         die("unexpected DiffusionGemma vocabulary size");
     d->vocab = xcalloc(nv, sizeof *d->vocab);
     d->nv = nv;
@@ -723,6 +720,22 @@ JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_
     d->ns = si;
     dgt_index_specials(d);
     jb_release(t);
+}
+
+JB_INTERNAL void dgt_load(DGTokenizer *d, const char *dir, const char *expected_sha256) {
+    memset(d, 0, sizeof *d);
+    char path[768];
+    jb_path(path, sizeof path, "%s/tokenizer.json", dir);
+    size_t nj;
+    char *j = read_whole(path, &nj);
+    if (expected_sha256) {
+        /* The bytes parsed below are the bytes verified. */
+        uint8_t digest[32];
+        dg_sha256((const uint8_t *)j, nj, digest);
+        if (!dg_sha256_matches(digest, expected_sha256))
+            die2_status(JB_ERROR_MODEL, "tokenizer does not match its expected SHA-256", path);
+    }
+    dgt_parse(d, j, nj, 262144);
     jb_release(j);
 }
 
