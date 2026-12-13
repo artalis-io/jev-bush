@@ -179,3 +179,13 @@ the sweep's idle check.
 - [Release gate, `v0.5.1`](model-release-v0.5.1.md), with its
   [HTTP qualification](http-qualification-v0.5.1.md): **Passed**, on the same
   commit, 13 of 13 HTTP actions.
+- [Release gate, `v0.6.0-rc1`](model-release-v0.6.0-rc1.md), with its
+  [HTTP qualification](http-qualification-v0.6.0-rc1.md): **Passed**. It
+  qualified commit `e10c05b` (0.6.0) in 23 minutes with no operator action.
+  CPU steps only: the gate on `core` has no `gpu` card configured, by decision
+  for this release; the CUDA evidence is the milestone 19 receipts above.
+- [Release gate, `v0.6.0`](model-release-v0.6.0.md), with its
+  [HTTP qualification](http-qualification-v0.6.0.md): **Passed**, on the same
+  commit, 13 of 13 HTTP actions. It deferred for five hours while 4,800
+  leaked busy-loop shells from an unrelated session held the load average near
+  4,800; once they were stopped, the next tick ran it in 19 minutes.

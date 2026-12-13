@@ -236,12 +236,12 @@ Design: [CUDA serving qualification](design/cuda-serving.md) (adopted).
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| 17 | `JB_SERVE_DEVICE=cuda`, failing closed; `JB_SERVE_CUDA_MATH=strict\|fast` | Done, pending review |
-| 18 | GPU reservation guard: `jb-serve` startup identity and memory check; idle guard in the qualification tools | Done, pending review |
-| 19 | CUDA HTTP qualification (strict identity, fast agreement), soak and sweep on reserved GPU 1 | Done, pending review ([receipts](validation/README.md#cuda-serving-12-december-2026-060-milestone-19)) |
-| 20 | Release gate GPU steps when the reserved card is idle | Done, pending review |
-| 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | Done, pending review ([receipt](validation/service-live-2026-12-12.md)) |
-| 22 | Release 0.6.0 with the CUDA serving receipts and a gate receipt | In progress: version and [release notes](release-notes/v0.6.0.md); the signed `v0.6.0-rc1` runs the gate next |
+| 17 | `JB_SERVE_DEVICE=cuda`, failing closed; `JB_SERVE_CUDA_MATH=strict\|fast` | **Done**: released as `v0.6.0` |
+| 18 | GPU reservation guard: `jb-serve` startup identity and memory check; idle guard in the qualification tools | **Done**: released as `v0.6.0` |
+| 19 | CUDA HTTP qualification (strict identity, fast agreement), soak and sweep on reserved GPU 1 | **Done**: released as `v0.6.0` ([receipts](validation/README.md#cuda-serving-12-december-2026-060-milestone-19)) |
+| 20 | Release gate GPU steps when the reserved card is idle | **Done**: released as `v0.6.0`; tested against fakes, not yet run on `core` (no `gpu` card configured) |
+| 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | **Done**: released as `v0.6.0` ([receipt](validation/service-live-2026-12-12.md)) |
+| 22 | Release 0.6.0 with the CUDA serving receipts and a gate receipt | **Done**: released as `v0.6.0` ([release notes](release-notes/v0.6.0.md)); gate [receipt](validation/model-release-v0.6.0.md) |
 
 ## Decisions
 
