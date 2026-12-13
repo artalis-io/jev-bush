@@ -424,6 +424,22 @@ class Behaviour(unittest.TestCase):
             'Content-Type': 'application/json; x=' + 'y' * 200, 'Authorization': 'Bearer ' + key})
         self.assertEqual(status, 200, data)
 
+    def test_decisions_join_inputs_as_openjev(self):
+        """openjev/decisions.py joins input texts with "\\n\\n".join, so a leading
+        empty text still gets a separator (audit 2026-12-13). The double
+        rejects a state of exactly __reject__, which shows the join."""
+        host = self.host()
+        question = [{'type': 'predicate', 'instructions': 'x'}]
+
+        def decide(*texts):
+            body = {'model': 'jev-latest', 'questions': question,
+                    'input': [{'role': 'user', 'content': t} for t in texts]}
+            return host.post('/v1/decisions', body)[0]
+
+        self.assertEqual(decide('__reject__'), 400)
+        self.assertEqual(decide('', '__reject__'), 200)  # "\n\n__reject__"
+        self.assertEqual(decide('__reject__', ''), 200)  # "__reject__\n\n"
+
     def test_ambiguous_bodies(self):
         host = self.host()
         duplicate = b'{"model":"jev-latest","state":"a","state":"b","questions":{"q":{"type":"noul"}}}'

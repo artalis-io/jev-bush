@@ -1186,7 +1186,9 @@ static bool jb_openjev_decisions(const jb_openjev_policy *p, yyjson_val *root, j
         yyjson_mut_doc_free(doc);
         return false;
     }
-    size_t used = 0;
+    /* As Python's "\n\n".join: a separator before every text but the first,
+     * even after an empty one. */
+    size_t used = 0, joined = 0;
     if (yyjson_is_str(input)) {
         memcpy(state, yyjson_get_str(input), state_bytes);
         used = state_bytes;
@@ -1198,7 +1200,7 @@ static bool jb_openjev_decisions(const jb_openjev_policy *p, yyjson_val *root, j
             size_t j, n;
             yyjson_val *part;
             if (yyjson_is_str(content)) {
-                if (used)
+                if (joined++)
                     memcpy(state + used, "\n\n", 2), used += 2;
                 memcpy(state + used, yyjson_get_str(content), yyjson_get_len(content));
                 used += yyjson_get_len(content);
@@ -1208,7 +1210,7 @@ static bool jb_openjev_decisions(const jb_openjev_policy *p, yyjson_val *root, j
                 if (!yyjson_equals_str(yyjson_obj_get(part, "type"), "input_text"))
                     continue;
                 yyjson_val *text = yyjson_obj_get(part, "text");
-                if (used)
+                if (joined++)
                     memcpy(state + used, "\n\n", 2), used += 2;
                 memcpy(state + used, yyjson_get_str(text), yyjson_get_len(text));
                 used += yyjson_get_len(text);
