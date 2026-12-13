@@ -34,6 +34,11 @@ expect 0 example.json
 printf '{"st\\u0061te":"x",%s}' "$Q" >"$DIR/escaped-key.json"
 expect 0 escaped-key.json
 # L5 (audit 2026-12-13): the id is a string or null, checked when parsed.
+# Only JSON whitespace: Python's json and yyjson refuse \v and \f.
+printf '{"state":"x",%s}\v' "$Q" >"$DIR/vertical-tab.json"
+expect 2 vertical-tab.json
+printf '\f{"state":"x",%s}' "$Q" >"$DIR/form-feed.json"
+expect 2 form-feed.json
 printf '{"id":"ticket-7","state":"x",%s}' "$Q" >"$DIR/id-string.json"
 expect 0 id-string.json
 printf '{"id":null,"state":"x",%s}' "$Q" >"$DIR/id-null.json"

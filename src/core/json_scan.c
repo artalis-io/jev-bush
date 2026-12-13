@@ -104,8 +104,14 @@ static int json_string_token(JsonParser *p, int parent) {
     return json_fail(p, "unterminated JSON string");
 }
 
+/* JSON's four whitespace bytes only; isspace would also take \v and \f,
+ * which Python's json and yyjson refuse. */
+static int json_is_space(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
 static void json_space(JsonParser *p) {
-    while (p->pos < p->n && isspace((unsigned char)p->s[p->pos]))
+    while (p->pos < p->n && json_is_space(p->s[p->pos]))
         p->pos++;
 }
 
@@ -152,7 +158,7 @@ static int json_value(JsonParser *p, int parent) {
     int i = json_new_token(p, JT_PRIMITIVE, (int)p->pos, parent);
     if (i < 0)
         return -1;
-    while (p->pos < p->n && !isspace((unsigned char)p->s[p->pos]) && !strchr(",]}:", p->s[p->pos]))
+    while (p->pos < p->n && !json_is_space(p->s[p->pos]) && !strchr(",]}:", p->s[p->pos]))
         p->pos++;
     p->t[i].end = (int)p->pos;
     if (p->t[i].end == p->t[i].start)

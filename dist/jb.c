@@ -1749,8 +1749,14 @@ static int json_string_token(JsonParser *p, int parent) {
     return json_fail(p, "unterminated JSON string");
 }
 
+/* JSON's four whitespace bytes only; isspace would also take \v and \f,
+ * which Python's json and yyjson refuse. */
+static int json_is_space(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
 static void json_space(JsonParser *p) {
-    while (p->pos < p->n && isspace((unsigned char)p->s[p->pos]))
+    while (p->pos < p->n && json_is_space(p->s[p->pos]))
         p->pos++;
 }
 
@@ -1797,7 +1803,7 @@ static int json_value(JsonParser *p, int parent) {
     int i = json_new_token(p, JT_PRIMITIVE, (int)p->pos, parent);
     if (i < 0)
         return -1;
-    while (p->pos < p->n && !isspace((unsigned char)p->s[p->pos]) && !strchr(",]}:", p->s[p->pos]))
+    while (p->pos < p->n && !json_is_space(p->s[p->pos]) && !strchr(",]}:", p->s[p->pos]))
         p->pos++;
     p->t[i].end = (int)p->pos;
     if (p->t[i].end == p->t[i].start)
@@ -8465,17 +8471,25 @@ static char *read_all(const char *path, size_t *nn) {
     FILE *f = fopen(path, "rb");
     if (!f)
         die2("open", path);
-    if (fseek(f, 0, SEEK_END))
-        die("request seek failed");
-    long z = ftell(f);
-    if (z < 0 || (unsigned long)z > JB_MAX_JSON)
-        die("request too large");
-    if (fseek(f, 0, SEEK_SET))
-        die("request seek failed");
-    char *s = xmalloc((size_t)z + 1);
-    if (fread(s, 1, (size_t)z, f) != (size_t)z)
-        die("short request read");
+    /* The stream is closed before every failure, which does not return. */
+    const char *failure = NULL;
+    long z = -1;
+    if (fseek(f, 0, SEEK_END) || (z = ftell(f)) < 0 || fseek(f, 0, SEEK_SET))
+        failure = "request seek failed";
+    else if ((unsigned long)z > JB_MAX_JSON)
+        failure = "request too large";
+    char *s = failure ? NULL : jb_try_allocate((size_t)z + 1, 0);
+    if (!failure && !s)
+        failure = "out of memory";
+    if (!failure && fread(s, 1, (size_t)z, f) != (size_t)z)
+        failure = "short request read";
     fclose(f);
+    if (failure) {
+        jb_release(s);
+        if (!strcmp(failure, "out of memory"))
+            jb_out_of_memory();
+        die(failure);
+    }
     s[z] = 0;
     *nn = (size_t)z;
     return s;
@@ -10101,13 +10115,19 @@ static jb_status jb_session_decide_json_call(jb_session *session, const char *re
     jb_cleanup_push(&frame, jb_call_cleanup, cleanup);
     cleanup->accelerator_locked =
         jb_accel_call_lock(&session->model->model, &cleanup->accelerator_context);
+    /* Staged: the caller's outputs are written only once nothing can fail,
+     * so a failed call never leaves them pointing at freed memory. */
+    char *json = NULL;
+    size_t length = 0;
     dg_systemone(&session->model->model, &session->model->tokenizer, request_json, request_length,
-                 &session->prefix, &session->workspace, out_json, out_length, NULL);
+                 &session->prefix, &session->workspace, &json, &length, NULL);
     jb_cleanup_disarm(&frame, jb_call_cleanup, cleanup);
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
     jb_error_message[0] = 0;
+    *out_json = json;
+    *out_length = length;
     return JB_OK;
 }
 
@@ -10204,6 +10224,7 @@ static jb_status jb_session_decide_call(jb_session *session, const jb_input *inp
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
+    jb_error_message[0] = 0; /* as the JSON calls do */
     *out_result = result;
     return JB_OK;
 }
@@ -10253,6 +10274,7 @@ static jb_status jb_session_decide_batch_call(jb_session *session, const jb_inpu
     jb_accel_call_unlock(cleanup->accelerator_locked, cleanup->accelerator_context);
     jb_frame_leave(&frame);
     jb_active_allocator = previous_allocator;
+    jb_error_message[0] = 0; /* as the JSON calls do */
     *out_results = result;
     return JB_OK;
 }

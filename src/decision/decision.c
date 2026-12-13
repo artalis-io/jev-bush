@@ -269,17 +269,25 @@ JB_INTERNAL char *read_all(const char *path, size_t *nn) {
     FILE *f = fopen(path, "rb");
     if (!f)
         die2("open", path);
-    if (fseek(f, 0, SEEK_END))
-        die("request seek failed");
-    long z = ftell(f);
-    if (z < 0 || (unsigned long)z > JB_MAX_JSON)
-        die("request too large");
-    if (fseek(f, 0, SEEK_SET))
-        die("request seek failed");
-    char *s = xmalloc((size_t)z + 1);
-    if (fread(s, 1, (size_t)z, f) != (size_t)z)
-        die("short request read");
+    /* The stream is closed before every failure, which does not return. */
+    const char *failure = NULL;
+    long z = -1;
+    if (fseek(f, 0, SEEK_END) || (z = ftell(f)) < 0 || fseek(f, 0, SEEK_SET))
+        failure = "request seek failed";
+    else if ((unsigned long)z > JB_MAX_JSON)
+        failure = "request too large";
+    char *s = failure ? NULL : jb_try_allocate((size_t)z + 1, 0);
+    if (!failure && !s)
+        failure = "out of memory";
+    if (!failure && fread(s, 1, (size_t)z, f) != (size_t)z)
+        failure = "short request read";
     fclose(f);
+    if (failure) {
+        jb_release(s);
+        if (!strcmp(failure, "out of memory"))
+            jb_out_of_memory();
+        die(failure);
+    }
     s[z] = 0;
     *nn = (size_t)z;
     return s;
