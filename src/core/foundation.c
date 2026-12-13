@@ -15,6 +15,8 @@ static _Thread_local JBErrorFrame *jb_error_frame;
 static _Thread_local jb_status jb_error_status;
 JB_INTERNAL _Thread_local char jb_error_message[JB_ERROR_MESSAGE_BYTES];
 static _Thread_local JBAllocation *jb_tracked;
+/* Inside a user allocator callback, which may itself call the library. */
+static _Thread_local unsigned jb_allocator_depth;
 static _Thread_local uint64_t jb_allocation_sequence;
 JB_INTERNAL _Thread_local const jb_allocator *jb_active_allocator;
 static _Thread_local JBCleanup jb_cleanup_stack[JB_CLEANUP_STACK_MAX];
@@ -161,7 +163,9 @@ JB_INTERNAL void *jb_try_allocate(size_t n, int clear) {
     uint64_t start = jb_profile_ns();
 #endif
     const jb_allocator *allocator = jb_allocator_current();
+    jb_allocator_depth++;
     JBAllocation *a = allocator->allocate(allocator->context, sizeof *a + n);
+    jb_allocator_depth--;
 #ifdef JB_PROFILE
     if (jb_profile_active) {
         jb_profile_active->alloc_ns += jb_profile_ns() - start;
@@ -231,7 +235,9 @@ JB_INTERNAL void *xrealloc(void *p, size_t n) {
 #ifdef JB_PROFILE
     uint64_t start = jb_profile_ns();
 #endif
+    jb_allocator_depth++;
     JBAllocation *b = a->link.allocator.reallocate(a->link.allocator.context, a, sizeof *a + n);
+    jb_allocator_depth--;
 #ifdef JB_PROFILE
     if (jb_profile_active) {
         jb_profile_active->alloc_ns += jb_profile_ns() - start;
@@ -256,7 +262,9 @@ JB_INTERNAL void jb_release(void *p) {
     JBAllocation *a = (JBAllocation *)p - 1;
     if (a->link.tracked)
         jb_unlink(a);
+    jb_allocator_depth++;
     a->link.allocator.release(a->link.allocator.context, a);
+    jb_allocator_depth--;
 }
 
 /* Detach an allocation that a long-lived object now owns. */
@@ -280,6 +288,15 @@ JB_INTERNAL void jb_frame_enter(JBErrorFrame *f, jb_status status) {
     f->mark = jb_allocation_sequence;
     f->cleanup_mark = jb_cleanup_count;
     f->parallel_level = jb_parallel_level();
+    /* A call made from an allocator callback must not hand its results to the
+     * interrupted call's frame, which would free them if it failed. */
+    f->isolated = jb_allocator_depth > 0;
+    if (f->isolated) {
+        f->saved_tracked = jb_tracked;
+        f->saved_allocator_depth = jb_allocator_depth;
+        jb_tracked = NULL;
+        jb_allocator_depth = 0;
+    }
     jb_error_status = status;
     jb_error_frame = f;
 }
@@ -315,13 +332,17 @@ JB_INTERNAL void jb_frame_leave(JBErrorFrame *f) {
         die_status(JB_ERROR_INTERNAL, "armed cleanup on successful return");
     jb_error_frame = f->previous;
     jb_error_status = f->previous_status;
-    if (!jb_error_frame)
+    if (!jb_error_frame || f->isolated)
         while (jb_tracked) {
             JBAllocation *a = jb_tracked;
             jb_tracked = a->link.next;
             a->link.tracked = 0;
             a->link.previous = a->link.next = NULL;
         }
+    if (f->isolated) {
+        jb_tracked = f->saved_tracked;
+        jb_allocator_depth = f->saved_allocator_depth;
+    }
 }
 
 /* Failed return, including an inner call's failure: release everything
@@ -332,7 +353,9 @@ JB_INTERNAL void jb_frame_abandon(JBErrorFrame *f) {
         next = a->link.next;
         if (a->link.sequence > f->mark) {
             jb_unlink(a);
+            jb_allocator_depth++;
             a->link.allocator.release(a->link.allocator.context, a);
+            jb_allocator_depth--;
         }
     }
     jb_frame_leave(f);

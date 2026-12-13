@@ -305,6 +305,73 @@ static void test_duplicate_merges(void) {
     CHECK(message && strstr(message, "duplicate tokenizer merge"), "a repeated pair refused");
 }
 
+/* ── L10: a call made from an allocator callback owns its result ─────── */
+
+static struct {
+    jb_model *model;
+    jb_session *inner;
+    jb_status inner_status;
+    int armed, live;
+    void *blocks[4096];
+} reentry;
+
+static int reentry_live(const void *p) {
+    for (int i = 0; i < reentry.live; i++)
+        if (reentry.blocks[i] == p)
+            return 1;
+    return 0;
+}
+
+static void *reentry_allocate(void *context, size_t n) {
+    (void)context;
+    if (reentry.armed) {
+        reentry.armed = 0;
+        /* A host's allocator that calls back into the library. */
+        reentry.inner_status = jb_session_create_json(reentry.model, NULL, 0, &reentry.inner);
+    }
+    void *p = malloc(n);
+    if (p && reentry.live < 4096)
+        reentry.blocks[reentry.live++] = p;
+    return p;
+}
+
+static void *reentry_reallocate(void *context, void *old, size_t n) {
+    (void)context;
+    void *p = realloc(old, n);
+    for (int i = 0; p && i < reentry.live; i++)
+        if (reentry.blocks[i] == old)
+            reentry.blocks[i] = p;
+    return p;
+}
+
+static void reentry_release(void *context, void *p) {
+    (void)context;
+    for (int i = 0; i < reentry.live; i++)
+        if (reentry.blocks[i] == p) {
+            reentry.blocks[i] = reentry.blocks[--reentry.live];
+            break;
+        }
+    free(p);
+}
+
+static void test_allocator_reentry(void) {
+    jb_model *model = calloc(1, sizeof *model);
+    model->allocator = (jb_allocator){sizeof(jb_allocator), NULL, reentry_allocate,
+                                      reentry_reallocate, reentry_release};
+    atomic_init(&model->references, 100);
+    reentry.model = model;
+    reentry.armed = 1;
+    /* The outer call fails (no tokenizer) after the callback made a session. */
+    jb_session *outer = NULL;
+    jb_status status = jb_session_create_json(model, "{\"q\":{\"type\":\"noul\"}}", 20, &outer);
+    CHECK(status != JB_OK && !outer, "the outer call fails");
+    CHECK(reentry.inner_status == JB_OK && reentry.inner, "the inner call succeeded");
+    CHECK(reentry.inner && reentry_live((JBAllocation *)reentry.inner - 1),
+          "the outer failure did not free the inner call's session");
+    jb_session_free(reentry.inner);
+    free(model);
+}
+
 int main(void) {
     test_nvfp4_experts();
     test_non_finite_numbers();
@@ -312,6 +379,7 @@ int main(void) {
     test_special_tokens();
     test_nested_json();
     test_duplicate_merges();
+    test_allocator_reentry();
     if (failures) {
         fprintf(stderr, "%d internal check(s) failed\n", failures);
         return 1;

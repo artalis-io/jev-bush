@@ -159,15 +159,16 @@
  * unsafe-math flags leave __FAST_MATH__ undefined but still reassociate,
  * approximate or drop signed zeros; refuse them. */
 #if JB_STRICT_MATH &&                                                                              \
-    (defined(__ASSOCIATIVE_MATH__) || defined(__RECIPROCAL_MATH__) ||                             \
+    (defined(__ASSOCIATIVE_MATH__) || defined(__RECIPROCAL_MATH__) ||                              \
      defined(__NO_SIGNED_ZEROS__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__))
-#error "strict builds need IEEE arithmetic: drop -fassociative-math, -freciprocal-math, -fno-signed-zeros and -ffinite-math-only, or build the fast tier with -ffast-math"
+#error                                                                                             \
+    "strict builds need IEEE arithmetic: drop -fassociative-math, -freciprocal-math, -fno-signed-zeros and -ffinite-math-only, or build the fast tier with -ffast-math"
 #endif
 
 /* GCC ignores #pragma STDC FP_CONTRACT and in GNU mode (its default) fuses
  * multiply-adds; ISO mode (-std=c11) keeps them apart. A GNU-mode build that
  * passes -ffp-contract=off says so with -DJB_FP_CONTRACT_OFF. */
-#if JB_STRICT_MATH && defined(__GNUC__) && !defined(__clang__) && !defined(__STRICT_ANSI__) &&    \
+#if JB_STRICT_MATH && defined(__GNUC__) && !defined(__clang__) && !defined(__STRICT_ANSI__) &&     \
     !defined(JB_FP_CONTRACT_OFF)
 #error "strict GCC builds need -std=c11, or -ffp-contract=off with -DJB_FP_CONTRACT_OFF"
 #endif
@@ -286,6 +287,11 @@ typedef struct JBErrorFrame {
     /* Active OpenMP levels when the frame was entered: a host may call the
      * library from inside its own parallel region. */
     int parallel_level;
+    /* Entered from inside an allocator callback: a separate call that owns
+     * only its own allocations; the caller's tracked list waits here. */
+    int isolated;
+    unsigned saved_allocator_depth;
+    void *saved_tracked;
 } JBErrorFrame;
 
 typedef struct {
@@ -988,6 +994,8 @@ static _Thread_local JBErrorFrame *jb_error_frame;
 static _Thread_local jb_status jb_error_status;
 static _Thread_local char jb_error_message[JB_ERROR_MESSAGE_BYTES];
 static _Thread_local JBAllocation *jb_tracked;
+/* Inside a user allocator callback, which may itself call the library. */
+static _Thread_local unsigned jb_allocator_depth;
 static _Thread_local uint64_t jb_allocation_sequence;
 static _Thread_local const jb_allocator *jb_active_allocator;
 static _Thread_local JBCleanup jb_cleanup_stack[JB_CLEANUP_STACK_MAX];
@@ -1134,7 +1142,9 @@ static void *jb_try_allocate(size_t n, int clear) {
     uint64_t start = jb_profile_ns();
 #endif
     const jb_allocator *allocator = jb_allocator_current();
+    jb_allocator_depth++;
     JBAllocation *a = allocator->allocate(allocator->context, sizeof *a + n);
+    jb_allocator_depth--;
 #ifdef JB_PROFILE
     if (jb_profile_active) {
         jb_profile_active->alloc_ns += jb_profile_ns() - start;
@@ -1204,7 +1214,9 @@ static void *xrealloc(void *p, size_t n) {
 #ifdef JB_PROFILE
     uint64_t start = jb_profile_ns();
 #endif
+    jb_allocator_depth++;
     JBAllocation *b = a->link.allocator.reallocate(a->link.allocator.context, a, sizeof *a + n);
+    jb_allocator_depth--;
 #ifdef JB_PROFILE
     if (jb_profile_active) {
         jb_profile_active->alloc_ns += jb_profile_ns() - start;
@@ -1229,7 +1241,9 @@ static void jb_release(void *p) {
     JBAllocation *a = (JBAllocation *)p - 1;
     if (a->link.tracked)
         jb_unlink(a);
+    jb_allocator_depth++;
     a->link.allocator.release(a->link.allocator.context, a);
+    jb_allocator_depth--;
 }
 
 /* Detach an allocation that a long-lived object now owns. */
@@ -1253,6 +1267,15 @@ static void jb_frame_enter(JBErrorFrame *f, jb_status status) {
     f->mark = jb_allocation_sequence;
     f->cleanup_mark = jb_cleanup_count;
     f->parallel_level = jb_parallel_level();
+    /* A call made from an allocator callback must not hand its results to the
+     * interrupted call's frame, which would free them if it failed. */
+    f->isolated = jb_allocator_depth > 0;
+    if (f->isolated) {
+        f->saved_tracked = jb_tracked;
+        f->saved_allocator_depth = jb_allocator_depth;
+        jb_tracked = NULL;
+        jb_allocator_depth = 0;
+    }
     jb_error_status = status;
     jb_error_frame = f;
 }
@@ -1288,13 +1311,17 @@ static void jb_frame_leave(JBErrorFrame *f) {
         die_status(JB_ERROR_INTERNAL, "armed cleanup on successful return");
     jb_error_frame = f->previous;
     jb_error_status = f->previous_status;
-    if (!jb_error_frame)
+    if (!jb_error_frame || f->isolated)
         while (jb_tracked) {
             JBAllocation *a = jb_tracked;
             jb_tracked = a->link.next;
             a->link.tracked = 0;
             a->link.previous = a->link.next = NULL;
         }
+    if (f->isolated) {
+        jb_tracked = f->saved_tracked;
+        jb_allocator_depth = f->saved_allocator_depth;
+    }
 }
 
 /* Failed return, including an inner call's failure: release everything
@@ -1305,7 +1332,9 @@ static void jb_frame_abandon(JBErrorFrame *f) {
         next = a->link.next;
         if (a->link.sequence > f->mark) {
             jb_unlink(a);
+            jb_allocator_depth++;
             a->link.allocator.release(a->link.allocator.context, a);
+            jb_allocator_depth--;
         }
     }
     jb_frame_leave(f);
