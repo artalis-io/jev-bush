@@ -78,6 +78,14 @@ class Options(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertNotIn('fixture-secret', result.stderr + result.stdout)
 
+    def test_watchdog(self):
+        """systemd's WATCHDOG_USEC is 64-bit; 32 bits refused watchdogs over
+        about 71 minutes (audit 2026-12-13)."""
+        for value, code in [('30000000', 0), ('5000000000', 0), ('0', 2), ('', 2), ('3e7', 2),
+                            ('18446744073709551615', 2)]:
+            with self.subTest(value=value):
+                self.assertEqual(self.check(WATCHDOG_USEC=value).returncode, code)
+
     def test_key_file_must_be_private(self):
         self.key.chmod(0o644)
         self.assertEqual(self.check().returncode, 2)

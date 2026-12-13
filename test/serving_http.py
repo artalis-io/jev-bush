@@ -409,6 +409,21 @@ class Behaviour(unittest.TestCase):
                 self.assertNotIn('retry-after', headers)
                 self.assertIn(shown, data.decode())
 
+    def test_long_headers_reach_the_coordinator(self):
+        """L11 (audit 2026-12-13): a long Authorization or Content-Type on a
+        request with a body got the transport's bare 415."""
+        key = 'k' * 24
+        host = self.host(JB_HTTP_TEST_KEY=key)
+        body = json.dumps(self.systemone()).encode()
+        status, headers, data = host.request('POST', '/v1/systemone', body, {
+            'Content-Type': 'application/json', 'Authorization': 'Bearer ' + 'x' * 600})
+        self.assertEqual(status, 401, data)
+        self.assertEqual(json.loads(data)['detail']['error_type'], 'authentication_error')
+        self.assertIn('x-request-id', headers)
+        status, _, data = host.request('POST', '/v1/systemone', body, {
+            'Content-Type': 'application/json; x=' + 'y' * 200, 'Authorization': 'Bearer ' + key})
+        self.assertEqual(status, 200, data)
+
     def test_ambiguous_bodies(self):
         host = self.host()
         duplicate = b'{"model":"jev-latest","state":"a","state":"b","questions":{"q":{"type":"noul"}}}'

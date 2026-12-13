@@ -496,8 +496,10 @@ static bool jb_http_json_type(jb_infer_bytes type) {
     const char *sub = t + sizeof prefix - 1;
     size_t bytes = end - (sizeof prefix - 1);
     bool json = bytes == 4 || (bytes > 5 && sub[bytes - 5] == '+');
-    const char *tail = sub + bytes - 4;
-    return json && (tail[0] | 0x20) == 'j' && (tail[1] | 0x20) == 's' && (tail[2] | 0x20) == 'o' &&
+    if (!json)
+        return false;
+    const char *tail = sub + bytes - 4; /* only formed when bytes >= 4 */
+    return (tail[0] | 0x20) == 'j' && (tail[1] | 0x20) == 's' && (tail[2] | 0x20) == 'o' &&
            (tail[3] | 0x20) == 'n';
 }
 

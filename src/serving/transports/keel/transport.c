@@ -16,7 +16,13 @@
 typedef struct {
     KlHttpBodyReader base;
     KlAllocator *allocator;
-    char method[16], path[512], content_type[128], authorization[512];
+    /* The request line and headers the coordinator needs, copied whole into
+     * fields: a long Authorization or Content-Type reaches the coordinator,
+     * which answers it, instead of failing the body reader (Keel's bare
+     * 415). Keel's header buffer bounds their size. */
+    char *fields;
+    size_t fields_bytes;
+    jb_infer_bytes method, path, content_type, authorization;
     unsigned char *data;
     size_t bytes, capacity, maximum;
     uint64_t started_ns;
@@ -131,16 +137,18 @@ static void jb_keel_body_end(KlHttpBodyReader *base) {
 static void jb_keel_body_destroy(KlHttpBodyReader *base) {
     jb_keel_body *b = (void *)base;
     kl_free(b->allocator, b->data, b->capacity);
+    kl_free(b->allocator, b->fields, b->fields_bytes);
     kl_free(b->allocator, b, sizeof *b);
 }
 
-static int jb_keel_copy(char *out, size_t capacity, const char *text, size_t bytes) {
-    if (bytes >= capacity || (bytes && !text))
-        return -1;
+/* Copy bytes to *cursor, NUL-terminated, and return where they went. */
+static jb_infer_bytes jb_keel_copy(char **cursor, const char *text, size_t bytes) {
+    char *out = *cursor;
     if (bytes)
         memcpy(out, text, bytes);
     out[bytes] = 0;
-    return 0;
+    *cursor += bytes + 1;
+    return (jb_infer_bytes){out, bytes};
 }
 
 static KlHttpBodyReader *jb_keel_body_create(KlAllocator *allocator, const KlHttpRequest *req,
@@ -158,18 +166,27 @@ static KlHttpBodyReader *jb_keel_body_create(KlAllocator *allocator, const KlHtt
     size_t ct_bytes = 0, auth_bytes = 0;
     const char *ct = kl_http_request_header_len(req, "Content-Type", &ct_bytes);
     const char *auth = kl_http_request_header_len(req, "Authorization", &auth_bytes);
-    if (jb_keel_copy(b->method, sizeof b->method, req->method, req->method_len) ||
-        jb_keel_copy(b->path, sizeof b->path, req->path, req->path_len) ||
-        jb_keel_copy(b->content_type, sizeof b->content_type, ct, ct_bytes) ||
-        jb_keel_copy(b->authorization, sizeof b->authorization, auth, auth_bytes)) {
+    size_t parts[4] = {req->method_len, req->path_len, ct ? ct_bytes : 0, auth ? auth_bytes : 0};
+    size_t total = 0;
+    for (int i = 0; i < 4; i++) {
+        if (parts[i] > SIZE_MAX - total - 1) {
+            jb_keel_body_destroy(&b->base);
+            return NULL;
+        }
+        total += parts[i] + 1;
+    }
+    b->fields = kl_malloc(allocator, total);
+    if (!b->fields || (parts[0] && !req->method) || (parts[1] && !req->path)) {
         jb_keel_body_destroy(&b->base);
         return NULL;
     }
+    b->fields_bytes = total;
+    char *cursor = b->fields;
+    b->method = jb_keel_copy(&cursor, req->method, parts[0]);
+    b->path = jb_keel_copy(&cursor, req->path, parts[1]);
+    b->content_type = jb_keel_copy(&cursor, ct, parts[2]);
+    b->authorization = jb_keel_copy(&cursor, auth, parts[3]);
     return &b->base;
-}
-
-static jb_infer_bytes jb_keel_string(const char *s) {
-    return (jb_infer_bytes){s, s ? strlen(s) : 0};
 }
 
 static void jb_keel_deadline(KlAsyncOp *, void *);
@@ -196,10 +213,10 @@ static void jb_keel_request(KlHttpRequest *req, KlHttpResponse *res, void *conte
     if (req->body_reader) {
         jb_keel_body *b = (void *)req->body_reader;
         request.started_ns = b->started_ns;
-        request.method = jb_keel_string(b->method);
-        request.path = jb_keel_string(b->path);
-        request.content_type = jb_keel_string(b->content_type);
-        request.authorization = jb_keel_string(b->authorization);
+        request.method = b->method;
+        request.path = b->path;
+        request.content_type = b->content_type;
+        request.authorization = b->authorization;
         request.body = (jb_infer_bytes){b->data, b->bytes};
     } else {
         request.method = (jb_infer_bytes){req->method, req->method_len};
