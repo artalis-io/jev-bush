@@ -45,8 +45,12 @@ static const jb_allocator *jb_allocator_current(void) {
 }
 
 static int jb_parallel_level(void) {
-#ifdef _OPENMP
+#if defined(_OPENMP) && _OPENMP >= 200805
     return omp_get_active_level();
+#elif defined(_OPENMP)
+    /* OpenMP 2.0 (MSVC) has no levels: any active region counts, so there a
+     * host's own region still looks like the library's. */
+    return omp_in_parallel();
 #else
     return 0;
 #endif

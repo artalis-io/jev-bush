@@ -116,7 +116,10 @@ static int jb_numeric_format(char *out, size_t size, double value, int milliseco
  * them. Answers come from finite logits; a non-finite one means a corrupt
  * checkpoint or an engine fault, so the call fails instead. */
 static void db_finite(double value) {
-    if (!isfinite(value))
+    /* By the exponent bits: a fast-math build may assume isfinite is true. */
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    if ((bits >> 52 & 0x7ff) == 0x7ff)
         die("non-finite number in output");
 }
 

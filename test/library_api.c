@@ -21,7 +21,9 @@ static int expect(jb_status got, jb_status wanted, const char *what) {
  * abort as if the failure were inside one of the library's regions. */
 static int host_parallel_region(void) {
     int ok = 1;
-#ifdef _OPENMP
+    /* OpenMP 3.0 or later: 2.0 (MSVC) has no nesting levels to tell the
+     * host's region from the library's. */
+#if defined(_OPENMP) && _OPENMP >= 200805
 #pragma omp parallel num_threads(2) reduction(& : ok)
     {
         jb_model *model = NULL;

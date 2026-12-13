@@ -20,8 +20,13 @@ typedef struct {
 } Loader;
 
 #if defined(__GNUC__) || defined(__clang__)
-__attribute__((format(printf, 2, 3)))
+#define MCP_PRINTF(a, b) __attribute__((format(printf, a, b)))
+#else
+#define MCP_PRINTF(a, b)
 #endif
+
+static int fail(Loader *l, const char *format, ...) MCP_PRINTF(2, 3);
+
 static int fail(Loader *l, const char *format, ...) {
     va_list args;
     va_start(args, format);
