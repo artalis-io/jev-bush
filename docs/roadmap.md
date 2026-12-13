@@ -243,6 +243,14 @@ Design: [CUDA serving qualification](design/cuda-serving.md) (adopted).
 | 21 | Live service checks: watchdog expiry, unusable exit under the unit, `CPUAffinity=`, two units behind a proxy | **Done**: released as `v0.6.0` ([receipt](validation/service-live-2026-12-12.md)) |
 | 22 | Release 0.6.0 with the CUDA serving receipts and a gate receipt | **Done**: released as `v0.6.0` ([release notes](release-notes/v0.6.0.md)); gate [receipt](validation/model-release-v0.6.0.md) |
 
+## Next: `jb-mcp`
+
+Design: [`jb-mcp`: decisions for coding agents over MCP](design/mcp-adapter.md) (agreed).
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| 23 | `jb-mcp` in `apps/mcp/`: MCP over stdio to a loopback `jb-serve`, on Keel and an error-returning split of the library's JSON tokenizer; fake-host tests in `make check`; Claude Code, Codex and Pi registration | In progress |
+
 ## Decisions
 
 | Topic | Decision |
