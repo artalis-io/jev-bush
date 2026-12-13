@@ -294,10 +294,10 @@ test/mcp.py              protocol, fake-host and failure tests
 3. **Clients, by hand.** Register `jb-mcp` with temporary configuration in
    Claude Code, Codex and Pi against the fake host. Each discovers the tools
    and makes one call. The README records versions and pass, fail or skip.
-4. **Real `jb-serve`: later, on approval.** One strict call equal to
-   `jb decide` on the same request, a cancellation, and the next call
-   recovering. It needs a loaded checkpoint on `core` (CPU), so it waits for
-   separate approval.
+4. **Real `jb-serve` on `core` (CPU).** One strict call per route equal to
+   `jb decide` on the same request, a cancellation, the deadline, and the
+   next call recovering. Passed 13 December 2026
+   ([receipt](../validation/mcp-live-2026-12-13.json)).
 
 ## Not in 0.1
 

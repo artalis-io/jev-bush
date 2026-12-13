@@ -114,6 +114,11 @@ model:
   `decide_with_jev_bush` with the double's answer (probability 0.7), and the
   reply `0.7`.
 - **Pi:** skipped. The installed Pi 0.73.1 predates built-in MCP.
-- **Not yet run:** a real `jb-serve` with a checkpoint. A strict call equal to
-  `jb decide`, and a cancellation followed by a recovered call, wait for
-  approval to run on `core`.
+- **Real `jb-serve` on `core`:** CPU, 32 threads, GCC 13, pinned NVFP4
+  checkpoint
+  ([receipt](../../docs/validation/mcp-live-2026-12-13.json)).
+  - Both tools returned answers equal to `jb decide`.
+  - A cancellation and a 1.5 s deadline each cancelled the running decision
+    in `jb-serve`.
+  - The next call gave the first answer again.
+  - `make mcp-check` passed on that Linux host as well.

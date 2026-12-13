@@ -1,0 +1,56 @@
+{
+  "model": "/data/models/safetensors/diffusiongemma/26b_a4b_it/nvfp4",
+  "threads": 32,
+  "checks": {
+    "decisions_equal_jb_decide": {
+      "passed": true,
+      "elapsed_s": 1.45,
+      "served_model": "diffusiongemma-26b",
+      "questions": 3
+    },
+    "systemone_equal_jb_decide": {
+      "passed": true,
+      "elapsed_s": 1.61,
+      "usage": {
+        "input_tokens": 219,
+        "output_tokens": 0
+      }
+    },
+    "cancellation": {
+      "passed": true,
+      "server_cancelled_within_s": 0.22
+    },
+    "deadline": {
+      "passed": true,
+      "answered_timeout_after_s": 1.51
+    },
+    "recovery_same_answer": {
+      "passed": true,
+      "elapsed_s": 1.3
+    }
+  },
+  "build": "Jev Bush MCP 0.6.0",
+  "commit": "0064a70",
+  "serve_ready_s": 5.4,
+  "server_info": {
+    "name": "jb-mcp",
+    "title": "Jev Bush",
+    "version": "0.6.0"
+  },
+  "server_metrics": {
+    "jb_http_responses_completed_total": 3.0,
+    "jb_http_responses_aborted_total": 2.0,
+    "jb_serving_jobs_total{outcome=\"ok\"}": 2.0,
+    "jb_serving_jobs_total{outcome=\"cancelled\"}": 2.0,
+    "jb_serving_jobs_total{outcome=\"deadline\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"backpressure\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"shutdown\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"provider\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"notification\"}": 0.0,
+    "jb_serving_jobs_total{outcome=\"rejected\"}": 0.0
+  },
+  "jb_mcp_exit": 0,
+  "jb_mcp_stderr_lines": 2,
+  "jb_serve_exit": 0,
+  "passed": true
+}
