@@ -96,8 +96,13 @@ static void jb_keel_resume(KlAsyncOp *op, void *context) {
 static void jb_keel_cancel(KlAsyncOp *op, void *context) {
     (void)op;
     jb_keel_response *r = context;
+    /* A response already finished, ended and drained meets the completion
+     * test of jb_keel_complete, which runs only on the next tick. On a
+     * completion backend the drain finishes asynchronously, so a client that
+     * read the answer and closed can be seen first: it is still complete. */
     if (r->used)
-        jb_keel_retired(r, 0);
+        jb_keel_retired(r, r->finishing && r->ended && r->response &&
+                               !kl_http_response_stream_pending(r->response));
 }
 
 static void jb_keel_writable(void *context) {

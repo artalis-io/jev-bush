@@ -4,7 +4,8 @@ Dated audit reports live here as `YYYY-MM-DD-<kind>.md`, with an optional JSON
 companion. A report records the revision and scope it examined; later fixes
 are noted in follow-ups and never rewrite the original findings.
 
-Run `/c-audit` in Claude Code to follow the repository's
+Run `/axis-audit` for the [architecture axes](../../.claude/skills/axis-audit/SKILL.md)
+(adapted from Keel by way of Inkleberry). Run `/c-audit` in Claude Code to follow the repository's
 [C audit procedure](../../.claude/skills/c-audit/SKILL.md). It adapts bitnet.c's
 checklist (MIT, see `LICENSE.bitnet` beside it) through Inkleberry Finn's
 version to Jev Bush's contracts: error frames instead of status-only returns,
@@ -28,4 +29,5 @@ Automated guards that an audit builds on:
 
 | Date | Kind | Revision | Summary |
 | --- | --- | --- | --- |
+| 13 December 2026 | [Axis audit](2026-12-13-axis-audit.md) | `5bdf638` | 1 medium (completion-backend outcomes, AX1), 3 low; no runtime changes |
 | 13 December 2026 | [C audit](2026-12-13-c-audit.md) | `4f333a0` | 2 high, 4 medium, 13 low; no runtime changes |

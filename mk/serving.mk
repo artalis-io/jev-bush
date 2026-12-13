@@ -5,6 +5,11 @@
 # serving rules (shared-component candidate). libjb and dist/ never link it.
 
 SERVING_DIR = .build/serving
+# The Keel event backend linked: BACKEND (from the environment, as Keel's own
+# build reads it) or Keel's default, epoll on Linux and kqueue elsewhere.
+# jb-serve reports it at startup and in /metrics (jb_serving_build_info).
+KEEL_BACKEND_NAME := $(if $(BACKEND),$(BACKEND),$(if $(filter Linux,$(TARGET_OS)),epoll,kqueue))
+KEEL_BACKEND_FLAG = -DJB_KEEL_BACKEND='"$(KEEL_BACKEND_NAME)"'
 # Position independent like the executables that link them.
 SERVING_CFLAGS = $(CFLAGS) $(WARNFLAGS) $(HARDEN_CFLAGS) $(HARDEN_EXE_CFLAGS) -Iinclude
 THREAD_LIBS = -pthread
@@ -14,7 +19,8 @@ SERVE_LIBS = -ldl
 endif
 
 .PHONY: serving serving-check serving-dependency-check serving-boundary-check \
-	serving-sanitize serving-thread-sanitize serving-options-check http-examples-check \
+	serving-sanitize serving-thread-sanitize serving-completion-sanitize serving-options-check \
+	http-examples-check \
 	serve-device-check serve-fault-check mcp-check
 
 serving-dependency-check:
@@ -75,7 +81,7 @@ SERVING_LIBS = $(SERVING_DIR)/libjb-serving-http.a $(SERVING_DIR)/libjb-transpor
 	$(SERVING_DIR)/libkeel.a $(SERVING_DIR)/libjb-serving.a
 
 jb-serve: $(SERVE_SOURCES) $(SERVE_HEADERS) $(SERVING_LIBS) jb.o .build/config
-	$(CC) $(SERVING_CFLAGS) $(OMPFLAGS) $(SERVE_SOURCES) $(SERVING_LIBS) jb.o \
+	$(CC) $(SERVING_CFLAGS) $(KEEL_BACKEND_FLAG) $(OMPFLAGS) $(SERVE_SOURCES) $(SERVING_LIBS) jb.o \
 	  $(LDFLAGS) $(HARDEN_EXE_LDFLAGS) $(OMPFLAGS) $(THREAD_LIBS) $(SERVE_LIBS) $(LDLIBS) -o $@
 
 serving: jb-serve jb-mcp
@@ -95,7 +101,8 @@ $(SERVING_DIR)/serving-test: test/serving.c test/serving_provider.h $(SERVING_DI
 
 $(SERVING_DIR)/serving-http-host: test/serving_http_host.c test/serving_provider.h \
 	apps/serve/serve_log.c apps/serve/serve_log.h $(SERVING_LIBS)
-	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson test/serving_http_host.c apps/serve/serve_log.c \
+	$(CC) $(SERVING_CFLAGS) $(KEEL_BACKEND_FLAG) -Ivendor/yyjson test/serving_http_host.c \
+	  apps/serve/serve_log.c \
 	  $(SERVING_LIBS) $(LDFLAGS) $(THREAD_LIBS) $(LDLIBS) -o $@
 
 # jb-serve's own main over the provider double, for the live service checks
@@ -103,7 +110,7 @@ $(SERVING_DIR)/serving-http-host: test/serving_http_host.c test/serving_provider
 # Never installed or packaged.
 $(SERVING_DIR)/serve-fault-host: test/serve_fault_host.c test/serving_provider.h \
 	$(SERVE_SOURCES) $(SERVE_HEADERS) $(SERVING_LIBS) .build/config
-	$(CC) $(SERVING_CFLAGS) -Ivendor/yyjson test/serve_fault_host.c \
+	$(CC) $(SERVING_CFLAGS) $(KEEL_BACKEND_FLAG) -Ivendor/yyjson test/serve_fault_host.c \
 	  $(filter-out apps/serve/serve.c,$(SERVE_SOURCES)) $(SERVING_LIBS) \
 	  $(LDFLAGS) $(HARDEN_EXE_LDFLAGS) $(THREAD_LIBS) $(SERVE_LIBS) $(LDLIBS) -o $@
 
@@ -173,6 +180,21 @@ serving-sanitize:
 	.build/serving-asan/serving-test
 	$(PYTHON) test/serving_http.py .build/serving-asan/serving-http-host
 	$(PYTHON) test/mcp.py .build/serving-asan/jb-mcp .build/serving-asan/serving-http-host
+
+# The same suites over Keel's completion model: its portable pollcomp backend,
+# under ASan/UBSan in a separate build directory. Readiness (the default) is
+# what jb-serve qualifies; this keeps the completion path equivalent
+# (docs/serving.md, event backends).
+serving-completion-sanitize:
+	BACKEND=pollcomp $(MAKE) SERVING_DIR=.build/serving-pollcomp CC=clang \
+	  CFLAGS='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all' \
+	  LDFLAGS='-fsanitize=address,undefined' HARDEN_CFLAGS= \
+	  .build/serving-pollcomp/serving-test .build/serving-pollcomp/serving-http-host \
+	  .build/serving-pollcomp/jb-mcp
+	.build/serving-pollcomp/serving-test
+	$(PYTHON) test/serving_http.py .build/serving-pollcomp/serving-http-host
+	$(PYTHON) test/http_examples.py .build/serving-pollcomp/serving-http-host
+	$(PYTHON) test/mcp.py .build/serving-pollcomp/jb-mcp .build/serving-pollcomp/serving-http-host
 
 serving-thread-sanitize:
 	$(MAKE) SERVING_DIR=.build/serving-tsan CC=clang CFLAGS='-O1 -g -fsanitize=thread' \

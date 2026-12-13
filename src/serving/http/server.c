@@ -51,7 +51,7 @@ struct jb_http_server {
     jb_openjev_policy policy;
     char alias[128], description[512], release_date[32];
     char request_namespace[33], build_id[65], model_id[65];
-    char device[5], device_uuid[41], math[8];
+    char device[5], device_uuid[41], math[8], kernels[25], event_backend[25];
     atomic_uint stop; /* stop requests: the first closes admission, a second cancels */
     /* closing: no admission, admitted decisions finish; cancelling: the core was
      * shut down (or failed) and every remaining job is being cancelled. */
@@ -337,7 +337,11 @@ static void jb_http_metrics_reply(jb_http_server *s, jb_transport_id id, const j
         !jb_http_metric_text(text, sizeof text, &used,
                              "# TYPE jb_serving_device gauge\njb_serving_device{kind=\"%s\","
                              "uuid=\"%s\",math=\"%s\"} 1\n",
-                             s->device, s->device_uuid, s->math))
+                             s->device, s->device_uuid, s->math) ||
+        !jb_http_metric_text(text, sizeof text, &used,
+                             "# TYPE jb_serving_build_info gauge\njb_serving_build_info{"
+                             "kernels=\"%s\",event_backend=\"%s\"} 1\n",
+                             s->kernels, s->event_backend))
         goto failed;
     jb_http_send(s, id, 200, "text/plain; version=0.0.4; charset=utf-8", text, used, NULL, meta);
     return;
@@ -1006,7 +1010,8 @@ jb_serving_status jb_http_create(const jb_http_config *c, jb_http_server **out) 
         !jb_http_printable(c->model_release_date, 32) ||
         (c->device && strcmp(c->device, "cpu") && strcmp(c->device, "cuda")) ||
         !jb_http_identity(c->device_uuid, 41) ||
-        (c->math && strcmp(c->math, "strict") && strcmp(c->math, "fast")))
+        (c->math && strcmp(c->math, "strict") && strcmp(c->math, "fast")) ||
+        !jb_http_identity(c->kernels, 25) || !jb_http_identity(c->event_backend, 25))
         return JB_SERVING_INVALID;
     jb_http_server *s = c->serving.allocator.allocate(c->serving.allocator.context, sizeof *s);
     if (!s)
@@ -1023,6 +1028,8 @@ jb_serving_status jb_http_create(const jb_http_config *c, jb_http_server **out) 
     strcpy(s->device, c->device ? c->device : "cpu");
     strcpy(s->device_uuid, c->device_uuid ? c->device_uuid : "");
     strcpy(s->math, c->math ? c->math : "unknown");
+    strcpy(s->kernels, c->kernels && *c->kernels ? c->kernels : "unknown");
+    strcpy(s->event_backend, c->event_backend && *c->event_backend ? c->event_backend : "unknown");
     s->alc = (yyjson_alc){jb_http_json_malloc, jb_http_json_realloc, jb_http_json_free, s};
     s->policy = (jb_openjev_policy){&s->alc, s->alias, c->max_questions};
     atomic_init(&s->stop, 0);

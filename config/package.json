@@ -8,6 +8,7 @@
   ],
   "source_files": [
     ".clang-format",
+    ".claude/skills/axis-audit/SKILL.md",
     ".claude/skills/c-audit/LICENSE.bitnet",
     ".claude/skills/c-audit/SKILL.md",
     ".gitattributes",
@@ -60,6 +61,7 @@
     "dist/jb.h",
     "dist/jb_infer.h",
     "docs/README.md",
+    "docs/audits/2026-12-13-axis-audit.md",
     "docs/audits/2026-12-13-c-audit.md",
     "docs/audits/README.md",
     "docs/deadline-timer-ordering.md",
