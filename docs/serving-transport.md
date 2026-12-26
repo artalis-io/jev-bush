@@ -58,10 +58,10 @@ progress for the stall limit while bytes are pending is aborted.
 
 ## Keel pin
 
-Keel **3.6.0**, tag `v3.6.0`, commit
-`bedc7c63b9cb8f41ef56271981c33661e6aff804`, MIT. The vendored subset is unmodified
+Keel **3.6.9**, tag `v3.6.9`, commit
+`f3dc96c5f37b6d4151e4b79368e0dd5ee95adf9b`, MIT. The vendored subset is unmodified
 and builds through Keel's own Make (`mk/serving.mk`). It binds loopback only and
-serves HTTP/1.1. Sequential keep-alive is supported; Keel 3.6.0 does not support
+serves HTTP/1.1. Sequential keep-alive is supported; Keel 3.6.9 does not support
 pipelining and closes safely after the first response when pipelined input
 arrives. No TLS or HTTP/2 is implied.
 

@@ -20,7 +20,7 @@ the generated amalgamation, and the repository tooling.
 | Material | Source | Treatment |
 | --- | --- | --- |
 | Serving lifecycle core, HTTP coordinator skeleton, Keel adapter, `jb-serve` composition root, service package, serving tests and guards | Inkleberry Finn, `artalis-io/inkleberry` `23eecb5` and `19a84b5`, Apache-2.0, Artalis | Copied and adapted; every file is listed with its source and upstream hash in `config/shared-components.json` and the [register](docs/design/shared-serving-components.md) |
-| Keel 3.6.0 | `artalis-io/keel` `bedc7c63b9cb8f41ef56271981c33661e6aff804`, MIT | Unmodified build subset in `vendor/keel` |
+| Keel 3.6.9 | `artalis-io/keel` `f3dc96c5f37b6d4151e4b79368e0dd5ee95adf9b`, MIT | Unmodified build subset in `vendor/keel` |
 | llhttp 9.3.1 (bundled in Keel) | MIT | License retained in `vendor/serving-licenses/llhttp.LICENSE` |
 | yyjson 0.13.0 | `ibireme/yyjson` `6447536015f3d600f3d65323b10976103b337ca7`, MIT | Unmodified in `vendor/yyjson` |
 | OpenJev HTTP request/response shapes and recorded fixtures | OpenJev 1.1.0, `razorback16/openjev` `779a804`, Apache-2.0 | Behaviour reimplemented in C. `test/fixtures/openjev/` holds responses recorded from it with a stub engine; no OpenJev code is vendored |

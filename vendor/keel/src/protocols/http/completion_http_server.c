@@ -166,6 +166,12 @@ static void comp_start_body_read(struct KlHttpServer *s, KlHttpConn *c) {
      * sends the body. With TLS it is still in the engine's output. */
     if (kl_comp_tls_flush(c) < 0) { kl_comp_close(s, c); return; }
     if (c->comp_recv_posted) return;     /* one receive at a time: it lands at read_buf[0] */
+    /* Complete: its answer drives on. read_buf may still hold the head (a body that came whole with
+     * it, or none), so the window is not reset. */
+    if (kl_http_conn_body_complete(c)) return;
+    /* Body bytes kept while the read is paused hold read_buf[0..]: the un-pause feeds them
+     * (kl_http_comp_post_read), then reads on. */
+    if (c->body_kept) return;
     c->stream.read_len = 0;
     if (c->stream.read_paused) return;   /* paused: resume re-posts via kl_http_comp_post_read */
     /* TLS: body records that came with the headers may already be in the engine; read those first
@@ -189,6 +195,7 @@ static void comp_after_send_complete(struct KlHttpServer *s, KlHttpConn *c, KlHt
     switch (st) {
     case KL_HTTP_CONN_READING:            /* keep-alive: next request */
         if (c->tls) { comp_tls_drive(s, c); break; }   /* a pipelined request may be in the engine */
+        if (c->comp_recv_posted) break;                /* one receive at a time */
         if (kl_comp_post_recv(c) < 0) kl_comp_close(s, c);
         break;
     case KL_HTTP_CONN_DRAINING:
@@ -568,12 +575,18 @@ static int comp_queue_response(KlHttpConn *c, const KlIoVec *iov, int n, size_t 
 /* Encrypt plaintext through the TLS engine onto the output queue, absorbing the engine's ring as it
  * fills (so a response larger than the ring cap is handled). 0, or -1 on error. */
 static int comp_tls_queue_plaintext(KlHttpConn *c, const KlIoVec *iov, int n) {
+    /* The session failed a write: nothing more to it. A defensive second guard: a marked
+     * connection closes before it queues another response on every path a test reaches. */
+    if (c->tls_failed) return -1;
     for (int i = 0; i < n; i++) {
         size_t off = 0;
         while (off < iov[i].len) {
             kl_ssize_t w = c->tls->write(c->tls, c->stream.fd,
                                          (const char *)iov[i].base + off, iov[i].len - off);
-            if (w < 0) return -1;
+            if (w < 0) {                   /* the session failed: nothing more to it */
+                kl_http_conn_tls_failed(c);
+                return -1;
+            }
             off += (size_t)w;
             /* Absorb what this write produced; that also frees ring space, so a WANT_WRITE (w == 0,
              * ring at cap) makes progress on the next iteration. */
@@ -789,9 +802,14 @@ static int comp_try_reading(struct KlHttpServer *s, KlHttpConn *c) {
     }
     if (pr == KL_HTTP1_PARSE_ERROR) { kl_comp_close(s, c); return 0; }
 
+    /* The dispatch feeds the body bytes read with the head from read_buf, so, as in comp_drive_body,
+     * a resume from on_data or on_complete must not post a receive meanwhile (it would also still be
+     * posted once the body is complete). comp_after_state posts the next one, if there is one. */
+    c->comp_in_body_drive = 1;
     KlHttpConnState st = (pr == KL_HTTP1_PARSE_HEADERS_OK)
         ? kl_http_conn_dispatch_request(c, &s->router, rest, rest_len)
         : kl_http_conn_dispatch_request(c, &s->router, NULL, 0);
+    c->comp_in_body_drive = 0;
     comp_after_state(s, c, st);
     return 0;
 }
@@ -910,9 +928,11 @@ static void comp_tls_drive_once(struct KlHttpServer *s, KlHttpConn *c) {
 
     if (c->state == KL_HTTP_CONN_READING_BODY) {
         for (;;) {
-            /* Paused (kl_http_request_pause_body): stop here, with no receive posted and any
-             * decrypted-but-unread records left in the engine; the resume drives them. */
-            if (c->stream.read_paused) return;
+            /* Paused (kl_http_request_pause_body), or complete with its answer pending: stop here,
+             * with no receive posted and any records the engine holds left in it; the resume, or the
+             * next request once the answer is out, drives them. */
+            if (kl_http_conn_body_read_stopped(c)) return;
+            if (c->body_kept) return;                  /* never over kept body bytes */
             if (c->comp_recv_posted) return;           /* one receive at a time */
             kl_ssize_t p = c->tls->read(c->tls, c->stream.fd, c->stream.read_buf, c->stream.read_cap);
             if (p < 0) { kl_comp_close(s, c); return; }
@@ -925,7 +945,7 @@ static void comp_tls_drive_once(struct KlHttpServer *s, KlHttpConn *c) {
             KlHttpConnState st = kl_http_conn_ingest_body(c, c->stream.read_len);
             c->comp_in_body_drive = 0;
             if (st != KL_HTTP_CONN_READING_BODY) { comp_after_state(s, c, st); return; }
-            if (c->stream.read_paused) return;         /* paused by on_data: post nothing */
+            /* paused by on_data, or complete: the loop's head stops, posting nothing */
             /* Read again rather than ask pending(), which misses whole records still held as
              * ciphertext: the read decrypts the next one, or says WANT_READ (posting the recv). */
         }
@@ -1209,6 +1229,9 @@ static void comp_on_read(struct KlHttpServer *s, const KlCompletionEvent *ev) {
      * as the drain below does. */
     if (c->state == KL_HTTP_CONN_SENDING && c->reject_discard) {
         KlHttpConnState st = KL_HTTP_CONN_SENDING;
+        /* No read on a failed session. A defensive second guard: a marked connection is closed
+         * before it discards a rejected body on every path a test reaches. */
+        if (c->tls && c->tls_failed) { kl_comp_close(s, c); return; }
         if (c->tls) {
             if (c->tls->feed_input(c->tls, c->comp_cipher, ev->bytes) < 0) { kl_comp_close(s, c); return; }
             for (;;) {
@@ -1300,8 +1323,10 @@ static void comp_on_read(struct KlHttpServer *s, const KlCompletionEvent *ev) {
     }
     else if (c->state == KL_HTTP_CONN_READING_BODY)
         comp_drive_body(s, c);
-    else
+    else if (c->state == KL_HTTP_CONN_READING)
         comp_drive_reading(s, c);
+    else
+        (void)kl_http_conn_ingest_body(c, ev->bytes);   /* suspended or sending: held, not parsed */
 }
 
 /* A TLS connection's write completion: the output queue's in-flight send is out. Once the queue has
@@ -1458,23 +1483,30 @@ static void comp_server_conn_dispatch(struct KlEventCtx *ctx, const void *evp) {
  * drive the completion send path for the state on_resume produced: the same path a
  * normal request's dispatch takes. The completion seam kl_async_complete calls (only on a
  * completion loop). Keeps the async runtime free of completion knowledge. */
+/* Feed the body bytes kept at read_buf[0] (across a suspend or a pause) to the body core, then act
+ * on the state it leaves. As in comp_drive_body, a resume from on_data must not post a receive into
+ * read_buf meanwhile. */
+static void comp_feed_kept(struct KlHttpServer *s, KlHttpConn *c) {
+    c->comp_in_body_drive = 1;
+    KlHttpConnState st = kl_http_conn_resume_body(c);
+    c->comp_in_body_drive = 0;
+    comp_after_state(s, c, st);
+}
+
 void kl_http_comp_resume(struct KlHttpServer *s, struct KlHttpConn *conn) {
     /* A suspension is exempt from the idle timeout; the response it produces starts a fresh one. */
     conn->last_active_ms = kl_monotonic_ms();
     if (conn->state == KL_HTTP_CONN_READING) {   /* handler yielded without a response: read on */
         conn->stream.read_len = 0;
         if (conn->tls) { comp_tls_drive(s, conn); return; }   /* input may be held in the engine */
+        if (conn->comp_recv_posted) return;                   /* one receive at a time */
         if (kl_comp_post_recv(conn) < 0) kl_comp_close(s, conn);
         return;
     }
     if (conn->state == KL_HTTP_CONN_READING_BODY) {
         /* Resumed into the body phase: the body bytes kept across the suspend go to the body core
-         * before the next receive is posted (comp_start_body_read resets the window). As in
-         * comp_drive_body, a resume from on_data must not post a receive into read_buf meanwhile. */
-        conn->comp_in_body_drive = 1;
-        KlHttpConnState st = kl_http_conn_resume_body(conn);
-        conn->comp_in_body_drive = 0;
-        comp_after_state(s, conn, st);
+         * before the next receive is posted (comp_start_body_read resets the window). */
+        comp_feed_kept(s, conn);
         return;
     }
     comp_after_state(s, conn, conn->state);
@@ -1534,14 +1566,23 @@ void kl_http_comp_post_read(struct KlHttpConn *c) {
     /* Only a body read that is waiting for its next receive takes one. Not while the body core is
      * consuming read_buf (a resume from on_data: the drive posts once it is done), not when a
      * receive is already posted, and not in any other state (a resume after the body completed).
-     * Not while body bytes kept across a suspend are still waiting at read_buf[0] (a resume that
-     * un-pauses from on_resume runs before kl_http_comp_resume feeds them): a receive would land
-     * behind them and the body core would take them twice, and a TLS drive would read over them.
-     * kl_http_comp_resume feeds them, then posts the receive (or drives TLS) itself. */
-    if (c->state != KL_HTTP_CONN_READING_BODY || c->comp_recv_posted || c->comp_in_body_drive ||
-        c->body_kept)
+     * Body bytes kept at read_buf[0] are never read over: a resume that un-pauses from on_resume
+     * runs before kl_http_comp_resume feeds them (the frame check below), and otherwise they are
+     * fed here first. */
+    if (c->state != KL_HTTP_CONN_READING_BODY || c->comp_recv_posted || c->comp_in_body_drive)
         return;
-    /* Nothing in read_buf is waiting for the body core (kept bytes returned above, everything else
+    /* Not inside a frame that drives the connection (its handler, a body callback, an op's
+     * on_resume): that frame posts the receive, or drives TLS, once it returns. A drive from here
+     * would run nested inside it. */
+    if (c->dispatch_depth > 0)
+        return;
+    /* Body bytes kept while the read was paused (or a feed stopped) go to the body core first: they
+     * are already off the connection, so no receive brings them. Not while the server is freed. */
+    if (c->body_kept || c->body_complete_owed) {   /* and an owed on_complete after them */
+        if (!c->free_cancel_pass) comp_feed_kept(server_of_ctx(c->stream.ctx), c);
+        return;
+    }
+    /* Nothing in read_buf is waiting for the body core (kept bytes were fed above, everything else
      * was fed when it arrived), so the body window starts empty: the receive lands at read_buf[0],
      * not behind whatever the buffer last held (the request head of a handler that suspended before
      * the body). */

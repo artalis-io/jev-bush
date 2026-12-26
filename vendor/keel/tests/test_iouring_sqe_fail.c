@@ -37,6 +37,12 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <unistd.h>    /* alarm: bound a drain that would block forever */
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <liburing.h>  /* IORING_OP_*: what the submission queue still holds */
 
 /* Defined in the -DKEEL_IOURING_TEST_HOOKS copy of event_iouring.c linked with this test. */
 void kl_iou_test_fail_next_sqe(struct KlEventCtx *ctx, int count);
@@ -45,6 +51,7 @@ size_t kl_iou_test_send_prepared_max(struct KlEventCtx *ctx);
 void kl_iou_test_send_res0_next(struct KlEventCtx *ctx, int count);
 void kl_iou_test_submit_rc_next(struct KlEventCtx *ctx, int rc);
 void kl_iou_test_submit_skip_next(struct KlEventCtx *ctx, int rc);
+int kl_iou_test_unconsumed(struct KlEventCtx *ctx, int opcode);
 
 static int       g_writes, g_write_fails, g_reads, g_read_fails;
 static KlStream *g_target;
@@ -490,6 +497,272 @@ UTEST(iouring_sqe_fail, datagram_send_without_an_sqe_drops_only_that_datagram) {
     ASSERT_EQ(recvs, 1);
     ASSERT_EQ(g_dg_len, (size_t)5);
     ASSERT_EQ(memcmp(g_dg_buf, "after", 5), 0);
+}
+
+/* A cancel that finds its op's request still in the submission queue: that request is never
+ * submitted. It becomes a NOP that keeps the op's user_data, so the op still completes, as cancelled,
+ * and nothing it names (a descriptor, an address, a buffer) is used. Checked at the backend for a
+ * connect, a receive and a send, each cancelled in the tick it was posted. */
+static int g_ub_reads, g_ub_writes, g_ub_ok;
+static void ub_dispatch(struct KlEventCtx *ctx, const void *evp) {
+    (void)ctx;
+    const KlCompletionEvent *ev = evp;
+    if (ev->kind == KL_COMP_READ) g_ub_reads++;
+    else if (ev->kind == KL_COMP_WRITE) g_ub_writes++;
+    else return;
+    g_ub_ok += ev->ok;
+}
+UTEST(iouring_sqe_fail, cancel_never_submits_the_ops_queued_request) {
+    signal(SIGPIPE, SIG_IGN);
+    KlAllocator a = kl_allocator_default();
+    KlEventCtx ctx;
+    ASSERT_EQ(kl_event_ctx_init(&ctx, &a), 0);
+    if (!(kl_event_caps(&ctx.loop) & KL_EVENT_CAP_COMPLETION)) { kl_event_ctx_free(&ctx); return; }
+    ctx.comp_conn_dispatch = ub_dispatch;
+    g_ub_reads = g_ub_writes = g_ub_ok = 0;
+    (void)kl_event_ctx_run(&ctx, 16, 0);
+    ASSERT_EQ(kl_iou_test_unconsumed(&ctx, -1), 0);
+
+    /* A connect to a listening socket. */
+    KlSocketHandle lis = kl_sockdef_socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_TRUE(kl_handle_valid(lis));
+    uint8_t lo[4] = { 127, 0, 0, 1 };
+    KlSockAddr addr, bound;
+    kl_sockaddr_from_ipv4(&addr, lo, 0);
+    ASSERT_EQ(kl_sockdef_bind(lis, &addr), 0);
+    ASSERT_EQ(kl_sockdef_listen(lis, 8), 0);
+    ASSERT_EQ(kl_sockdef_get_local_addr(lis, &bound), 0);
+    KlSocketHandle cs = kl_sockdef_socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_TRUE(kl_handle_valid(cs));
+    ASSERT_EQ(kl_comp_post_connect(&ctx, cs, &bound, NULL), 0);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_CONNECT), 1);
+    kl_comp_cancel(&ctx, cs);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_CONNECT), 0);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, -1), 0);
+
+    /* A receive on a socket nothing is sent to, and a send of a payload. */
+    KlSocketHandle re, rp, se, sp;
+    ASSERT_EQ(make_pair(&re, &rp), 0);
+    ASSERT_EQ(make_pair(&se, &sp), 0);
+    KlStream rs, ss;
+    memset(&rs, 0, sizeof rs); rs.fd = re; rs.ctx = &ctx; rs.alloc = &a;
+    memset(&ss, 0, sizeof ss); ss.fd = se; ss.ctx = &ctx; ss.alloc = &a;
+    static char rbuf[64];
+    memset(rbuf, 0, sizeof rbuf);
+    ASSERT_EQ(kl_comp_post_recv_raw(&rs, rbuf, sizeof rbuf), 0);
+    static char data[] = "QUEUED";
+    KlIoVec iov = { .base = data, .len = sizeof data - 1 };
+    ASSERT_EQ(kl_comp_post_send_raw(&ss, &iov, 1, iov.len), 0);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, -1), 2);
+    kl_comp_cancel(&ctx, re);
+    kl_comp_cancel(&ctx, se);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, -1), 0);   /* only NOPs and the cancels are left */
+
+    uint64_t end = kl_monotonic_ms() + 500;
+    while ((g_ub_reads < 1 || g_ub_writes < 1) && kl_monotonic_ms() < end)
+        (void)kl_event_ctx_run(&ctx, 16, 5);
+    for (int i = 0; i < 4; i++) (void)kl_event_ctx_run(&ctx, 16, 2);
+    EXPECT_EQ(g_ub_reads, 1);                          /* each op completed */
+    EXPECT_EQ(g_ub_writes, 1);
+    EXPECT_EQ(g_ub_ok, 0);                             /* as cancelled */
+
+    /* Nothing reached the kernel: no connection was made, nothing was sent, nothing was received. */
+    struct sockaddr_storage pa;
+    socklen_t pl = sizeof pa;
+    EXPECT_NE(getpeername((int)cs, (struct sockaddr *)&pa, &pl), 0);
+    fcntl((int)lis, F_SETFL, fcntl((int)lis, F_GETFL) | O_NONBLOCK);
+    int acc = accept((int)lis, NULL, NULL);
+    EXPECT_LT(acc, 0);
+    if (acc >= 0) close(acc);
+    char got[16];
+    EXPECT_LT(recv((int)sp, got, sizeof got, MSG_DONTWAIT), 1);
+    ASSERT_EQ(send((int)rp, "LATE", 4, MSG_NOSIGNAL), 4);
+    usleep(20000);
+    for (int i = 0; i < 4; i++) (void)kl_event_ctx_run(&ctx, 16, 2);
+    EXPECT_EQ(rbuf[0], 0);                             /* the receive buffer was never written */
+    EXPECT_EQ(recv((int)re, got, sizeof got, MSG_DONTWAIT), 4);   /* the data still waits */
+
+    kl_event_ctx_free(&ctx);
+    kl_sockdef_close(cs); kl_sockdef_close(lis);
+    kl_sockdef_close(re); kl_sockdef_close(rp); kl_sockdef_close(se); kl_sockdef_close(sp);
+}
+
+/* The same, in each order a cancel can meet its op's queued request: the cancel finds an SQE for
+ * itself; the cancel finds none (it is recorded and posted by the next drain); and the cancel finds
+ * the submission queue full, so taking its SQE submits the queue first. In each, the request is never
+ * submitted, nothing reaches the peer, and the loop goes on. */
+static int ord_listener(KlSocketHandle *lis, KlSockAddr *bound) {
+    *lis = kl_sockdef_socket(AF_INET, SOCK_STREAM, 0);
+    if (!kl_handle_valid(*lis)) return -1;
+    uint8_t lo[4] = { 127, 0, 0, 1 };
+    KlSockAddr addr;
+    kl_sockaddr_from_ipv4(&addr, lo, 0);
+    if (kl_sockdef_bind(*lis, &addr) < 0 || kl_sockdef_listen(*lis, 64) < 0 ||
+        kl_sockdef_get_local_addr(*lis, bound) < 0)
+        return -1;
+    fcntl((int)*lis, F_SETFL, fcntl((int)*lis, F_GETFL) | O_NONBLOCK);
+    return 0;
+}
+static int ord_reached(KlSocketHandle lis, KlSocketHandle cs) {
+    struct sockaddr_storage pa;
+    socklen_t pl = sizeof pa;
+    int n = getpeername((int)cs, (struct sockaddr *)&pa, &pl) == 0;
+    int acc;
+    while ((acc = accept((int)lis, NULL, NULL)) >= 0) { n++; close(acc); }
+    return n;
+}
+UTEST(iouring_sqe_fail, queued_request_stays_unsubmitted_in_every_cancel_ordering) {
+    signal(SIGPIPE, SIG_IGN);
+    KlAllocator a = kl_allocator_default();
+    KlEventCtx ctx;
+    ASSERT_EQ(kl_event_ctx_init(&ctx, &a), 0);
+    if (!(kl_event_caps(&ctx.loop) & KL_EVENT_CAP_COMPLETION)) { kl_event_ctx_free(&ctx); return; }
+    ctx.comp_conn_dispatch = ub_dispatch;
+    KlSocketHandle lis1, lis2, lis3;                 /* one listener per ordering */
+    KlSockAddr b1, b2, b3;
+    ASSERT_EQ(ord_listener(&lis1, &b1), 0);
+    ASSERT_EQ(ord_listener(&lis2, &b2), 0);
+    ASSERT_EQ(ord_listener(&lis3, &b3), 0);
+
+    /* 1. The cancel finds an SQE: it is queued in the same batch the request would have gone in. */
+    (void)kl_event_ctx_run(&ctx, 16, 0);
+    KlSocketHandle c1 = kl_sockdef_socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_EQ(kl_comp_post_connect(&ctx, c1, &b1, NULL), 0);
+    kl_comp_cancel(&ctx, c1);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_CONNECT), 0);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_ASYNC_CANCEL), 1);
+
+    /* 2. The cancel finds no SQE: nothing is queued for it now, and the request is still never
+     * submitted, neither by the drain that posts the cancel nor later. */
+    (void)kl_event_ctx_run(&ctx, 16, 0);
+    KlSocketHandle c2 = kl_sockdef_socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_EQ(kl_comp_post_connect(&ctx, c2, &b2, NULL), 0);
+    kl_iou_test_fail_next_sqe(&ctx, 1);
+    kl_comp_cancel(&ctx, c2);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_CONNECT), 0);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_ASYNC_CANCEL), 0);
+
+    /* 3. The cancel finds the queue full: taking its SQE submits what is queued first. */
+    (void)kl_event_ctx_run(&ctx, 16, 0);
+    KlSocketHandle re, rp;
+    ASSERT_EQ(make_pair(&re, &rp), 0);
+    KlStream rs;
+    memset(&rs, 0, sizeof rs); rs.fd = re; rs.ctx = &ctx; rs.alloc = &a;
+    KlSocketHandle c3 = kl_sockdef_socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_EQ(kl_comp_post_connect(&ctx, c3, &b3, NULL), 0);
+    static char fill[2048][8];
+    int filled = 0;
+    while (filled < 2048 && kl_iou_test_unconsumed(&ctx, -1) < 1024) {
+        ASSERT_EQ(kl_comp_post_recv_raw(&rs, fill[filled], sizeof fill[filled]), 0);
+        filled++;
+    }
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, -1), 1024);   /* the queue is full */
+    kl_comp_cancel(&ctx, c3);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_CONNECT), 0);
+    EXPECT_LT(kl_iou_test_unconsumed(&ctx, -1), 1024);  /* the queue was submitted to make room */
+
+    for (int i = 0; i < 20; i++) (void)kl_event_ctx_run(&ctx, 64, 2);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_CONNECT), 0);
+    EXPECT_EQ(ord_reached(lis1, c1), 0);
+    EXPECT_EQ(ord_reached(lis2, c2), 0);
+    EXPECT_EQ(ord_reached(lis3, c3), 0);
+
+    kl_comp_cancel(&ctx, re);
+    for (int i = 0; i < 20; i++) (void)kl_event_ctx_run(&ctx, 64, 2);
+    kl_event_ctx_free(&ctx);
+    kl_sockdef_close(c1); kl_sockdef_close(c2); kl_sockdef_close(c3);
+    kl_sockdef_close(re); kl_sockdef_close(rp);
+    kl_sockdef_close(lis1); kl_sockdef_close(lis2); kl_sockdef_close(lis3);
+}
+
+/* A cancelled op whose request never ran completes as failed, whatever the request that replaced it
+ * would otherwise report: an accept hands out no descriptor, and a datagram receive and send report
+ * no success. */
+static int cf_udp(KlSockAddr *bound) {
+    int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (s < 0) return -1;
+    struct sockaddr_in in;
+    memset(&in, 0, sizeof in);
+    in.sin_family = AF_INET;
+    in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t l = sizeof in;
+    if (bind(s, (struct sockaddr *)&in, sizeof in) < 0 ||
+        getsockname(s, (struct sockaddr *)&in, &l) < 0) { close(s); return -1; }
+    fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+    uint8_t lo[4] = { 127, 0, 0, 1 };
+    kl_sockaddr_from_ipv4(bound, lo, ntohs(in.sin_port));
+    return s;
+}
+UTEST(iouring_sqe_fail, cancelled_unsubmitted_ops_complete_as_failed) {
+    KlAllocator a = kl_allocator_default();
+    KlEventCtx ctx;
+    ASSERT_EQ(kl_event_ctx_init(&ctx, &a), 0);
+    if (!(kl_event_caps(&ctx.loop) & KL_EVENT_CAP_COMPLETION)) { kl_event_ctx_free(&ctx); return; }
+    KlCompletionEvent evs[16];
+    (void)kl_comp_drain(&ctx, evs, 16, 0);
+
+    /* An accept on a listening socket. */
+    KlSocketHandle lis = kl_sockdef_socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_TRUE(kl_handle_valid(lis));
+    uint8_t lo[4] = { 127, 0, 0, 1 };
+    KlSockAddr addr;
+    kl_sockaddr_from_ipv4(&addr, lo, 0);
+    ASSERT_EQ(kl_sockdef_bind(lis, &addr), 0);
+    ASSERT_EQ(kl_sockdef_listen(lis, 8), 0);
+    ASSERT_TRUE(kl_comp_prime_accepts_raw(&ctx, lis) >= 0);
+    ASSERT_EQ(kl_comp_post_accept_raw(&ctx), 0);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_ACCEPT), 1);
+    kl_comp_cancel(&ctx, lis);
+    EXPECT_EQ(kl_iou_test_unconsumed(&ctx, IORING_OP_ACCEPT), 0);
+    int accepts = 0, accept_ok = 0;
+    for (int k = 0; k < 20 && !accepts; k++) {
+        int n = kl_comp_drain(&ctx, evs, 16, 5);
+        for (int e = 0; e < n; e++)
+            if (evs[e].kind == KL_COMP_ACCEPT) { accepts++; accept_ok += evs[e].ok; }
+    }
+    EXPECT_EQ(accepts, 1);                             /* it completed */
+    EXPECT_EQ(accept_ok, 0);                           /* as failed: no descriptor handed out */
+
+    /* A datagram receive and send on one socket. */
+    if (kl_comp_dgram_available(&ctx)) {
+        KlSockAddr self;
+        int s = cf_udp(&self);
+        ASSERT_TRUE(s >= 0);
+        KlCompLife *life = kl_comp_life_create(&a, &ctx, NULL, NULL, NULL);
+        ASSERT_TRUE(life != NULL);
+        static char rbuf[64];
+        memset(rbuf, 0, sizeof rbuf);
+        kl_comp_life_retain(life);
+        KlDgramRecvOp rop = { .fd = (KlSocketHandle)s, .buf = rbuf, .cap = sizeof rbuf,
+                              .capture = 0, .life = life };
+        ASSERT_EQ(kl_comp_post_dgram_recv(&ctx, &rop), 0);
+        kl_comp_life_retain(life);
+        KlDgramSendOp sop = { .fd = (KlSocketHandle)s, .data = "SELF", .len = 4, .dest = &self,
+                              .src = NULL, .tos = -1, .life = life };
+        ASSERT_EQ(kl_comp_post_dgram_send(&ctx, &sop), 0);
+        (void)kl_comp_cancel_dgram(&ctx, life, KL_DGRAM_OP_SEND);
+        (void)kl_comp_cancel_dgram(&ctx, life, KL_DGRAM_OP_RECV);
+        EXPECT_EQ(kl_iou_test_unconsumed(&ctx, -1), 0);
+        int seen = 0, seen_ok = 0;
+        for (int k = 0; k < 20 && seen < 2; k++) {
+            int n = kl_comp_drain(&ctx, evs, 16, 5);
+            for (int e = 0; e < n; e++)
+                if (evs[e].kind == KL_COMP_DGRAM_SEND || evs[e].kind == KL_COMP_DGRAM_RECV) {
+                    seen++;
+                    seen_ok += evs[e].ok;
+                    if (evs[e].life && !evs[e].retain_life) kl_comp_life_release(evs[e].life);
+                }
+        }
+        EXPECT_EQ(seen, 2);                            /* both completed */
+        EXPECT_EQ(seen_ok, 0);                         /* as failed */
+        EXPECT_EQ(rbuf[0], 0);
+        char got[16];
+        EXPECT_LT(recv(s, got, sizeof got, MSG_DONTWAIT), 1);   /* nothing was sent */
+        close(s);
+        kl_comp_life_release(life);
+    }
+    kl_event_ctx_free(&ctx);
+    kl_sockdef_close(lis);
 }
 
 UTEST_MAIN()

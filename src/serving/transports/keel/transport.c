@@ -8,8 +8,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <limits.h>
-#if KL_VERSION_NUMBER != 30600
-#error "This adapter is qualified against pinned Keel 3.6.0"
+#if KL_VERSION_NUMBER != 30609
+#error "This adapter is qualified against pinned Keel 3.6.9"
 #endif
 #include <string.h>
 
@@ -342,7 +342,7 @@ static void jb_keel_destroy(jb_transport **pointer) {
 static jb_transport_status jb_keel_create(const jb_transport_config *c, jb_transport **out) {
     if (out)
         *out = NULL;
-    if (strcmp(kl_version(), "3.6.0"))
+    if (strcmp(kl_version(), "3.6.9"))
         return JB_TRANSPORT_ERROR;
     if (!c || !out || c->struct_size != sizeof *c || !c->bind_address ||
         (strcmp(c->bind_address, "127.0.0.1") && strcmp(c->bind_address, "::1")) || !c->now_ns ||
@@ -526,7 +526,7 @@ const jb_transport_api_v1 *jb_transport_keel_api(void) {
                                             .major = 1,
                                             .minor = 0,
                                             .backend = "artalis.keel",
-                                            .version = "3.6.0",
+                                            .version = "3.6.9",
                                             .create = jb_keel_create,
                                             .run = jb_keel_run,
                                             .port = jb_keel_port,

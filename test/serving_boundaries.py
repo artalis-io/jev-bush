@@ -19,7 +19,7 @@ import check_shared_components as shared
 class BoundaryTests(unittest.TestCase):
     def test_current_tree(self):
         self.assertGreater(boundaries.verify(ROOT), 1)
-        self.assertEqual(dependencies.verify(ROOT)[0][1], '3.6.0')
+        self.assertEqual(dependencies.verify(ROOT)[0][1], '3.6.9')
 
     def test_concrete_network_concepts_are_rejected_above_adapter(self):
         for changed, injected in [('src/serving/http/server.c', '\nKlHttpResponse *jb_bad;\n'),

@@ -263,9 +263,46 @@ void kl_async_sweep_deadlines(KlHttpServer *s, uint64_t now) {
 
 /* ── KlAsyncOp ─────────────────────────────────────────────────────── */
 
+/* @p c is one of @p s's pool slots (compared as addresses, never dereferenced otherwise). */
+static int async_server_owns(const KlHttpServer *s, const KlHttpConn *c) {
+    if (!s->pool.conns || s->pool.capacity <= 0) return 0;
+    uintptr_t base = (uintptr_t)s->pool.conns, at = (uintptr_t)c;
+    if (at < base) return 0;
+    uintptr_t off = at - base;
+    return off % sizeof(KlHttpConn) == 0 && off / sizeof(KlHttpConn) < (uintptr_t)s->pool.capacity;
+}
+
+/* @p op is pending on this server: still on its list of active ops. */
+static int async_op_pending(const KlHttpServer *s, const KlAsyncOp *op) {
+    for (const KlAsyncOp *o = s->async_ops; o; o = o->next)
+        if (o == op) return 1;
+    return 0;
+}
+
 int kl_async_suspend(KlHttpServer *s, KlHttpConn *conn, KlAsyncOp *op) {
+    /* Every refusal comes before any state changes. */
     if (!s || !conn || !op) return -1;
-    if (conn->state == KL_HTTP_CONN_SUSPENDED) return -1;
+    if (!async_server_owns(s, conn)) return -1;     /* not one of this server's connections */
+    /* Only while the connection is handling a request: the handler (PROCESSING), or, on a streaming
+     * route, a body reader's callback or a resume awaiting the body (READING_BODY). Only the
+     * streaming body paths look for a suspension after a body callback; on a plain route the dispatch
+     * goes on to the handler (or the refusal's answer) and answers the request while the op stays
+     * pending, and its later complete would act on whatever the connection does next. Between
+     * requests, sending, draining, closed or already suspended, there is no request to suspend. */
+    if (conn->state != KL_HTTP_CONN_PROCESSING &&
+        !(conn->state == KL_HTTP_CONN_READING_BODY && conn->route && conn->route->streaming_handler))
+        return -1;
+    /* And only from inside a frame that drives this connection: the same authority as the request
+     * writers (kl_http_conn_in_driving_frame, read by request_writer_conn too). Outside every
+     * driving frame nothing that drives the connection sees the suspension or the resume: a
+     * streaming route waiting for its body or its answer is between reads, when timers, watchers,
+     * done_fns and other connections' frames run. The one exception is kl_http_server_free's cancel
+     * pass (free_cancel_pass): its terminal callbacks run outside every frame, the loop runs no
+     * further tick, and the same pass cancels a suspension started there. */
+    if (!kl_http_conn_in_driving_frame(conn) && !conn->free_cancel_pass) return -1;
+    /* An op still pending (on this server's list) is not started again: relinking it would corrupt
+     * the list and leave its first connection parked with no terminal. */
+    if (async_op_pending(s, op)) return -1;
 
     /* Remove client FD from event loop */
     kl_event_del(&s->ev.loop, conn->stream.fd);
@@ -308,17 +345,16 @@ static KlHttpConn *async_retire(KlHttpServer *s, KlAsyncOp *op) {
     return conn;
 }
 
-/* Register a resumed connection's fd for `mask`. A nested complete inside on_resume may already
- * have registered it, and epoll refuses a second add: modify it instead. An add for no interest
- * (a paused body read) need not clear what that nested complete registered (on kqueue it is an
- * empty change list, leaving READ enabled), so set it explicitly with a modify as well. 0, or -1
- * if neither worked. */
+/* Register a resumed connection's fd for exactly `mask`: an add, then a modify. The add may land on
+ * a registration made while the op ran: a nested complete inside on_resume, or an on_resume that
+ * resumed the body read, registers the fd again. epoll refuses that second add; kqueue takes it in
+ * place without enabling a filter the earlier registration disabled (WRITE, after a READ-only
+ * registration), and an add for no interest (a paused body read) is an empty change list there,
+ * leaving READ enabled. The modify enables and disables each filter as asked. poll and select
+ * update in place either way. One extra call per re-arm on a readiness loop, never per I/O; a
+ * completion loop does not come here. 0, or -1 if the modify failed. */
 static int async_rearm(KlHttpServer *s, KlHttpConn *conn, KlEventMask mask) {
-    if (kl_event_add(&s->ev.loop, conn->stream.fd, mask, &conn->stream) == 0) {
-        if (mask == 0)
-            return kl_event_mod(&s->ev.loop, conn->stream.fd, mask, &conn->stream);
-        return 0;
-    }
+    (void)kl_event_add(&s->ev.loop, conn->stream.fd, mask, &conn->stream);
     return kl_event_mod(&s->ev.loop, conn->stream.fd, mask, &conn->stream);
 }
 
@@ -352,15 +388,29 @@ void kl_async_complete(KlHttpServer *s, KlAsyncOp *op) {
 
     /* Call the resume callback. It is a frame driving this connection: an op it starts and ends
      * at once (a cancel because the work could not be started) is left to this function. */
+    conn->await_refused = 0;   /* what this resume asks for (kl_http_conn_answer_refused_body) */
     if (op->on_resume) {
-        conn->dispatch_depth++;
+        KlHttpConn *outer = kl_http_conn_frame_enter(conn);
         op->on_resume(op, op->user_data);
-        conn->dispatch_depth--;
+        kl_http_conn_frame_leave(conn, outer);
     }
 
     /* If the handler suspended again, a new op is active, nothing to do */
     if (conn->state == KL_HTTP_CONN_SUSPENDED)
         return;
+
+    /* A resume that awaited the body whose on_complete is owed (the on_data that ended the body
+     * suspended): that on_complete runs now, after on_resume and before the refused-body fallback
+     * below, so an answer it selects is the one sent. Not inside a frame already driving the
+     * connection (it delivers it when it returns), and not ahead of kept body bytes (the drive feeds
+     * those first, then delivers it). */
+    if (conn->state == KL_HTTP_CONN_READING_BODY && conn->dispatch_depth == 0 && !conn->body_kept)
+        (void)kl_http_conn_deliver_owed(conn);
+
+    /* A body the server refused while the request was suspended, or before: a resume that asked for
+     * it (refused) and built no answer gets the refusal's own status, not an empty 200. */
+    if (conn->state == KL_HTTP_CONN_PROCESSING)
+        kl_http_conn_answer_refused_body(conn);
 
     /* Default the post-resume state the same way conn_process() defaults it after a
      * synchronous handler returns: a resume that only built the response (the common
@@ -403,10 +453,24 @@ void kl_async_complete(KlHttpServer *s, KlAsyncOp *op) {
     }
 
     /* Handler completed: re-register FD and drive state machine */
+    kl_async_drive_readiness(s, conn, 0);
+}
+
+/* Register for `mask` a connection being driven: a suspended one was taken out of the loop
+ * (async_rearm); one still registered (a paused body read, with no interest) is modified, since an
+ * add does not re-enable a filter the pause disabled on kqueue. */
+static int async_drive_arm(KlHttpServer *s, KlHttpConn *conn, KlEventMask mask, int registered) {
+    if (registered && kl_event_mod(&s->ev.loop, conn->stream.fd, mask, &conn->stream) == 0)
+        return 0;
+    return async_rearm(s, conn, mask);
+}
+
+void kl_async_drive_readiness(KlHttpServer *s, KlHttpConn *conn, int registered) {
     KlHttpConnState new_state = conn->state;
 
-    /* Resumed into the body phase (kl_http_request_await_body): the body bytes kept across the
-     * suspend go to the body core first; they may finish the body, or end the request. */
+    /* Resumed into the body phase (kl_http_request_await_body), or a paused body read resumed: the
+     * body bytes kept across the suspend or the pause go to the body core first; they may finish
+     * the body, or end the request. */
     if (new_state == KL_HTTP_CONN_READING_BODY)
         new_state = kl_http_conn_resume_body(conn);
 
@@ -428,7 +492,7 @@ void kl_async_complete(KlHttpServer *s, KlAsyncOp *op) {
      * what DRAINING did before it was added). */
     switch (new_state) {
     case KL_HTTP_CONN_SENDING:
-        if (async_rearm(s, conn, KL_EVENT_WRITE) < 0)
+        if (async_drive_arm(s, conn, KL_EVENT_WRITE, registered) < 0)
             async_release(s, conn);
         break;
     case KL_HTTP_CONN_DRAINING:
@@ -436,18 +500,18 @@ void kl_async_complete(KlHttpServer *s, KlAsyncOp *op) {
          * input still unread (#278). Arm READ so each readable tick discards one bounded chunk,
          * exactly as the main readiness transition does; the idle sweep enforces the byte and time
          * bounds and releases. */
-        if (async_rearm(s, conn, KL_EVENT_READ) < 0)
+        if (async_drive_arm(s, conn, KL_EVENT_READ, registered) < 0)
             async_release(s, conn);
         break;
     case KL_HTTP_CONN_READING:
-        if (async_rearm(s, conn, KL_EVENT_READ) < 0)
+        if (async_drive_arm(s, conn, KL_EVENT_READ, registered) < 0)
             async_release(s, conn);
         break;
     case KL_HTTP_CONN_READING_BODY:
         /* The resume awaits (more of) the body: read on, as the main readiness transition does.
          * A paused body read (kl_http_request_pause_body) is registered with no interest, so the
-         * resume's kl_event_mod finds it. */
-        if (async_rearm(s, conn, conn->stream.read_paused ? 0 : KL_EVENT_READ) < 0)
+         * resume's kl_event_mod finds it; so is a body that is already complete. */
+        if (async_drive_arm(s, conn, kl_http_conn_body_read_stopped(conn) ? 0 : KL_EVENT_READ, registered) < 0)
             async_release(s, conn);
         break;
     case KL_HTTP_CONN_SUSPENDED:

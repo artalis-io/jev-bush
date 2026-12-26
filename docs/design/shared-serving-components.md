@@ -21,7 +21,7 @@ path, commit, class and the upstream file's SHA-256, plus the divergence.
 copy to name its source in its header and every file claiming to be a copy to
 be registered; `--upstream PATH` re-checks the upstream hashes against an
 Inkleberry checkout. Vendored dependencies stay pinned per file in
-`config/serving-dependencies.json` (byte-identical to Inkleberry's).
+`config/serving-dependencies.json` (Inkleberry 20e5987 without the vision-only stb_image dependency).
 
 ## Copy rules
 
@@ -49,10 +49,10 @@ Inkleberry checkout. Vendored dependencies stay pinned per file in
 | Component | Inkleberry source | Class | Coupling to remove before sharing | Jev Bush changes on copy |
 | --- | --- | --- | --- | --- |
 | Transport contract | `include/serving/ifn_transport.h` | Verbatim | Depends only on `ifn_infer_bytes` and `ifn_infer_allocator` from `ifn_infer.h`. Move those two types into a small shared `*_common.h` | None |
-| Keel transport adapter | `src/serving/transports/keel/{transport.c,deadline.h}`, `include/serving/ifn_transport_keel.h` | Verbatim | Same two types | None |
-| Keel 3.6.0 vendor tree | `vendor/keel` (tag `v3.6.0`, commit `bedc7c63`) | Verbatim | Already a separate pinned dependency | Same pin and per-file hashes |
+| Keel transport adapter | `src/serving/transports/keel/{transport.c,deadline.h}`, `include/serving/ifn_transport_keel.h` | Verbatim | Same two types | Jev Bush checks for Keel 3.6.9 |
+| Keel 3.6.0 vendor tree | `vendor/keel` (tag `v3.6.0`, commit `bedc7c63`) | Verbatim | Already a separate pinned dependency | Jev Bush now pins v3.6.9 (f3dc96c5) with updated per-file hashes |
 | yyjson vendor | `vendor/yyjson` | Verbatim | None | Used by serving only. The library keeps `src/core/json.c` |
-| Dependency pin manifest + checker | `config/serving-dependencies.json`, `tools/check_serving_dependencies.py` | Verbatim | Paths | None |
+| Dependency pin manifest + checker | `config/serving-dependencies.json`, `tools/check_serving_dependencies.py` | Adapted | Paths | Omit stb_image from the serving manifest |
 | Serving license install | `vendor/serving-licenses`, `install-serving-http` rule | Verbatim | Install prefix name | `share/jev-bush/serving-licenses` |
 | Lifecycle core | `src/serving/core.c`, `include/serving/ifn_serving.h` | Adapted | Typed against `ifn_infer_api_v1`, `ifn_infer_input_v1` and token counters. A shared version needs an opaque payload plus a provider-neutral run/cancel/emit contract | Remove throughput/cohort/refill/prefill-slice/execution-profile paths. Rename token counters to generic units (inputs/decisions). Keep admission, quotas, queue deadline, cancel, retire, ring, metrics, notify/ack |
 | HTTP coordinator | `src/serving/http/server.c`, `include/serving/ifn_http.h` | Adapted | Route table, auth, health/ready/live, metrics rendering, error/observation records, pump/stall/shutdown are generic. Chat parsing, SSE framing, tool chunks, `/tokenize` are Inkling-specific | Keep the generic skeleton. Replace parse/final with OpenJev `/v1/systemone` and `/v1/decisions` request/response JSON. Replace the error body with OpenJev's `detail` format. Add the `Server-Timing` and `x-typesafe-request-id` headers. No SSE, no tools, no `/tokenize` |
