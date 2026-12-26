@@ -138,6 +138,7 @@ typedef struct KlIouOp {
     int            aborted;               /* cancelled (idle timeout): deliver as error */
     int            cancel_unsent;         /* aborted, but no SQE was free for its ASYNC_CANCEL:
                                            * re-posted at the next drain (iou_post_unsent_cancels) */
+    int            neutered;              /* its unconsumed SQE became a NOP: its CQE's res is the NOP's */
 } KlIouOp;
 
 /* A registered readiness watch. Armed as a single-shot POLL_ADD; re-armed on each
@@ -235,7 +236,47 @@ void kl_iou_test_submit_skip_next(struct KlEventCtx *ctx, int rc) {
     KlIouState *st = ctx->loop._backend;
     st->test_submit_skip_rc = rc;
 }
+/* Test-only: how many requests the kernel has not consumed yet are of `opcode`; with `opcode` < 0,
+ * of any opcode that names a descriptor (all but NOP, ASYNC_CANCEL and POLL_REMOVE). */
+int kl_iou_test_unconsumed(struct KlEventCtx *ctx, int opcode) {
+    KlIouState *st = ctx->loop._backend;
+    struct io_uring_sq *sq = &st->ring.sq;
+    int n = 0;
+    for (unsigned i = io_uring_smp_load_acquire(sq->khead); i != sq->sqe_tail; i++) {
+        unsigned op = sq->sqes[i & *sq->kring_mask].opcode;
+        if (opcode >= 0 ? op == (unsigned)opcode
+                        : (op != IORING_OP_NOP && op != IORING_OP_ASYNC_CANCEL &&
+                           op != IORING_OP_POLL_REMOVE))
+            n++;
+    }
+    return n;
+}
 #endif
+
+/* SQEs the kernel has not consumed yet: queued after the last submit, or flushed to the ring by a
+ * submit that took only part of it (there is no SQ polling thread, so nothing consumes them until the
+ * next io_uring_enter). A cancel (iou_comp_cancel, iou_comp_cancel_dgram) rewrites the request of the
+ * op it cancels as a NOP that keeps its user_data, since its caller may close the descriptor before
+ * the next drain submits the queue: the op then completes on the NOP's CQE without touching any
+ * descriptor. The op is marked, so that CQE's 0 is never read as the op's own result: a drained
+ * neutered op completes as cancelled. A cancel names its target by user_data and stays. */
+static void iou_neuter_unconsumed(KlIouState *st, KlIouOp *op) {
+    struct io_uring_sq *sq = &st->ring.sq;
+    unsigned head = io_uring_smp_load_acquire(sq->khead);
+    for (unsigned i = head; i != sq->sqe_tail; i++) {
+        struct io_uring_sqe *sqe = &sq->sqes[i & *sq->kring_mask];
+        __u64 ud = sqe->user_data;
+        if (ud != (__u64)(uintptr_t)op) continue;
+        if (sqe->opcode == IORING_OP_ASYNC_CANCEL || sqe->opcode == IORING_OP_POLL_REMOVE ||
+            sqe->opcode == IORING_OP_NOP)
+            continue;
+        io_uring_prep_nop(sqe);
+        sqe->flags = 0;                             /* no link, drain, fixed-file or skip flag left */
+        sqe->rw_flags = 0;
+        sqe->user_data = ud;
+        op->neutered = 1;
+    }
+}
 
 static unsigned iou_poll_mask(KlEventMask mask) {
     unsigned e = 0;
@@ -292,6 +333,10 @@ int kl_event_init_builtin(KlEventLoop *loop) {
     memset(st, 0, sizeof(*st));
     st->alloc = loop->alloc;
     st->listen_fd = KL_INVALID_SOCKET;
+    /* No SQPOLL, and no request is queued with IOSQE_ASYNC, a link or a drain: every request is issued
+     * inline by the io_uring_enter that submits it, which is when the kernel resolves its descriptor.
+     * Rewriting an unconsumed SQE before that enter (iou_neuter_unconsumed) therefore keeps the
+     * descriptor from ever being resolved. */
     if (io_uring_queue_init(KL_IOU_RING_SIZE, &st->ring, 0) < 0) {
         kl_free(loop->alloc, st, sizeof(*st));
         return -1;
@@ -825,6 +870,10 @@ static int iou_comp_cancel_dgram(struct KlEventCtx *ctx, KlCompLife *life, KlDgr
     for (KlIouOp *o = st->ops; o; o = o->next)
         if (o->life == life && o->type == want && !o->aborted) {
             o->aborted = 1;
+            /* Before any SQE is taken (iou_sqe may submit a full queue): a request of this op the
+             * kernel has not consumed must never run. It becomes a NOP and the op completes as
+             * cancelled; the cancel below then finds nothing, which is harmless. */
+            iou_neuter_unconsumed(st, o);
             struct io_uring_sqe *sqe = iou_sqe(st);
             if (sqe) {
                 io_uring_prep_cancel(sqe, o, 0);
@@ -894,6 +943,11 @@ static void iou_comp_cancel(struct KlEventCtx *ctx, KlSocketHandle fd) {
     for (KlIouOp *o = st->ops; o; o = o->next)
         if (o->fd == fd && !o->aborted) {
             o->aborted = 1;
+            /* Before any SQE is taken (iou_sqe may submit a full queue): a caller may close `fd`
+             * right after this returns, and the next drain would then submit a still-queued request
+             * against whatever socket reuses the number. It becomes a NOP and the op completes as
+             * cancelled; the cancel below then finds nothing, which is harmless. */
+            iou_neuter_unconsumed(st, o);
             struct io_uring_sqe *sqe = iou_sqe(st);
             if (sqe) {
                 io_uring_prep_cancel(sqe, o, 0);
@@ -911,6 +965,9 @@ static void iou_comp_cancel(struct KlEventCtx *ctx, KlSocketHandle fd) {
  * (keep it in-flight, no event). */
 static int iou_complete(KlIouState *st, KlIouOp *op, int res, KlCompletionEvent *ev) {
     memset(ev, 0, sizeof(*ev));
+    /* A neutered op's CQE is a NOP's: the operation never ran. It completes as cancelled, whatever
+     * its type would make of the NOP's 0 (a connect "connected", a splice "socket closed"). */
+    if (op->neutered) { res = -ECANCELED; op->aborted = 1; }
     switch (op->type) {
     case IOU_ACCEPT:
         st->accept_pending = 0;
@@ -1297,3 +1354,10 @@ static const KlCompletionOps iou_completion_ops = {
 };
 
 const KlCompletionOps *kl_comp_ops_builtin(void) { return &iou_completion_ops; }
+
+/* Every object type this file places in memory obtained from a KlAllocator. Kept at the end of
+ * the file, with its include, so no line above moves (line numbers reach the code via assert). */
+#include "alloc_align_internal.h"
+KL_ALLOC_ALIGN_ASSERT_(KlIouOp);
+KL_ALLOC_ALIGN_ASSERT_(KlIouState);
+KL_ALLOC_ALIGN_ASSERT_(KlIouWatch);

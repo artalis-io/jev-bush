@@ -70,7 +70,7 @@ shared-library and profiling configurations on arm64 and x86-64.
 | `src/serving/transports/keel/` | Keel HTTP adapter | The only Keel user |
 | `apps/serve/` | `jb-serve` composition root, options, log sink | The only place for environment, credentials, systemd and threads |
 | `deploy/` | systemd user service, hardening drop-in, environment example, activation | Copied from Inkleberry |
-| `vendor/` | Keel 3.6.0, yyjson 0.13.0, llhttp license | Pinned per file; never edited |
+| `vendor/` | Keel 3.6.9, yyjson 0.13.0, llhttp license | Pinned per file; never edited |
 | `config/serving-dependencies.json`, `config/shared-components.json` | Dependency pins; register of files copied from Inkleberry | Checked in `make generated-check` |
 | `mk/serving.mk` | Serving build, tests, sanitizers, install | Not used on Windows |
 | `test/fixtures/openjev/` | Recorded OpenJev exchanges | Regenerate only with `tools/record_openjev_fixtures.py` |

@@ -29,7 +29,7 @@
       "upstream": "src/serving/transports/keel/transport.c",
       "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
       "upstream_sha256": "3a38b6b1f3629a3dab48017fb669fbfc1eabb70d59d5ee5ac6d60c364d38d913",
-      "divergence": "Responses finished by the tick callback complete in the same turn (an idle keep-alive client waited one 5 ms tick); a request with a body copies its method, path, Content-Type and Authorization at their real size, so a long header reaches the coordinator instead of Keel's bare 415; a cancel that arrives after a response finished, ended and drained (a completion backend's client closing before the next tick) retires it as completed"
+      "divergence": "Responses finished by the tick callback complete in the same turn (an idle keep-alive client waited one 5 ms tick); a request with a body copies its method, path, Content-Type and Authorization at their real size, so a long header reaches the coordinator instead of Keel's bare 415; a cancel that arrives after a response finished, ended and drained (a completion backend's client closing before the next tick) retires it as completed; Keel version checks and metadata now require 3.6.9"
     },
     {
       "path": "src/serving/transports/keel/deadline.h",
@@ -169,11 +169,12 @@
     },
     {
       "path": "config/serving-dependencies.json",
-      "class": "verbatim",
+      "class": "adapted",
       "upstream": "config/serving-dependencies.json",
-      "commit": "23eecb546a0ae92c0f834abe8b33be0f53e1e98d",
-      "upstream_sha256": "8fa154403a5b6eaf4e8f848e107d03538bb061f267919be428dc7a09c18e9699",
-      "divergence": "Byte-identical"
+      "commit": "20e5987f787e57a110ad0bfcbf6eb7335d64c065",
+      "upstream_sha256": "3d8802a16a6a90f24d8f22064222df924b2830f132541aef982c62df280a828b",
+      "divergence": "Omit the vision-only stb_image dependency.",
+      "adapted_sha256": "052f6d8bdcc4cda51daa1f6408f61a32d6ac70e45d819779cafb3c11c67d4256"
     },
     {
       "path": "tools/check_serving_dependencies.py",

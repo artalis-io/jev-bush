@@ -110,18 +110,35 @@ static inline KlHttpConn *kl_http_request_conn(const KlHttpRequest *req) {
  * or later from a watcher/timer/thread-pool completion that drives the sink).
  *
  * Semantics:
+ *  - A pause stops the reader's callbacks at once (since 3.6.2): once on_data has paused, no further
+ *    on_data and no on_complete runs until the read is resumed, also for input already read (the
+ *    later chunks of a chunked body read together, its terminal chunk and trailers). That input is
+ *    kept, in order, and fed to the reader first when the read resumes, before anything more is read.
  *  - Readiness: pause drops READ interest immediately; resume re-arms it. Over TLS, the rest of
- *    the record already decrypted when on_data paused is still delivered (at most one TLS record,
- *    about 16 KiB): the socket would not signal those bytes again, so a pause takes hold at the
- *    record boundary.
+ *    the record already decrypted when on_data paused may still be read off the engine (at most one
+ *    TLS record, about 16 KiB), since the socket would not signal those bytes again; it is kept, not
+ *    delivered, until the resume.
  *  - Completion: pause stops posting the next recv; the one already-submitted recv may still
- *    deliver a final chunk (bounded to ≤1 in flight); resume posts a fresh recv.
+ *    complete (bounded to ≤1 in flight), and what it brings is kept, not delivered, until the
+ *    resume; resume feeds what was kept, then posts a fresh recv.
  *  - Body bytes read with the headers and kept while a streaming-async handler that suspended at
- *    dispatch waited are delivered on a resume that awaits the body even if a pause is in effect:
- *    they are already off the connection, so the pause takes hold after them, as at a TLS record
- *    boundary.
+ *    dispatch waited are fed on the resume that awaits the body, or, if a pause is in effect then,
+ *    when the read is resumed.
  *  - A conn that stays paused is NOT exempt from the idle-read timeout: an indefinitely paused
- *    consumer is eventually timed out (slowloris/backpressure defense).
+ *    consumer is eventually timed out (slowloris/backpressure defense). What a paused connection
+ *    holds is bounded by its read buffer (on a completion loop, plus the one receive already
+ *    posted) for at most read_timeout_ms.
+ *  - A client that leaves while the body is paused is seen as before, per backend: on epoll and
+ *    poll, whose registration reports a reset even with no interest, a reset ends the connection at
+ *    once and the reader gets on_error, then destroy; the end of input (a FIN) is seen only by the
+ *    read deadline, on every backend, as is a reset on kqueue and the completion loops: a 408, and
+ *    the reader gets only destroy.
+ *  - kl_http_request_resume_body called outside a frame that drives the connection (a timer, a
+ *    watcher, a thread pool's done_fn) drives the connection before it returns: within the call it
+ *    may run on_data and on_complete, a plain route's handler, the send of the answer, the reset for
+ *    the next request or the release of the connection, and the reader's destroy. After the call,
+ *    the reader's state and the request may be touched only if the application knows they are still
+ *    alive (e.g. its destroy has not run).
  *  - Pausing before/outside KL_HTTP_CONN_READING_BODY is a no-op-safe state set; resume only re-arms
  *    when a pause is in effect.
  */
@@ -140,8 +157,17 @@ void kl_http_request_resume_body(const KlHttpRequest *req);
  *
  * Call from the streaming-async handler (or its on_data resume) on the event-loop thread. Orthogonal to
  * kl_http_request_pause_body / kl_http_request_resume_body, which are read-side flow control WITHIN the
- * body-reading state; this selects the body-reading state itself. Outside a streaming handler it has no
- * useful effect.
+ * body-reading state; this selects the body-reading state itself. On a route that is not a streaming
+ * route it does nothing: that route's body was read before its handler ran.
+ *
+ * It takes effect only when the innermost frame on the stack drives the request: its handler, a body
+ * reader's callback, an op's on_resume, or a thread that frame handed its execution context to.
+ * Anywhere else (a timer, a watcher, a thread-pool done_fn, a frame of another connection, a request
+ * whose connection has moved on) the call does nothing.
+ * Nor does it once the request's body ended in an error the server found reading it (a chunked framing
+ * or parse error, an on_data that returned -1, a 100 Continue or a copy of the request head that
+ * failed): body processing has ended and that body is not read again (http_body_reader.h). The
+ * request can still be answered.
  */
 void kl_http_request_await_body(const KlHttpRequest *req);
 
@@ -155,6 +181,15 @@ void kl_http_request_await_body(const KlHttpRequest *req);
  * it. Where kl_http_request_await_body says "keep reading", this says "I am done reading; the response I
  * built on kl_http_conn_response() is ready". Call it (on the event-loop thread, from the handler or its
  * on_data resume) after producing the response, including an error response such as 413.
+ *
+ * It takes effect only when the innermost frame on the stack drives the request: its handler, a body
+ * reader's callback, an op's on_resume, or a thread that frame handed its execution context to.
+ * Anywhere else (a timer, a watcher, a thread-pool done_fn, a frame of another connection, a request
+ * whose connection has moved on) the call does nothing. To answer from there, suspend the request
+ * inside one of its frames, while it is still being handled (kl_async_suspend), keep the op, and
+ * complete it from there with kl_async_complete. Up to 3.6.1 this
+ * documentation described suspending from the timer, watcher or done_fn itself and completing at once;
+ * 3.6.2 withdraws that pattern for security reasons, and kl_async_suspend refuses it (async.h).
  *
  * This transitions the connection to sending; it does NOT itself flush, unlike kl_http_response_send
  * (which operates on a KlHttpResponse and writes bytes to the fd). The existing write machinery performs

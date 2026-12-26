@@ -3,10 +3,15 @@
 #include <keel/http_sse.h>
 #include <keel/event_ctx.h>
 #include <keel/socket.h>
+#include <keel/tls.h>
 #include "event_caps.h"   /* kl_event_caps: the loop's drive model decides the stream writer */
 #include "http_response_internal.h"
+#include "http_conn_internal.h"       /* white box: a response embedded in its connection */
+#include "http_internal.h"            /* white box: conn_write / conn_write_all on a marked session */
+#include <keel/http_compress.h>
 #include "net_compat.h"
 #include <string.h>
+#include <stdlib.h>
 #include <fcntl.h>
 #include <errno.h>
 
@@ -442,6 +447,155 @@ UTEST(response, body_copy_returns_minus1_on_alloc_failure) {
 
     /* Restore for cleanup */
     res.alloc = &a;
+    kl_http_response_free(&res);
+}
+
+/* An allocator that fails on request and otherwise uses the default one, so a test can let one
+ * body_copy succeed and make the next one fail on the same response. */
+typedef struct { KlAllocator base; int fail; } SwitchAlloc;
+static void *switch_malloc(void *ctx, size_t size) {
+    SwitchAlloc *s = ctx;
+    return s->fail ? NULL : s->base.malloc(s->base.ctx, size);
+}
+static void *switch_realloc(void *ctx, void *ptr, size_t old, size_t new_size) {
+    SwitchAlloc *s = ctx;
+    return s->fail ? NULL : s->base.realloc(s->base.ctx, ptr, old, new_size);
+}
+static void switch_free(void *ctx, void *ptr, size_t size) {
+    SwitchAlloc *s = ctx;
+    s->base.free(s->base.ctx, ptr, size);
+}
+static KlAllocator switch_alloc(SwitchAlloc *s) {
+    s->base = kl_allocator_default();
+    s->fail = 0;
+    KlAllocator a = { .malloc = switch_malloc, .realloc = switch_realloc, .free = switch_free,
+                      .ctx = s };
+    return a;
+}
+
+/* A failed body_copy leaves the response as it was: the previous owned body, its length, mode and
+ * ownership, and that body is what a send then transmits. */
+UTEST(response, body_copy_failure_keeps_the_previous_owned_body) {
+    SwitchAlloc sa;
+    KlAllocator a = switch_alloc(&sa);
+    KlHttpResponse res;
+    ASSERT_EQ(kl_http_response_init(&res, &a), 0);
+
+    char first[48];
+    memset(first, 'P', sizeof first);
+    ASSERT_EQ(kl_http_response_body_copy(&res, first, sizeof first), 0);
+    const char *body = res.body;
+    char *owned = res.body_owned;
+    size_t owned_size = res.body_owned_size;
+
+    sa.fail = 1;
+    ASSERT_EQ(kl_http_response_body_copy(&res, "replacement", 11), -1);
+    sa.fail = 0;
+
+    EXPECT_EQ(res.body_mode, KL_HTTP_BODY_BUFFER);
+    EXPECT_TRUE(res.body == body);
+    EXPECT_TRUE(res.body_owned == owned);
+    EXPECT_EQ(res.body_owned_size, owned_size);
+    EXPECT_EQ(res.body_len, sizeof first);
+    EXPECT_EQ(memcmp(res.body, first, sizeof first), 0);
+
+    int sv[2];
+    ASSERT_EQ(kl_test_socketpair(sv), 0);
+    res.conn_fd = sv[1];
+    ASSERT_EQ(kl_http_response_send(&res), 0);
+    kl_test_closesock(sv[1]);
+    char buf[1024];
+    size_t got = 0;
+    for (;;) {
+        kl_ssize_t n = kl_test_sockread(sv[0], buf + got, sizeof buf - 1 - got);
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    buf[got] = '\0';
+    kl_test_closesock(sv[0]);
+    EXPECT_TRUE(strstr(buf, "Content-Length: 48\r\n") != NULL);
+    const char *sep = strstr(buf, "\r\n\r\n");
+    ASSERT_TRUE(sep != NULL);
+    EXPECT_EQ(got - (size_t)(sep + 4 - buf), sizeof first);
+    EXPECT_EQ(memcmp(sep + 4, first, sizeof first), 0);
+
+    kl_http_response_free(&res);
+}
+
+/* The same holds for a borrowed body: a failed copy neither drops it nor claims ownership. */
+UTEST(response, body_copy_failure_keeps_a_borrowed_body) {
+    SwitchAlloc sa;
+    KlAllocator a = switch_alloc(&sa);
+    KlHttpResponse res;
+    ASSERT_EQ(kl_http_response_init(&res, &a), 0);
+    static const char lent[] = "borrowed";
+    kl_http_response_body_borrow(&res, lent, sizeof lent - 1);
+
+    sa.fail = 1;
+    ASSERT_EQ(kl_http_response_body_copy(&res, "other", 5), -1);
+    sa.fail = 0;
+    EXPECT_EQ(res.body_mode, KL_HTTP_BODY_BUFFER);
+    EXPECT_TRUE(res.body == lent);
+    EXPECT_EQ(res.body_len, sizeof lent - 1);
+    EXPECT_TRUE(res.body_owned == NULL);
+    EXPECT_EQ(res.body_owned_size, (size_t)0);
+
+    /* And a response with no body yet keeps none. */
+    KlHttpResponse empty;
+    ASSERT_EQ(kl_http_response_init(&empty, &a), 0);
+    sa.fail = 1;
+    ASSERT_EQ(kl_http_response_body_copy(&empty, "other", 5), -1);
+    sa.fail = 0;
+    EXPECT_EQ(empty.body_mode, KL_HTTP_BODY_NONE);
+    EXPECT_TRUE(empty.body_owned == NULL);
+    EXPECT_EQ(empty.body_len, (size_t)0);
+
+    kl_http_response_free(&empty);
+    kl_http_response_free(&res);
+}
+
+/* The source may lie inside the body the response already owns: it is copied before that body
+ * is freed. */
+UTEST(response, body_copy_from_the_current_owned_body) {
+    KlAllocator a = kl_allocator_default();
+    KlHttpResponse res;
+    ASSERT_EQ(kl_http_response_init(&res, &a), 0);
+    ASSERT_EQ(kl_http_response_body_copy(&res, "0123456789", 10), 0);
+    ASSERT_EQ(kl_http_response_body_copy(&res, res.body + 3, 4), 0);
+    EXPECT_EQ(res.body_len, (size_t)4);
+    EXPECT_EQ(memcmp(res.body, "3456", 4), 0);
+    EXPECT_TRUE(res.body == res.body_owned);
+
+    /* A large owned body (above typical mmap thresholds), copied from an offset into itself. */
+    enum { BIG = 200000, OFF = 10, SUB = 150000 };
+    char *big = malloc(BIG);
+    ASSERT_TRUE(big != NULL);
+    for (size_t i = 0; i < BIG; i++) big[i] = (char)('a' + (i % 26));
+    ASSERT_EQ(kl_http_response_body_copy(&res, big, BIG), 0);
+    ASSERT_EQ(kl_http_response_body_copy(&res, res.body + OFF, SUB), 0);
+    EXPECT_EQ(res.body_len, (size_t)SUB);
+    EXPECT_EQ(memcmp(res.body, big + OFF, SUB), 0);
+    free(big);
+    kl_http_response_free(&res);
+}
+
+/* Length 0 sets an empty body (NULL data allowed) and frees an owned one; NULL with a length is
+ * refused and changes nothing. */
+UTEST(response, body_copy_empty_and_null_semantics) {
+    KlAllocator a = kl_allocator_default();
+    KlHttpResponse res;
+    ASSERT_EQ(kl_http_response_init(&res, &a), 0);
+    ASSERT_EQ(kl_http_response_body_copy(&res, "abc", 3), 0);
+    const char *body = res.body;
+    ASSERT_EQ(kl_http_response_body_copy(&res, NULL, 3), -1);
+    EXPECT_TRUE(res.body == body);
+    EXPECT_EQ(res.body_len, (size_t)3);
+    ASSERT_EQ(kl_http_response_body_copy(&res, NULL, 0), 0);
+    EXPECT_EQ(res.body_mode, KL_HTTP_BODY_BUFFER);
+    EXPECT_EQ(res.body_len, (size_t)0);
+    EXPECT_TRUE(res.body != NULL);
+    EXPECT_TRUE(res.body_owned == NULL);
+    EXPECT_EQ(res.body_owned_size, (size_t)0);
     kl_http_response_free(&res);
 }
 
@@ -1314,5 +1468,758 @@ UTEST(stream_termination, a_first_begin_and_a_head_begin_still_work) {
     EXPECT_EQ(kl_http_sse_begin(&t.res, &sse), -1);
     kl_http_response_free(&t.res);
 }
+
+/* ── A file body's descriptor ─────────────────────────────────────────────────────────────────
+ * kl_http_response_file hands the descriptor to the response. When another body replaces the file
+ * body (another file, borrow, copy, json, error, compress), the response closes it there, once; a
+ * re-set of the descriptor it already holds keeps it. A setter that fails takes
+ * nothing and closes nothing. "Once" is checked with a sentinel: as soon as the descriptor is seen
+ * closed, a file of another size is put on that very number, so any later close of the number
+ * (by the reset or the free) would close the sentinel instead. */
+#if defined(_WIN32)
+#include <io.h>
+#include <sys/stat.h>
+#define FO_OPEN(p) _open((p), _O_RDONLY | _O_BINARY)
+#define FO_CLOSE(fd) _close(fd)
+#define FO_DUP2(a, b) _dup2((a), (b))
+typedef struct _stat FoStat;
+#define FO_FSTAT(fd, st) _fstat((fd), (st))
+#else
+#include <unistd.h>
+#include <sys/stat.h>
+#define FO_OPEN(p) open((p), O_RDONLY | O_CLOEXEC)
+#define FO_CLOSE(fd) close(fd)
+#define FO_DUP2(a, b) dup2((a), (b))
+typedef struct stat FoStat;
+#define FO_FSTAT(fd, st) fstat((fd), (st))
+#endif
+
+#define FO_A_BODY "file-A-body"              /* the replaced file */
+#define FO_B_BODY "file-B-body-longer"       /* the replacing file */
+#define FO_S_BODY "sentinel-on-a-closed-number" /* put on a number the response closed */
+static char g_fo_a[64], g_fo_b[64], g_fo_s[64];
+
+static int fo_write(const char *path, const char *data) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return -1;
+    size_t n = strlen(data);
+    int ok = fwrite(data, 1, n, f) == n;
+    return fclose(f) == 0 && ok ? 0 : -1;
+}
+static int fo_files(void) {
+    unsigned r = (unsigned)rand();
+    snprintf(g_fo_a, sizeof g_fo_a, "keel_fo_a_%u.tmp", r);
+    snprintf(g_fo_b, sizeof g_fo_b, "keel_fo_b_%u.tmp", r);
+    snprintf(g_fo_s, sizeof g_fo_s, "keel_fo_s_%u.tmp", r);
+    return fo_write(g_fo_a, FO_A_BODY) == 0 && fo_write(g_fo_b, FO_B_BODY) == 0 &&
+           fo_write(g_fo_s, FO_S_BODY) == 0 ? 0 : -1;
+}
+static void fo_files_remove(void) {
+    remove(g_fo_a);
+    remove(g_fo_b);
+    remove(g_fo_s);
+}
+/* 1 while fd is open on a file of exactly `size` bytes. */
+static int fo_is(int fd, size_t size) {
+    FoStat st;
+    return fd >= 0 && FO_FSTAT(fd, &st) == 0 && (size_t)st.st_size == size;
+}
+#define FO_IS_A(fd) fo_is((fd), sizeof FO_A_BODY - 1)
+#define FO_IS_B(fd) fo_is((fd), sizeof FO_B_BODY - 1)
+#define FO_IS_S(fd) fo_is((fd), sizeof FO_S_BODY - 1)
+/* Put the sentinel on descriptor number `fd`, which is closed now. 1 when it holds the number. */
+static int fo_plant(int fd) {
+    int s = FO_OPEN(g_fo_s);
+    if (s < 0) return 0;
+    if (s == fd) return 1;
+    int ok = FO_DUP2(s, fd) == fd;
+    (void)FO_CLOSE(s);
+    return ok;
+}
+
+/* A codec whose output is its input: never smaller, so the body is sent as it is. */
+static int fo_identity(KlCompress *self, const char *in, size_t n, char **out, size_t *ol,
+                       KlAllocator *a) {
+    (void)self;
+    *out = kl_malloc(a, n);
+    if (!*out) return -1;
+    memcpy(*out, in, n);
+    *ol = n;
+    return 0;
+}
+static int fo_feed(KlCompress *self, const char *d, size_t l, int f,
+                   int (*emit)(void *, const char *, size_t), void *c) {
+    (void)self; (void)f;
+    return l ? emit(c, d, l) : 0;
+}
+static const char *fo_enc(KlCompress *self) { (void)self; return "x-test"; }
+static void fo_destroy(KlCompress *self) { (void)self; }
+static KlCompress g_fo_same_codec = { fo_identity, fo_feed, fo_enc, NULL, fo_destroy, NULL };
+static KlCompress *fo_same_factory(KlCompressCtx *ctx, KlAllocator *a) {
+    (void)ctx; (void)a;
+    return &g_fo_same_codec;
+}
+
+/* A codec whose output is half its input: the compressed body is kept (Content-Encoding set). */
+static int fo_half(KlCompress *self, const char *in, size_t n, char **out, size_t *ol,
+                   KlAllocator *a) {
+    (void)self;
+    size_t m = n / 2 ? n / 2 : 1;
+    *out = kl_malloc(a, m);
+    if (!*out) return -1;
+    memcpy(*out, in, m);
+    *ol = m;
+    return 0;
+}
+static KlCompress g_fo_codec = { fo_half, fo_feed, fo_enc, NULL, fo_destroy, NULL };
+static KlCompress *fo_factory(KlCompressCtx *ctx, KlAllocator *a) {
+    (void)ctx; (void)a;
+    return &g_fo_codec;
+}
+static KlCompress *fo_no_factory(KlCompressCtx *ctx, KlAllocator *a) {
+    (void)ctx; (void)a;
+    return NULL;
+}
+
+enum { RK_FILE, RK_BORROW, RK_EMPTY, RK_COPY, RK_JSON, RK_ERROR, RK_COMPRESS, RK_COMPRESS_PLAIN,
+       RK_COMPRESS_EMPTY, RK_KINDS };
+static const char *const g_fo_names[RK_KINDS] = {
+    "file", "borrow", "empty", "copy", "json", "error", "compress", "compress (kept plain)",
+    "compress (empty)" };
+
+/* Replace the response's body with one of each kind. *fd2 receives the replacing file's
+ * descriptor (RK_FILE only). */
+static int fo_replace(KlHttpResponse *res, int kind, int *fd2) {
+    static const char body[] = "a buffered body, long enough to halve";
+    KlCompressConfig half = { .factory = fo_factory };
+    KlCompressConfig same = { .factory = fo_same_factory };   /* not smaller: sent as it is */
+    *fd2 = -1;
+    switch (kind) {
+    case RK_FILE:
+        *fd2 = FO_OPEN(g_fo_b);
+        if (*fd2 < 0) return -1;
+        kl_http_response_file(res, *fd2, sizeof FO_B_BODY - 1);
+        return res->file_fd == *fd2 ? 0 : -1;
+    case RK_BORROW: kl_http_response_body_borrow(res, body, sizeof body - 1); return 0;
+    case RK_EMPTY: kl_http_response_body_borrow(res, NULL, 0); return 0;
+    case RK_COPY: return kl_http_response_body_copy(res, body, sizeof body - 1);
+    case RK_JSON: return kl_http_response_json(res, 201, "{}", 2);
+    case RK_ERROR: return kl_http_response_error(res, 404, "nope");
+    case RK_COMPRESS: return kl_http_response_body_compress(res, &half, body, sizeof body - 1);
+    case RK_COMPRESS_PLAIN: return kl_http_response_body_compress(res, &same, body, sizeof body - 1);
+    case RK_COMPRESS_EMPTY: return kl_http_response_body_compress(res, &half, NULL, 0);
+    default: return -1;
+    }
+}
+
+UTEST(response_file_owner, a_replaced_file_body_is_closed_once_at_replacement) {
+    ASSERT_EQ(fo_files(), 0);
+    int fails = 0;
+    for (int kind = 0; kind < RK_KINDS; kind++) {
+        KlAllocator a = kl_allocator_default();
+        KlHttpResponse res;
+        int fd1 = FO_OPEN(g_fo_a);
+        int ok_init = kl_http_response_init(&res, &a) == 0 && fd1 >= 0;
+        kl_http_response_file(&res, fd1, sizeof FO_A_BODY - 1);
+        int taken = res.file_fd == fd1;
+        int fd2 = -1;
+        int rc = fo_replace(&res, kind, &fd2);
+        int closed = !FO_IS_A(fd1);                          /* closed at the replacement */
+        int planted = closed && fo_plant(fd1);
+        int fd_after = res.file_fd;
+        int mode_ok = res.body_mode == (kind == RK_FILE ? KL_HTTP_BODY_FILE : KL_HTTP_BODY_BUFFER);
+        kl_http_response_free(&res);
+        int open_after_free = FO_IS_A(fd1);                  /* the replaced file, leaked */
+        int sentinel_intact = planted && FO_IS_S(fd1);       /* the free closed nothing twice */
+        int fd2_closed = kind != RK_FILE || !FO_IS_B(fd2);   /* the kept file: closed by the free */
+        if (planted || open_after_free) (void)FO_CLOSE(fd1);
+        if (kind == RK_FILE && !fd2_closed) (void)FO_CLOSE(fd2);
+        printf("  file -> %-21s: rc %d, closed at replacement %d, file_fd %s, open after free %d, "
+               "closed once %d\n", g_fo_names[kind], rc, closed,
+               fd_after == -1 ? "-1" : fd_after == fd2 ? "new fd" : "OLD fd", open_after_free,
+               sentinel_intact);
+        int ok = ok_init && taken && rc == 0 && closed && planted && sentinel_intact &&
+                 !open_after_free && fd2_closed && mode_ok &&
+                 fd_after == (kind == RK_FILE ? fd2 : -1);
+        fails += !ok;
+    }
+    fo_files_remove();
+    ASSERT_EQ(fails, 0);
+}
+
+/* The descriptor the response already holds, set again (the same size or another): kept, not
+ * closed, and closed once by the free. */
+UTEST(response_file_owner, the_same_descriptor_set_again_is_kept) {
+    ASSERT_EQ(fo_files(), 0);
+    KlAllocator a = kl_allocator_default();
+    KlHttpResponse res;
+    ASSERT_EQ(kl_http_response_init(&res, &a), 0);
+    int fd = FO_OPEN(g_fo_a);
+    ASSERT_GE(fd, 0);
+    kl_http_response_file(&res, fd, sizeof FO_A_BODY - 1);
+    kl_http_response_file(&res, fd, sizeof FO_A_BODY - 1);
+    int kept1 = FO_IS_A(fd) && res.file_fd == fd;
+    kl_http_response_file(&res, fd, 3);                     /* another size: still the same file */
+    int kept2 = FO_IS_A(fd) && res.file_fd == fd && res.file_size == 3 &&
+                res.body_mode == KL_HTTP_BODY_FILE;
+    kl_http_response_free(&res);
+    int closed = !FO_IS_A(fd);
+    if (!closed) (void)FO_CLOSE(fd);
+    fo_files_remove();
+    EXPECT_TRUE(kept1);
+    EXPECT_TRUE(kept2);
+    EXPECT_TRUE(closed);
+}
+
+/* A setter that fails on a response with a file body changes nothing: the descriptor stays open
+ * and the response's, and the free closes it. */
+UTEST(response_file_owner, a_failed_setter_closes_nothing) {
+    ASSERT_EQ(fo_files(), 0);
+    SwitchAlloc sa;
+    KlAllocator a = switch_alloc(&sa);
+    KlHttpResponse res;
+    ASSERT_EQ(kl_http_response_init(&res, &a), 0);
+    int fd = FO_OPEN(g_fo_a);
+    ASSERT_GE(fd, 0);
+    kl_http_response_file(&res, fd, sizeof FO_A_BODY - 1);
+    /* No room left in the header block: the json/error header append must grow it. */
+    char pad[512];
+    size_t want = res.hdr_cap - res.hdr_len - 9;           /* "X-Pad: " and "\r\n" */
+    ASSERT_LT(want, sizeof pad);
+    memset(pad, 'p', want);
+    pad[want] = '\0';
+    ASSERT_EQ(kl_http_response_header(&res, "X-Pad", pad), 0);
+    ASSERT_EQ(res.hdr_cap, res.hdr_len);
+
+    KlCompressConfig half = { .factory = fo_factory };
+    KlCompressConfig none = { .factory = fo_no_factory };
+    int rcs[7];
+    kl_http_response_body_borrow(&res, NULL, 5);           /* NULL with a length: ignored */
+    rcs[0] = kl_http_response_body_copy(&res, NULL, 5);
+    rcs[1] = kl_http_response_body_compress(&res, &half, NULL, 5);
+    rcs[2] = kl_http_response_body_compress(&res, &none, "abcdef", 6);   /* no codec */
+    sa.fail = 1;                                            /* allocation failures */
+    rcs[3] = kl_http_response_body_copy(&res, "abcdef", 6);
+    rcs[4] = kl_http_response_json(&res, 200, "{}", 2);
+    rcs[5] = kl_http_response_error(&res, 500, "x");
+    rcs[6] = kl_http_response_body_compress(&res, &half, "abcdefgh", 8);
+    sa.fail = 0;
+    int kept = FO_IS_A(fd) && res.file_fd == fd && res.body_mode == KL_HTTP_BODY_FILE &&
+               res.file_size == sizeof FO_A_BODY - 1;
+    kl_http_response_free(&res);
+    int closed = !FO_IS_A(fd);
+    if (!closed) (void)FO_CLOSE(fd);
+    for (int i = 0; i < 7; i++) EXPECT_EQ(rcs[i], -1);
+    EXPECT_TRUE(kept);
+    EXPECT_TRUE(closed);
+    fo_files_remove();
+}
+
+/* kl_http_response_reset closes a kept file body once, and a reused response's next file body is
+ * its own: a replacement after the reset closes only that one. */
+UTEST(response_file_owner, a_reset_closes_the_kept_file_once) {
+    ASSERT_EQ(fo_files(), 0);
+    KlAllocator a = kl_allocator_default();
+    KlHttpResponse res;
+    ASSERT_EQ(kl_http_response_init(&res, &a), 0);
+    int fd1 = FO_OPEN(g_fo_a);
+    ASSERT_GE(fd1, 0);
+    kl_http_response_file(&res, fd1, sizeof FO_A_BODY - 1);
+    kl_http_response_reset(&res);
+    int closed1 = !FO_IS_A(fd1);
+    int planted = closed1 && fo_plant(fd1);
+    int fd2 = FO_OPEN(g_fo_b);
+    ASSERT_GE(fd2, 0);
+    kl_http_response_file(&res, fd2, sizeof FO_B_BODY - 1);
+    kl_http_response_body_borrow(&res, "x", 1);
+    int closed2 = !FO_IS_B(fd2);
+    kl_http_response_free(&res);
+    int intact = planted && FO_IS_S(fd1);
+    if (planted) (void)FO_CLOSE(fd1);
+    if (!closed2) (void)FO_CLOSE(fd2);
+    fo_files_remove();
+    EXPECT_TRUE(closed1);
+    EXPECT_TRUE(intact);
+    EXPECT_TRUE(closed2);
+}
+
+/* A HEAD response's head is the whole response, on a second send as on the first: a handler that
+ * sent its HEAD file response itself (readiness) is sent again by the driver, and that send writes
+ * nothing. Was: the second send skipped the head (already out) and sent the file body after it. */
+UTEST(response_file_owner, a_head_file_response_sent_again_writes_no_body) {
+    ASSERT_EQ(fo_files(), 0);
+    KlAllocator a = kl_allocator_default();
+    KlHttpResponse res;
+    ASSERT_EQ(kl_http_response_init(&res, &a), 0);
+    int sv[2];
+    ASSERT_EQ(kl_test_socketpair(sv), 0);
+    res.conn_fd = sv[1];
+    res.head_request = 1;
+    int fd = FO_OPEN(g_fo_a);
+    ASSERT_GE(fd, 0);
+    kl_http_response_file(&res, fd, sizeof FO_A_BODY - 1);
+    int first = kl_http_response_send(&res);
+    char buf[1024];
+    long n1 = kl_test_poll1(sv[0], 0, 200) > 0 ? kl_test_sockread(sv[0], buf, sizeof buf - 1) : 0;
+    if (n1 > 0) buf[n1] = '\0';
+    const char *he = n1 > 0 ? strstr(buf, "\r\n\r\n") : NULL;
+    int head_only = he && strstr(buf, "Content-Length: 11\r\n") != NULL && he + 4 == buf + n1;
+    int second = kl_http_response_send(&res);
+    long n2 = kl_test_poll1(sv[0], 0, 100) > 0 ? kl_test_sockread(sv[0], buf, sizeof buf - 1) : 0;
+    kl_http_response_free(&res);
+    kl_test_closesock(sv[0]);
+    kl_test_closesock(sv[1]);
+    fo_files_remove();
+    EXPECT_EQ(0, first);
+    EXPECT_TRUE(head_only);
+    EXPECT_EQ(0, second);
+    EXPECT_EQ(0L, n2);                       /* was 11: the file body */
+}
+
+/* The same on the two pread paths of a file body: a socket provider without sendfile (the gate
+ * provider above) and a TLS session (a fake one that records its plaintext). Each send that follows
+ * the one that wrote the head writes nothing. */
+typedef struct {
+    KlTls tls;                /* first: the response holds a KlTls * to this */
+    char wire[1024];
+    size_t wire_len;
+} HeadTls;
+static kl_ssize_t head_tls_write(KlTls *self, KlSocketHandle fd, const void *buf, size_t len) {
+    HeadTls *t = (HeadTls *)self;
+    (void)fd;
+    size_t room = sizeof t->wire - t->wire_len;
+    size_t n = len < room ? len : room;
+    memcpy(t->wire + t->wire_len, buf, n);
+    t->wire_len += n;
+    return (kl_ssize_t)n;
+}
+static void head_file_sent_again_case(int *utest_result, int via_tls) {
+    ASSERT_EQ(fo_files(), 0);
+    Gate t;
+    memset(&t, 0, sizeof t);
+    HeadTls ht;
+    memset(&ht, 0, sizeof ht);
+    ht.tls.write = head_tls_write;
+    t.alloc = kl_allocator_default();
+    ASSERT_EQ(kl_http_response_init(&t.res, &t.alloc), 0);
+    if (via_tls) {
+        t.res.tls = &ht.tls;
+    } else {
+        t.provider = (KlSocketProvider){ .ops = &g_gate_ops, .context = &t.g };
+        t.ev.loop.ops = &g_gate_ev;
+        t.ev.sockets = &t.provider;
+        t.res.ctx = &t.ev;
+        t.g.open = 1;
+    }
+    t.res.conn_fd = 1;
+    t.res.head_request = 1;
+    int fd = FO_OPEN(g_fo_a);
+    ASSERT_GE(fd, 0);
+    kl_http_response_file(&t.res, fd, sizeof FO_A_BODY - 1);
+    const char *wire = via_tls ? ht.wire : t.g.wire;
+    const size_t *wire_len = via_tls ? &ht.wire_len : &t.g.wire_len;
+    int first = kl_http_response_send(&t.res);
+    size_t n1 = *wire_len;
+    char head[1024];
+    memcpy(head, wire, n1 < sizeof head - 1 ? n1 : sizeof head - 1);
+    head[n1 < sizeof head - 1 ? n1 : sizeof head - 1] = '\0';
+    const char *he = strstr(head, "\r\n\r\n");
+    int head_only = he && strstr(head, "Content-Length: 11\r\n") != NULL && he + 4 == head + n1;
+    int second = kl_http_response_send(&t.res);
+    size_t n2 = *wire_len - n1;
+    kl_http_response_free(&t.res);
+    fo_files_remove();
+    EXPECT_EQ(0, first);
+    EXPECT_TRUE(head_only);
+    EXPECT_EQ(0, second);
+    EXPECT_EQ((size_t)0, n2);                /* was 11: the file body */
+}
+UTEST(response_file_owner, a_head_file_response_sent_again_over_a_provider_writes_no_body) {
+    head_file_sent_again_case(utest_result, 0);
+}
+UTEST(response_file_owner, a_head_file_response_sent_again_over_tls_writes_no_body) {
+    head_file_sent_again_case(utest_result, 1);
+}
+
+/* ── A buffered or file response whose TLS send fails part way ──────────────────────────────────
+ * kl_http_response_send over a TLS session that fails (-1), or whose WANT_WRITE spin gives up, part
+ * way through a buffered or file response. The session's state is unknown from then on: a record may
+ * be partly out, and a fatal error means no more application data may be written to it. A partly
+ * sent response is not a delivered one, so the response is failed (stream_error) and no later send
+ * writes to that session again: not a handler's direct send followed by the server driver's, not a
+ * retry on a later writable event. Here the transport is made to take bytes again after the
+ * failure, as a session that does not latch its error would: a later send must still fail and write
+ * nothing (before: it wrote the rest, or the whole response again, and reported the response sent).
+ * "Committed" is headers_sent: a response whose head may be on the wire. */
+#define SF_FILE_BODY "FILE-BODY-0123456789"
+static const char SF_BODY[] = "a buffered body, long enough to halve";
+static char g_sf_file[64];
+/* The default allocator, set up on first use: the cases run in the order the platform's test
+ * registration gives them, so none may depend on another having run first. */
+static KlAllocator *sf_alloc(void) {
+    static KlAllocator a;
+    static int ready;
+    if (!ready) { a = kl_allocator_default(); ready = 1; }
+    return &a;
+}
+
+static int sf_files(void) {
+    if (g_sf_file[0]) return 0;
+    snprintf(g_sf_file, sizeof g_sf_file, "keel_sf_file_%u.tmp", (unsigned)rand());
+    return fo_write(g_sf_file, SF_FILE_BODY);
+}
+static void sf_files_remove(void) {
+    if (!g_sf_file[0]) return;
+    remove(g_sf_file);
+    g_sf_file[0] = '\0';
+}
+
+/* A TLS transport standing in for the socket: it takes g_bf_budget bytes, then blocks (0) or fails
+ * (-1), recording what it took. */
+static char g_bf_wire[4096];
+static size_t g_bf_wn, g_bf_budget;
+static int g_bf_then_fail, g_bf_tls_calls;
+static kl_ssize_t bf_tls_write(KlTls *tls, KlSocketHandle fd, const void *d, size_t n) {
+    (void)tls; (void)fd;
+    g_bf_tls_calls++;
+    if (g_bf_budget == 0) return g_bf_then_fail ? -1 : 0;
+    size_t k = n < g_bf_budget ? n : g_bf_budget;
+    if (k > sizeof g_bf_wire - g_bf_wn) k = sizeof g_bf_wire - g_bf_wn;
+    memcpy(g_bf_wire + g_bf_wn, d, k);
+    g_bf_wn += k;
+    g_bf_budget -= k;
+    return (kl_ssize_t)k;
+}
+
+enum { SF_BUFFER, SF_FILE };
+static size_t sf_file_head_len(void) {           /* the head a file response's send writes */
+    KlHttpResponse r;
+    if (kl_http_response_init(&r, sf_alloc()) < 0) return 0;
+    int fd = FO_OPEN(g_sf_file);
+    if (fd < 0) { kl_http_response_free(&r); return 0; }
+    kl_http_response_file(&r, fd, sizeof SF_FILE_BODY - 1);
+    char cl[48];
+    KlIoVec iov[7];
+    size_t total = 0;
+    if (kl_http_response_build_iovec(&r, iov, 7, cl, sizeof cl, &total) < 0) total = 0;
+    kl_http_response_free(&r);
+    return total;
+}
+static void sf_tls_case(int *utest_result, int mode, size_t budget, int then_fail) {
+    ASSERT_EQ(0, sf_files());
+    static KlTls tls;
+    memset(&tls, 0, sizeof tls);
+    tls.write = bf_tls_write;
+    g_bf_wn = 0;
+    g_bf_budget = budget;
+    g_bf_then_fail = then_fail;
+    g_bf_tls_calls = 0;
+    KlHttpResponse r;
+    ASSERT_EQ(0, kl_http_response_init(&r, sf_alloc()));
+    r.tls = &tls;
+    if (mode == SF_FILE) {
+        int fd = FO_OPEN(g_sf_file);
+        ASSERT_TRUE(fd >= 0);
+        kl_http_response_file(&r, fd, sizeof SF_FILE_BODY - 1);
+    } else {
+        ASSERT_EQ(0, kl_http_response_body_copy(&r, SF_BODY, sizeof SF_BODY - 1));
+    }
+    int rc, sends = 0;
+    do { rc = kl_http_response_send(&r); } while (rc == 1 && ++sends < 64);   /* event ticks */
+    size_t on_wire = g_bf_wn;
+    int failed = r.stream_error, committed = r.headers_sent;
+    int calls = g_bf_tls_calls;
+    g_bf_budget = sizeof g_bf_wire;                   /* the session would take anything now */
+    int later = kl_http_response_send(&r);           /* a later send: driver, writable event */
+    size_t later_wn = g_bf_wn;
+    int later_calls = g_bf_tls_calls - calls;
+    printf("  tls %s (budget %zu, %s): send %d, on wire %zu, committed %d, failed %d; "
+           "later send %d, %d session writes, on wire %zu\n",
+           mode == SF_FILE ? "file" : "buffered", budget, then_fail ? "then fails" : "then blocks",
+           rc, on_wire, committed, failed, later, later_calls, later_wn);
+    kl_http_response_free(&r);
+    sf_files_remove();
+    ASSERT_EQ(-1, rc);
+    ASSERT_EQ(1, committed);
+    ASSERT_EQ(1, failed);                             /* was 0: not failed */
+    ASSERT_EQ(-1, later);                             /* was 0 or 1: sent on a failed session */
+    ASSERT_EQ(0, later_calls);                        /* was >= 1: the failed session written */
+    ASSERT_EQ(on_wire, later_wn);                     /* nothing followed the failure */
+}
+
+UTEST(send_fail, tls_a_buffered_response_cut_off_by_a_session_failure_is_failed) {
+    sf_tls_case(utest_result, SF_BUFFER, 20, 1);     /* the status line and 3 header bytes */
+}
+UTEST(send_fail, tls_a_buffered_response_whose_session_failed_on_the_head_is_failed) {
+    sf_tls_case(utest_result, SF_BUFFER, 0, 1);
+}
+UTEST(send_fail, tls_a_file_head_whose_session_failed_on_its_first_byte_is_failed) {
+    sf_tls_case(utest_result, SF_FILE, 0, 1);
+}
+UTEST(send_fail, tls_a_file_head_whose_want_write_spin_gave_up_is_failed) {
+    sf_tls_case(utest_result, SF_FILE, 0, 0);        /* nothing counted: a record may be partly out */
+}
+UTEST(send_fail, tls_a_file_body_cut_off_by_a_session_failure_is_failed) {
+    ASSERT_EQ(0, sf_files());
+    size_t head = sf_file_head_len();
+    ASSERT_GT(head, (size_t)0);
+    sf_tls_case(utest_result, SF_FILE, head + 5, 1);  /* the head and 5 body bytes, then -1 */
+}
+
+/* The file body's progress after a failure counts what the transport accepted, no more and no less:
+ * file_offset is the body bytes the session (or socket) took before it failed, so nothing is read
+ * again and resent behind them. Over TLS (the session takes the head and 5 body bytes, then fails),
+ * and over a plaintext provider with no sendfile (the pread fallback: the socket takes the head and 5
+ * body bytes, then fails for good), where a provider whose failure is not sticky would otherwise
+ * take a later send's re-read of the chunk: the 5 bytes on the wire twice. */
+static char g_sp_wire[4096];
+static size_t g_sp_wn, g_sp_budget;
+static int g_sp_calls;
+static KlIoStatus g_sp_last;
+static kl_ssize_t sp_send(void *ctx, KlSocketHandle fd, const void *d, size_t n) {
+    (void)ctx; (void)fd;
+    g_sp_calls++;
+    if (g_sp_budget == 0) { g_sp_last = KL_IO_FATAL; return -1; }
+    size_t k = n < g_sp_budget ? n : g_sp_budget;
+    if (k > sizeof g_sp_wire - g_sp_wn) k = sizeof g_sp_wire - g_sp_wn;
+    memcpy(g_sp_wire + g_sp_wn, d, k);
+    g_sp_wn += k;
+    g_sp_budget -= k;
+    return (kl_ssize_t)k;
+}
+static KlIoStatus sp_io_status(void *ctx) { (void)ctx; return g_sp_last; }
+static const KlSocketOps g_sp_ops = { .send = sp_send, .io_status = sp_io_status, .name = "no-sendfile" };
+
+UTEST(send_fail, a_file_body_cut_off_counts_what_the_transport_took) {
+    ASSERT_EQ(0, sf_files());
+    size_t head = sf_file_head_len();
+    ASSERT_GT(head, (size_t)0);
+    for (int plain = 0; plain < 2; plain++) {
+        static KlTls tls;
+        memset(&tls, 0, sizeof tls);
+        tls.write = bf_tls_write;
+        KlSocketProvider prov = { .ops = &g_sp_ops, .context = NULL };
+        KlEventCtx ev;
+        memset(&ev, 0, sizeof ev);
+        ev.sockets = &prov;
+        g_bf_wn = g_sp_wn = 0;
+        g_bf_budget = g_sp_budget = head + 5;
+        g_bf_then_fail = 1;
+        g_bf_tls_calls = g_sp_calls = 0;
+        KlHttpResponse r;
+        ASSERT_EQ(0, kl_http_response_init(&r, sf_alloc()));
+        if (plain) {
+            r.conn_fd = (KlSocketHandle)1;            /* the provider ignores it */
+            r.ctx = &ev;
+        } else {
+            r.tls = &tls;
+        }
+        int fd = FO_OPEN(g_sf_file);
+        ASSERT_TRUE(fd >= 0);
+        kl_http_response_file(&r, fd, sizeof SF_FILE_BODY - 1);
+        int rc, sends = 0;
+        do { rc = kl_http_response_send(&r); } while (rc == 1 && ++sends < 64);
+        size_t on_wire = plain ? g_sp_wn : g_bf_wn;
+        uint64_t off = r.file_offset;
+        int failed = r.stream_error, calls = plain ? g_sp_calls : g_bf_tls_calls;
+        g_bf_budget = g_sp_budget = sizeof g_sp_wire;  /* the transport would take anything now */
+        int later = kl_http_response_send(&r);
+        int later_calls = (plain ? g_sp_calls : g_bf_tls_calls) - calls;
+        size_t later_wn = plain ? g_sp_wn : g_bf_wn;
+        printf("  %s file body: send %d, on wire %zu (head %zu), file_offset %llu, failed %d; "
+               "later send %d, %d writes, on wire %zu\n", plain ? "plaintext (pread)" : "tls", rc,
+               on_wire, head, (unsigned long long)off, failed, later, later_calls, later_wn);
+        kl_http_response_free(&r);
+        ASSERT_EQ(-1, rc);
+        ASSERT_EQ(head + 5, on_wire);
+        ASSERT_EQ((uint64_t)5, off);                  /* was 0: the 5 accepted bytes not counted */
+        ASSERT_EQ(1, failed);
+        ASSERT_EQ(-1, later);
+        ASSERT_EQ(0, later_calls);
+        ASSERT_EQ(on_wire, later_wn);                 /* was head + 10: the 5 bytes again */
+    }
+    sf_files_remove();
+}
+
+/* The plaintext sendfile branch: the head goes out through the provider's send, then its sendfile
+ * fails for good (KL_IO_FATAL) after moving 5 bytes of the body. The response is failed as every
+ * other file body branch fails it: no later send calls the provider again. Before: the send
+ * returned -1 and left the response unfailed, so a later send went back to sendfile. */
+static int g_sp_sendfiles;
+static kl_ssize_t sp_sendfile(void *ctx, KlSocketHandle out_fd, int in_fd, uint64_t *offset,
+                              size_t count) {
+    (void)ctx; (void)out_fd; (void)in_fd; (void)count;
+    if (g_sp_sendfiles++ == 0) { *offset += 5; return 5; }
+    g_sp_last = KL_IO_FATAL;
+    return -1;
+}
+static const KlSocketOps g_spf_ops = { .send = sp_send, .io_status = sp_io_status,
+                                       .sendfile = sp_sendfile, .name = "sendfile-fails" };
+
+UTEST(send_fail, a_plaintext_sendfile_body_that_fails_is_failed) {
+    ASSERT_EQ(0, sf_files());
+    KlSocketProvider prov = { .ops = &g_spf_ops, .context = NULL };
+    KlEventCtx ev;
+    memset(&ev, 0, sizeof ev);
+    ev.sockets = &prov;
+    g_sp_wn = 0;
+    g_sp_budget = sizeof g_sp_wire;
+    g_sp_calls = g_sp_sendfiles = 0;
+    KlHttpResponse r;
+    ASSERT_EQ(0, kl_http_response_init(&r, sf_alloc()));
+    r.conn_fd = (KlSocketHandle)1;
+    r.ctx = &ev;
+    int fd = FO_OPEN(g_sf_file);
+    ASSERT_TRUE(fd >= 0);
+    kl_http_response_file(&r, fd, sizeof SF_FILE_BODY - 1);
+    int rc, sends = 0;
+    do { rc = kl_http_response_send(&r); } while (rc == 1 && ++sends < 64);
+    int failed = r.stream_error, calls = g_sp_calls + g_sp_sendfiles;
+    uint64_t off = r.file_offset;
+    int later = kl_http_response_send(&r);
+    int later_calls = g_sp_calls + g_sp_sendfiles - calls;
+    printf("  plaintext sendfile body: send %d, file_offset %llu, failed %d; later send %d, %d calls\n",
+           rc, (unsigned long long)off, failed, later, later_calls);
+    kl_http_response_free(&r);
+    sf_files_remove();
+    ASSERT_EQ(-1, rc);
+    ASSERT_EQ((uint64_t)5, off);
+    ASSERT_EQ(1, failed);                             /* was 0 */
+    ASSERT_EQ(-1, later);
+    ASSERT_EQ(0, later_calls);                        /* was 1: sendfile again */
+}
+
+/* White box: the stream paths that write to the session directly mark the connection too. A server
+ * connection's stream always runs through its outbound buffer (kl_http_response_begin_stream enables
+ * it whenever the response has an allocator, and the drain writer marks the connection), so the
+ * direct paths run only for a response with no outbound buffer. Here one is embedded in a
+ * KlHttpConn, as a pooled connection's is (stream_inflight), with its allocator cleared so no
+ * buffer is enabled: a begin whose head fails, a chunk that fails and an end that fails each fail
+ * the response and mark the connection (kl_http_conn_res_tls_failed: tls_failed, which the release
+ * and the pool's teardown read to skip close_notify). */
+enum { IM_BEGIN, IM_CHUNK, IM_END };
+static void im_case(int *utest_result, int which) {
+    static KlTls tls;
+    memset(&tls, 0, sizeof tls);
+    tls.write = bf_tls_write;
+    KlHttpConn *c = calloc(1, sizeof *c);
+    ASSERT_TRUE(c != NULL);
+    ASSERT_EQ(0, kl_http_response_init(&c->res, sf_alloc()));
+    c->tls = &tls;
+    c->res.tls = &tls;
+    c->res.stream_inflight = 1;                       /* the connection's own response */
+    KlAllocator *alloc = c->res.alloc;
+    c->res.alloc = NULL;                              /* no outbound buffer: the direct paths */
+    g_bf_wn = 0;
+    g_bf_budget = which == IM_BEGIN ? 0 : sizeof g_bf_wire;
+    g_bf_then_fail = 1;
+    g_bf_tls_calls = 0;
+    KlHttpResponseWriteFn w = NULL;
+    void *wc = NULL;
+    int rb = kl_http_response_begin_stream(&c->res, 200, &w, &wc);
+    int rw = 0, re = 0;
+    if (which == IM_CHUNK) {
+        g_bf_budget = 0;                              /* the session fails from here */
+        rw = w ? w(wc, "chunk", 5) : -2;
+    } else if (which == IM_END) {
+        rw = w ? w(wc, "chunk", 5) : -2;
+        g_bf_budget = 0;
+        re = kl_http_response_end_stream(&c->res);
+    }
+    int failed = c->res.stream_error, marked = c->tls_failed;
+    printf("  direct %s: begin %d, write %d, end %d; failed %d, connection marked %d\n",
+           which == IM_BEGIN ? "begin" : which == IM_CHUNK ? "chunk" : "end",
+           rb, rw, re, failed, marked);
+    c->res.alloc = alloc;
+    c->res.stream_inflight = 0;
+    kl_http_response_free(&c->res);
+    free(c);
+    ASSERT_EQ(which == IM_BEGIN ? -1 : 0, rb);
+    if (which == IM_CHUNK) ASSERT_EQ(-1, rw);
+    if (which == IM_END) { ASSERT_EQ(0, rw); ASSERT_EQ(-1, re); }
+    ASSERT_EQ(1, failed);
+    ASSERT_EQ(1, marked);                             /* was 0 with the path's mark dropped */
+}
+UTEST(send_fail, tls_a_direct_begin_that_fails_marks_its_connection) { im_case(utest_result, IM_BEGIN); }
+UTEST(send_fail, tls_a_direct_chunk_that_fails_marks_its_connection) { im_case(utest_result, IM_CHUNK); }
+UTEST(send_fail, tls_a_direct_end_that_fails_marks_its_connection) { im_case(utest_result, IM_END); }
+
+/* White box: the connection-level writes. conn_write (a WebSocket or HTTP/2 frame, a rejection
+ * answer) refuses a session the connection marked failed without calling it, and conn_write_all that
+ * gives up a refused (WANT_WRITE) readiness write marks the session, as a record of those bytes may
+ * be left partly out. */
+static int g_cw_calls;
+static kl_ssize_t cw_write(KlTls *tls, KlSocketHandle fd, const void *d, size_t n) {
+    (void)tls; (void)fd; (void)d; (void)n;
+    g_cw_calls++;
+    return 0;                                         /* WANT_WRITE, always */
+}
+UTEST(send_fail, tls_conn_write_refuses_a_marked_session_and_a_given_up_write_marks_it) {
+    static KlTls tls;
+    memset(&tls, 0, sizeof tls);
+    tls.write = cw_write;
+    KlHttpConn *c = calloc(1, sizeof *c);
+    ASSERT_TRUE(c != NULL);
+    c->tls = &tls;
+    g_cw_calls = 0;
+    int spun = conn_write_all(c, "x", 1);              /* never taken: given up */
+    int calls = g_cw_calls, marked = c->tls_failed;
+    g_cw_calls = 0;
+    kl_ssize_t after = conn_write(c, "y", 1);          /* the marked session */
+    int after_calls = g_cw_calls;
+    printf("  conn_write_all gave up %d after %d writes, marked %d; conn_write then %zd, %d writes\n",
+           spun, calls, marked, (ssize_t)after, after_calls);
+    free(c);
+    ASSERT_EQ(-1, spun);
+    ASSERT_GT(calls, 1);
+    ASSERT_EQ(1, marked);                             /* was 0: the spin gave up unmarked */
+    ASSERT_EQ(-1, (int)after);
+    ASSERT_EQ(0, after_calls);                        /* was 1: the failed session written */
+}
+
+/* The other side of the contract: a TLS session that only defers (WANT_WRITE, 0) part way through a
+ * buffered response does not fail it. The session takes exactly the status line (the first segment,
+ * 17 bytes), so the next send's write is answered 0 at a segment boundary: the send yields (1) with
+ * nothing taken, nothing is marked, and a later send with room resumes at send_offset and completes
+ * it (0), every byte once. */
+UTEST(send_fail, tls_a_buffered_response_whose_session_blocks_part_way_resumes) {
+    static KlTls tls;
+    memset(&tls, 0, sizeof tls);
+    tls.write = bf_tls_write;
+    g_bf_wn = 0;
+    g_bf_budget = 17;                                 /* "HTTP/1.1 200 OK\r\n", the first segment */
+    g_bf_then_fail = 0;                               /* then blocks: WANT_WRITE */
+    g_bf_tls_calls = 0;
+    KlHttpResponse r;
+    ASSERT_EQ(0, kl_http_response_init(&r, sf_alloc()));
+    r.tls = &tls;
+    ASSERT_EQ(0, kl_http_response_body_copy(&r, SF_BODY, sizeof SF_BODY - 1));
+    int first = kl_http_response_send(&r);           /* takes the status line, 17 */
+    int calls1 = g_bf_tls_calls;
+    size_t wn1 = g_bf_wn;
+    int second = kl_http_response_send(&r);          /* the session answers 0: WANT_WRITE */
+    int blocked_write = g_bf_tls_calls == calls1 + 1 && g_bf_wn == wn1;
+    int failed = r.stream_error;
+    g_bf_budget = sizeof g_bf_wire;
+    int rc, sends = 0;
+    do { rc = kl_http_response_send(&r); } while (rc == 1 && ++sends < 64);
+    char cl[48];
+    KlIoVec iov[7];
+    size_t total = 0;
+    ASSERT_GT(kl_http_response_build_iovec(&r, iov, 7, cl, sizeof cl, &total), 0);
+    printf("  tls blocks part way: %d then %d (failed %d), then %d; on wire %zu of %zu\n", first,
+           second, failed, rc, g_bf_wn, total);
+    int whole = g_bf_wn == total && memcmp(g_bf_wire + g_bf_wn - (sizeof SF_BODY - 1), SF_BODY,
+                                           sizeof SF_BODY - 1) == 0;
+    kl_http_response_free(&r);
+    ASSERT_EQ(1, first);
+    ASSERT_EQ((size_t)17, wn1);
+    ASSERT_TRUE(blocked_write);                       /* the session was asked and took nothing */
+    ASSERT_EQ(1, second);                             /* yields: not -1 */
+    ASSERT_EQ(0, failed);
+    ASSERT_EQ(0, rc);
+    ASSERT_TRUE(whole);
+}
+
 
 UTEST_MAIN();

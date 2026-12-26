@@ -13,7 +13,9 @@
 #include <keel/clock.h>
 #include <keel/keel.h>
 #include <keel/async.h>
+#include <keel/timer.h>
 #include "net_compat.h"
+#include "event_caps.h"          /* kl_event_caps: completion vs readiness expectations */
 #include <string.h>
 #include "platform_thread.h"   /* Keel PAL threads: portable to MSVC */
 
@@ -41,6 +43,17 @@ static void cleanup_test_server(KlHttpServer *s) {
         if (op->conn) op->conn->async_op = NULL;
     }
     kl_http_conn_pool_free(&s->pool);
+}
+
+/* These unit tests drive a connection by hand, with no server loop and so no frame driving it and no
+ * request being handled. kl_async_suspend is accepted only inside such a frame (the handler, a body
+ * callback, an on_resume) of a connection handling a request: suspend as from its handler. */
+static int frame_suspend(KlHttpServer *s, KlHttpConn *c, KlAsyncOp *op) {
+    if (c->state == KL_HTTP_CONN_READING) c->state = KL_HTTP_CONN_PROCESSING;   /* as its handler finds it */
+    KlHttpConn *outer = kl_http_conn_frame_enter(c);
+    int rc = kl_async_suspend(s, c, op);
+    kl_http_conn_frame_leave(c, outer);
+    return rc;
 }
 
 /* Pump the event loop until *flag reaches `want` (or attempts run out). Uses
@@ -115,7 +128,7 @@ UTEST(async, suspend_sets_state) {
         .user_data = &actx,
     };
 
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0);
+    ASSERT_EQ(frame_suspend(&s, c, &op), 0);
 
     /* Verify state */
     ASSERT_EQ(c->state, KL_HTTP_CONN_SUSPENDED);
@@ -127,7 +140,7 @@ UTEST(async, suspend_sets_state) {
 
     /* Suspending again should fail */
     KlAsyncOp op2 = {0};
-    ASSERT_EQ(kl_async_suspend(&s, c, &op2), -1);
+    ASSERT_EQ(frame_suspend(&s, c, &op2), -1);
 
     /* Clean up: complete the op before releasing */
     kl_async_complete(&s, &op);
@@ -172,7 +185,7 @@ UTEST(async, complete_calls_on_resume) {
         .user_data = &actx,
     };
 
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0);
+    ASSERT_EQ(frame_suspend(&s, c, &op), 0);
     ASSERT_EQ(c->state, KL_HTTP_CONN_SUSPENDED);
 
     /* Complete the op */
@@ -228,7 +241,7 @@ UTEST(async, deadline_fires_on_timeout) {
         .user_data = &actx,
     };
 
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0);
+    ASSERT_EQ(frame_suspend(&s, c, &op), 0);
 
     /* Wait for the deadline to pass */
     kl_test_sleep_ms(30);  /* 30ms */
@@ -305,8 +318,8 @@ UTEST(async, deadline_sweep_survives_a_callback_that_releases_the_next_op) {
     KlAsyncOp a = { .deadline_ms = past, .on_resume = sw_noop, .on_deadline = sw_a_deadline,
                     .on_cancel = sw_noop };
     g_sw_victim = &b;
-    ASSERT_EQ(kl_async_suspend(&s, cb, &b), 0);   /* B first: the list is A -> B */
-    ASSERT_EQ(kl_async_suspend(&s, ca, &a), 0);
+    ASSERT_EQ(frame_suspend(&s, cb, &b), 0);   /* B first: the list is A -> B */
+    ASSERT_EQ(frame_suspend(&s, ca, &a), 0);
     ASSERT_TRUE(s.async_ops == &a && a.next == &b);
 
     kl_async_sweep_deadlines(&s, kl_monotonic_ms());
@@ -341,7 +354,7 @@ UTEST(async, deadline_sweep_fires_a_rearmed_deadline_once_per_sweep) {
     g_sw_rearm_fired = 0;
     KlAsyncOp op = { .deadline_ms = 1, .on_resume = sw_noop, .on_deadline = sw_rearm_deadline,
                      .on_cancel = sw_noop };
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0);
+    ASSERT_EQ(frame_suspend(&s, c, &op), 0);
     kl_async_sweep_deadlines(&s, kl_monotonic_ms());
     EXPECT_EQ(g_sw_rearm_fired, 1);
     kl_async_sweep_deadlines(&s, kl_monotonic_ms());
@@ -372,8 +385,8 @@ UTEST(async, deadline_sweep_rearm_does_not_starve_the_next_op) {
                     .on_cancel = sw_noop };
     KlAsyncOp a = { .deadline_ms = 1, .on_resume = sw_noop, .on_deadline = sw_rearm_deadline,
                     .on_cancel = sw_noop };
-    ASSERT_EQ(kl_async_suspend(&s, cb, &b), 0);
-    ASSERT_EQ(kl_async_suspend(&s, ca, &a), 0);   /* the list is A -> B; both due, both re-arm */
+    ASSERT_EQ(frame_suspend(&s, cb, &b), 0);
+    ASSERT_EQ(frame_suspend(&s, ca, &a), 0);   /* the list is A -> B; both due, both re-arm */
     for (int i = 0; i < 5; i++)
         kl_async_sweep_deadlines(&s, kl_monotonic_ms());
     EXPECT_EQ(g_sw_rearm_fired, 5);
@@ -414,7 +427,7 @@ UTEST(async, cancel_on_server_free) {
         .user_data = &actx,
     };
 
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0);
+    ASSERT_EQ(frame_suspend(&s, c, &op), 0);
 
     /* Server free should cancel the op */
     c->stream.fd = -1;
@@ -466,7 +479,7 @@ UTEST(async, suspend_exempt_from_idle_timeout) {
         .user_data = &actx,
     };
 
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0);
+    ASSERT_EQ(frame_suspend(&s, c, &op), 0);
 
     /* Set last_active_ms to far in the past: simulates long idle */
     c->last_active_ms = kl_monotonic_ms() - 60000;  /* 60s ago */
@@ -559,7 +572,7 @@ UTEST(async, watcher_completes_suspended_conn) {
         .on_cancel = test_cancel_cb,
         .user_data = &actx,
     };
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0);
+    ASSERT_EQ(frame_suspend(&s, c, &op), 0);
     ASSERT_EQ(c->state, KL_HTTP_CONN_SUSPENDED);
 
     /* Register a watcher on the pipe read end: when the pipe is written to,
@@ -859,7 +872,7 @@ static void terminal_resume_cb(KlAsyncOp *op, void *ud) {
     AsyncCtx actx = {0};                                                       \
     KlAsyncOp op = { .conn = c, .on_resume = terminal_resume_cb,              \
                      .on_cancel = test_cancel_cb, .user_data = &actx };        \
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0)
+    ASSERT_EQ(frame_suspend(&s, c, &op), 0)
 
 #define RFC_TERMINAL_TEARDOWN()                                                \
     c->stream.fd = -1; kl_test_closesock(fds[0]); kl_test_closesock(fds[1]);          \
@@ -915,11 +928,33 @@ UTEST(async, resuspend_after_terminal_is_pending) {
     kl_async_complete(&s, &op);
     ASSERT_EQ(actx.resume_called, 1);
     ASSERT_TRUE(op._terminal == 1);
-    /* Reuse the same op struct for a new suspension (conn is back to PROCESSING). */
-    ASSERT_EQ(kl_async_suspend(&s, c, &op), 0);
+    /* Reuse the same op struct for a new suspension. On a readiness loop the answer went out and the
+     * connection waits for its next request, whose handler suspends it. On a completion loop the
+     * answer is still being sent (no loop runs here), and a connection sending its answer is not
+     * handling a request, so it cannot be suspended: the op is reused on another connection. */
+    int fds2[2] = { -1, -1 };
+    KlHttpConn *c2 = c;
+    if (c->state != KL_HTTP_CONN_READING) {
+        ASSERT_EQ(kl_test_socketpair(fds2), 0);
+        set_nonblocking(fds2[0]); set_nonblocking(fds2[1]);
+        c2 = kl_http_conn_acquire(&s.pool, fds2[1]);
+        ASSERT_TRUE(c2 != NULL);
+        ASSERT_EQ(kl_event_add(&s.ev.loop, fds2[1], KL_EVENT_READ, c2), 0);
+        c2->res.alloc = &s.alloc_storage;
+        ASSERT_EQ(kl_http_response_init(&c2->res, c2->res.alloc), 0);
+        kl_http_response_json(&c2->res, 200, "{}", 2);
+        c2->res.conn_fd = fds2[1];
+        c2->req.keep_alive = 1;
+    }
+    ASSERT_EQ(frame_suspend(&s, c2, &op), 0);
     ASSERT_TRUE(op._terminal == 0);             /* suspend re-armed it */
     kl_async_complete(&s, &op);
     ASSERT_EQ(actx.resume_called, 2);           /* fired again on reuse */
+    if (c2 != c) {
+        c2->stream.fd = -1;
+        kl_test_closesock(fds2[0]);
+        kl_test_closesock(fds2[1]);
+    }
     RFC_TERMINAL_TEARDOWN();
 }
 
@@ -1560,6 +1595,162 @@ UTEST(async, a_body_sent_after_the_head_is_read_alone_when_the_resume_unpauses) 
     ASSERT_TRUE(ch);                                       /* was (completion): 413 */
 }
 
+/* ── A large answer after the read was resumed inside on_resume ────────────────────────────────────
+ * on_data pauses the read and suspends; on_resume calls kl_http_request_resume_body, then answers
+ * with more than the socket buffers hold. The suspension had removed the fd from the loop, and the
+ * resume re-registers it for READ; the drive then asks for WRITE. On kqueue the earlier registration
+ * left the write filter added but disabled, and a plain add does not enable it: the answer stopped
+ * once the socket buffer was full. The re-arm now enables exactly the interest it asks for. Plain
+ * and TLS (the mock engine), on whichever loop this suite is built for. */
+#include "mock_tls.h"
+
+#define RR_BIG (2u * 1024u * 1024u)
+enum { RR_CONTROL, RR_RESUME, RR_AWAIT_RESUME };
+typedef struct { KlHttpBodyReader base; KlAsyncOp op; const KlHttpRequest *req; int calls; } RrRd;
+static struct {
+    KlHttpServer srv;
+    KlPlatThread tid;
+    int mode;
+    RrRd *rd;
+    char *big;
+    int resumes, destroys;
+} rr;
+static void rr_answer(const KlHttpRequest *req) {
+    KlHttpResponse *res = kl_http_conn_response(kl_http_request_conn(req));
+    kl_http_response_status(res, 200);
+    (void)kl_http_response_body_copy(res, rr.big, RR_BIG);
+    kl_http_request_send_response(req);
+}
+static void rr_on_resume(KlAsyncOp *op, void *ud) {
+    (void)op;
+    RrRd *r = ud;
+    rr.resumes++;
+    if (rr.mode == RR_AWAIT_RESUME) {   /* the documented order; the owed on_complete answers */
+        kl_http_request_await_body(r->req);
+        kl_http_request_resume_body(r->req);
+        return;
+    }
+    if (rr.mode == RR_RESUME) kl_http_request_resume_body(r->req);
+    rr_answer(r->req);
+}
+static void rr_timer(void *ud) { (void)ud; if (rr.rd) kl_async_complete(&rr.srv, &rr.rd->op); }
+static int rr_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)d; (void)n;
+    RrRd *r = (RrRd *)self;
+    if (r->calls++) return 0;
+    kl_http_request_pause_body(r->req);
+    r->op.on_resume = rr_on_resume;
+    r->op.user_data = r;
+    if (kl_async_suspend(&rr.srv, kl_http_request_conn(r->req), &r->op) == 0)
+        (void)kl_timer_add(kl_http_server_event_ctx(&rr.srv), 60, rr_timer, NULL);
+    return 0;
+}
+static int rr_completes;
+static void rr_on_complete(KlHttpBodyReader *self) {
+    rr_completes++;
+    if (rr.mode == RR_AWAIT_RESUME) rr_answer(((RrRd *)self)->req);
+}
+static void rr_on_error(KlHttpBodyReader *self) { (void)self; }
+static void rr_destroy(KlHttpBodyReader *self) {
+    rr.destroys++;
+    if ((RrRd *)self == rr.rd) rr.rd = NULL;
+    free(self);
+}
+static KlHttpBodyReader *rr_factory(KlAllocator *a, const KlHttpRequest *req, void *ud) {
+    (void)a; (void)ud;
+    RrRd *r = calloc(1, sizeof *r);
+    if (!r) return NULL;
+    r->base.on_data = rr_on_data; r->base.on_complete = rr_on_complete;
+    r->base.on_error = rr_on_error; r->base.destroy = rr_destroy;
+    r->req = req;
+    rr.rd = r;
+    return &r->base;
+}
+static void rr_handler(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)res; (void)ud;
+    kl_http_request_await_body(req);
+}
+static void rr_thread(void *a) { (void)a; (void)kl_http_server_run(&rr.srv); }
+
+/* Runs one request; returns the bytes the client received (head included) within 5 s. */
+static size_t rr_run(int mode, int tls) {
+    memset(&rr.srv, 0, sizeof rr.srv);
+    rr.mode = mode;
+    rr.rd = NULL;
+    rr.resumes = rr.destroys = 0;
+    rr_completes = 0;
+    rr.big = malloc(RR_BIG);
+    if (!rr.big) return 0;
+    memset(rr.big, 'x', RR_BIG);
+    KlTlsConfig tc = { .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                               .read_timeout_ms = 5000, .tls = tls ? &tc : NULL };
+    size_t got = 0;
+    if (kl_http_server_init(&rr.srv, &cfg) != 0) { free(rr.big); return 0; }
+    (void)kl_http_server_route_streaming_async(&rr.srv, "POST", "/rr", rr_handler, NULL, rr_factory);
+    kl_plat_thread_create(&rr.tid, rr_thread, NULL);
+    for (int i = 0; i < 200 && kl_http_server_bound_port(&rr.srv) == 0; i++) kl_test_sleep_ms(5);
+    /* A small receive buffer, set before connecting (so the window is sized for it), keeps most of
+     * the answer in the server's hands until the client reads. */
+    int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (fd >= 0) {
+        int rb = 4096;
+        (void)setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char *)&rb, sizeof rb);
+        struct sockaddr_in sa = { .sin_family = AF_INET,
+                                  .sin_port = htons((uint16_t)kl_http_server_bound_port(&rr.srv)) };
+        inet_pton(AF_INET, "127.0.0.1", &sa.sin_addr);
+        if (connect(fd, (struct sockaddr *)&sa, sizeof sa) < 0) { kl_test_closesock(fd); fd = -1; }
+    }
+    if (fd >= 0) {
+        const char *rq = "POST /rr HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nAAAAABBBBB";
+        (void)kl_test_sockwrite(fd, rq, strlen(rq));
+        kl_test_sleep_ms(300);                 /* the answer fills the socket buffers first */
+        (void)kl_test_set_rcvtimeo(fd, 500);
+        static char buf[65536];
+        const uint64_t until = kl_monotonic_ms() + 5000;
+        while (got <= RR_BIG && kl_monotonic_ms() < until) {
+            long n = kl_test_sockread(fd, buf, sizeof buf);
+            if (n > 0) got += (size_t)n;
+            else if (n == 0) break;            /* closed */
+        }
+        kl_test_closesock(fd);
+    }
+    kl_test_sleep_ms(30);
+    kl_http_server_stop(&rr.srv);
+    kl_plat_thread_join(&rr.tid);
+    kl_http_server_free(&rr.srv);
+    free(rr.big);
+    rr.big = NULL;
+    return got;
+}
+
+UTEST(async, a_large_answer_after_the_read_is_resumed_inside_on_resume) {
+    for (int tls = 0; tls <= 1; tls++) {
+        for (int mode = RR_CONTROL; mode <= RR_RESUME; mode++) {
+            const size_t got = rr_run(mode, tls);
+            printf(" tls=%d mode=%d got=%zu\n", tls, mode, got);
+            EXPECT_EQ(rr.resumes, 1);
+            EXPECT_EQ(rr.destroys, 1);
+            EXPECT_TRUE(got > (size_t)RR_BIG);     /* the whole body, and its head */
+        }
+    }
+}
+
+/* The body's last bytes reached the on_data that paused and suspended, so on_complete is owed;
+ * on_resume awaits the body and resumes the read (the documented order), and the owed on_complete
+ * answers with more than the socket buffers hold. The resume's drive sends it after the read was
+ * registered again inside on_resume. */
+UTEST(owed_complete, a_large_answer_from_the_owed_on_complete_after_await_and_resume) {
+    for (int tls = 0; tls <= 1; tls++) {
+        const size_t got = rr_run(RR_AWAIT_RESUME, tls);
+        printf(" tls=%d got=%zu\n", tls, got);
+        EXPECT_EQ(rr.resumes, 1);
+        EXPECT_EQ(rr_completes, 1);
+        EXPECT_EQ(rr.destroys, 1);
+        EXPECT_TRUE(got > (size_t)RR_BIG);
+    }
+}
+
 /* ── A paused body read stays paused after a nested complete inside the resume ──────────────────
  * on_resume completes a second op of its own (which registers the fd for READ), then awaits the
  * body with the read still paused; a timer un-pauses it later. The outer complete registered the
@@ -1584,6 +1775,1091 @@ UTEST(async, a_paused_body_read_stays_paused_after_a_nested_complete) {
     g_aw_hold_ms = 0;
     ASSERT_EQ(at_unpause, (size_t)0);                      /* was (kqueue): 11, read while paused */
     ASSERT_TRUE(ok);
+}
+
+/* ── Several chunks in one read: the feed stops where on_data suspends, answers or pauses ────────
+ * A chunked body whose chunks arrive together (with the head, or in one later read) is decoded one
+ * chunk at a time. When on_data suspends the connection, selects an answer, or pauses the read, no
+ * further on_data (and no on_complete) runs for the rest of that input: it is kept, in order, and
+ * fed first when the resume awaits the body or the read is un-paused. Then the decoder goes on
+ * where it stopped (chunk boundaries, the CRLF after a chunk, the terminal chunk and trailers), and
+ * a body error after the stop point is found when the kept bytes are fed. Plain and TLS (the mock
+ * engine), on whichever loop this suite is built for. */
+#include "mock_tls.h"
+
+enum { CS_SUSPEND, CS_SUSPEND_EACH, CS_PAUSE, CS_PAUSE_EACH, CS_ANSWER, CS_PAUSE_LATER,
+       CS_SUSPEND_PAUSED, CS_SUSPEND_PAUSED_LATE };
+typedef struct {
+    int mode;
+    int tls;
+    int split;             /* the head first, then the whole body in one write */
+    const char *body;      /* the chunked body as sent */
+    int limit;             /* > 0: on_data refuses past this many bytes */
+    int cl;                /* the body is sent as is, with its Content-Length */
+} CsCase;
+
+static struct {
+    const CsCase *c;
+    KlHttpServer srv;
+    KlPlatThread tid;
+    const KlHttpRequest *req;
+    KlAsyncOp op;
+    int stopped;           /* the application's view: suspended or paused right now */
+    int calls, completes, errors, destroys, handled;
+    int data_while_stopped, complete_while_stopped, suspend_fail, error_while_stopped, cancels;
+    int error_flag_unset;  /* on_error entered before the connection recorded the body error */
+    char body[512];
+    size_t len;
+} cs;
+
+static void cs_answer(const char *tag) {
+    char out[600];
+    int n = snprintf(out, sizeof out, "%s[%.*s]", tag, (int)cs.len, cs.body);
+    KlHttpResponse *res = kl_http_conn_response(kl_http_request_conn(cs.req));
+    kl_http_response_status(res, 200);
+    (void)kl_http_response_body_copy(res, out, (size_t)n);
+    (void)kl_http_request_send_response(cs.req);
+}
+static void cs_unpause_timer(void *ud);
+static void cs_on_resume(KlAsyncOp *op, void *ud) {
+    (void)op; (void)ud;
+    if (cs.c->mode == CS_SUSPEND_PAUSED_LATE) {   /* awaits with the read still paused */
+        (void)kl_timer_add(kl_http_server_event_ctx(&cs.srv), 80, cs_unpause_timer, NULL);
+        (void)kl_http_request_await_body(cs.req);
+        return;
+    }
+    cs.stopped = 0;
+    if (cs.c->mode == CS_SUSPEND_PAUSED) kl_http_request_resume_body(cs.req);
+    (void)kl_http_request_await_body(cs.req);   /* the second resume awaits a body that is over */
+}
+static void cs_complete_timer(void *ud) { (void)ud; kl_async_complete(&cs.srv, &cs.op); }
+static void cs_unpause_timer(void *ud) {
+    (void)ud;
+    cs.stopped = 0;
+    kl_http_request_resume_body(cs.req);
+}
+static void cs_pause_timer(void *ud) {        /* outside any frame: a receive may be posted */
+    (void)ud;
+    kl_http_request_pause_body(cs.req);
+    cs.stopped = 1;
+    (void)kl_timer_add(kl_http_server_event_ctx(&cs.srv), 300, cs_unpause_timer, NULL);
+}
+static void cs_suspend(void) {
+    memset(&cs.op, 0, sizeof cs.op);
+    cs.op.on_resume = cs_on_resume;
+    if (kl_async_suspend(&cs.srv, kl_http_request_conn(cs.req), &cs.op) != 0) {
+        cs.suspend_fail++;
+        return;
+    }
+    cs.stopped = 1;
+    (void)kl_timer_add(kl_http_server_event_ctx(&cs.srv), 60, cs_complete_timer, NULL);
+}
+static int cs_pause_ms = 60;                  /* how long a pause from on_data holds */
+static void cs_pause(void) {
+    kl_http_request_pause_body(cs.req);
+    cs.stopped = 1;
+    (void)kl_timer_add(kl_http_server_event_ctx(&cs.srv), (uint64_t)cs_pause_ms, cs_unpause_timer, NULL);
+}
+static int cs_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)self;
+    cs.calls++;
+    if (cs.stopped) cs.data_while_stopped++;
+    if (cs.c->limit > 0 && cs.len + n > (size_t)cs.c->limit) return -1;
+    if (cs.len + n <= sizeof cs.body) { memcpy(cs.body + cs.len, d, n); cs.len += n; }
+    const int first = cs.calls == 1;
+    switch (cs.c->mode) {
+    case CS_SUSPEND:      if (first) cs_suspend(); break;
+    case CS_SUSPEND_EACH: cs_suspend(); break;
+    case CS_PAUSE:        if (first) cs_pause(); break;
+    case CS_PAUSE_EACH:   cs_pause(); break;
+    case CS_ANSWER:
+        if (first) { cs_answer("early"); cs.stopped = 1; }
+        break;
+    case CS_PAUSE_LATER:
+        if (first) (void)kl_timer_add(kl_http_server_event_ctx(&cs.srv), 20, cs_pause_timer, NULL);
+        break;
+    case CS_SUSPEND_PAUSED:
+    case CS_SUSPEND_PAUSED_LATE:
+        if (first) { kl_http_request_pause_body(cs.req); cs_suspend(); }
+        break;
+    }
+    return 0;
+}
+static int cs_again;                          /* on_complete suspends once more before answering */
+static void cs_on_complete(KlHttpBodyReader *self) {
+    (void)self;
+    cs.completes++;
+    if (cs.stopped) cs.complete_while_stopped++;
+    if (cs_again && cs.completes == 1) {       /* suspend once more; nothing answers after it */
+        cs_suspend();
+        return;
+    }
+    cs_answer("done");
+}
+static void cs_on_error(KlHttpBodyReader *self) {
+    (void)self;
+    cs.errors++;
+    if (cs.stopped) cs.error_while_stopped++;
+    if (cs.req && !kl_http_request_conn(cs.req)->body_error) cs.error_flag_unset++;
+}
+static void cs_destroy(KlHttpBodyReader *self) { (void)self; cs.destroys++; }
+static KlHttpBodyReader cs_reader = { .on_data = cs_on_data, .on_complete = cs_on_complete,
+                                      .on_error = cs_on_error, .destroy = cs_destroy };
+static KlHttpBodyReader *cs_factory(KlAllocator *a, const KlHttpRequest *req, void *ud) {
+    (void)a; (void)ud;
+    cs.req = req;
+    return &cs_reader;
+}
+static void cs_handler(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)res; (void)ud;
+    cs.handled++;
+    (void)kl_http_request_await_body(req);
+}
+static void cs_next(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)req; (void)ud;
+    kl_http_response_json(res, 200, "{\"next\":1}", 10);
+}
+static void cs_thread(void *a) { (void)a; (void)kl_http_server_run(&cs.srv); }
+
+/* Read one response: its head and Content-Length bytes of body, or until the peer closes. */
+static size_t cs_read_one(int fd, char *buf, size_t cap, int ms) {
+    size_t have = 0;
+    uint64_t start = kl_monotonic_ms();
+    buf[0] = '\0';
+    while (kl_monotonic_ms() - start < (uint64_t)ms && have + 1 < cap) {
+        const char *e = strstr(buf, "\r\n\r\n");
+        const char *cl = strstr(buf, "Content-Length: ");
+        if (e && cl && cl < e && have >= (size_t)(e + 4 - buf) + (size_t)atoi(cl + 16)) break;
+        if (kl_test_poll1(fd, 0, 20) <= 0) continue;
+        kl_ssize_t n = kl_test_sockread(fd, buf + have, cap - 1 - have);
+        if (n <= 0) break;
+        have += (size_t)n;
+        buf[have] = '\0';
+    }
+    return have;
+}
+
+static const char CS_THREE[] = "5\r\nAAAAA\r\n5\r\nBBBBB\r\n5\r\nCCCCC\r\n0\r\n\r\n";
+
+/* Run one request (`then`: what the client sends after the answer, on the same connection) and
+ * return the answer in `out`, the follow-up's in `out2`. */
+static int cs_run(const CsCase *c, const char *pipelined, const char *then, char *out, size_t cap,
+                  char *out2, size_t cap2) {
+    memset(&cs, 0, sizeof cs);
+    cs.c = c;
+    out[0] = '\0';
+    if (out2) out2[0] = '\0';
+    char msg[1024];
+    char head[128];
+    if (c->cl) snprintf(head, sizeof head, "POST /cs HTTP/1.1\r\nHost: x\r\nContent-Length: %zu\r\n\r\n",
+                        strlen(c->body));
+    else snprintf(head, sizeof head, "POST /cs HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n");
+    int hl = (int)strlen(head);
+    int n = snprintf(msg, sizeof msg, "%s%s%s", head, c->body, pipelined ? pipelined : "");
+    KlTlsConfig tc = { .factory = mock_tls_create };
+    KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                               .read_timeout_ms = 3000, .tls = c->tls ? &tc : NULL };
+    /* TLS: the engine holds the whole message as one record and hands it out in small pieces (the
+     * rest pending), so a stop can fall with decrypted input still in the engine. */
+    mock_tls_split_record = c->tls && !c->split ? n : 0;   /* no server thread runs yet */
+    mock_tls_sock_serve_max = c->tls ? 70 : 0;
+    mock_tls_read_max = c->tls ? 70 : 0;
+    if (kl_http_server_init(&cs.srv, &cfg) != 0) return 0;
+    (void)kl_http_server_route_streaming_async(&cs.srv, "POST", "/cs", cs_handler, NULL, cs_factory);
+    (void)kl_http_server_route(&cs.srv, "GET", "/next", cs_next, NULL, NULL);
+    kl_plat_thread_create(&cs.tid, cs_thread, NULL);
+    for (int i = 0; i < 200 && kl_http_server_bound_port(&cs.srv) == 0; i++) kl_test_sleep_ms(5);
+    int fd = connect_to(kl_http_server_bound_port(&cs.srv));
+    int ok = fd >= 0;
+    if (ok) {
+        if (c->split) {
+            (void)kl_test_sockwrite(fd, msg, (size_t)hl);
+            kl_test_sleep_ms(60);
+            (void)kl_test_sockwrite(fd, msg + hl, (size_t)(n - hl));
+        } else {
+            (void)kl_test_sockwrite(fd, msg, (size_t)n);
+        }
+        (void)cs_read_one(fd, out, cap, 3000);
+        if (then && out2) {
+            (void)kl_test_sockwrite(fd, then, strlen(then));
+            (void)cs_read_one(fd, out2, cap2, 3000);
+        }
+        kl_test_closesock(fd);
+    }
+    kl_test_sleep_ms(30);
+    kl_http_server_stop(&cs.srv);
+    kl_plat_thread_join(&cs.tid);
+    kl_http_server_free(&cs.srv);
+    mock_tls_split_record = 0;
+    mock_tls_sock_serve_max = 0;
+    mock_tls_read_max = 0;
+    return ok;
+}
+
+/* The application saw the body whole and in order, nothing while it was stopped, one on_complete
+ * (never while stopped), and the answer on_complete selected reached the client. */
+static int cs_whole(const char *out, const char *want_body) {
+    char want[600];
+    snprintf(want, sizeof want, "done[%s]", want_body);
+    return cs.data_while_stopped == 0 && cs.complete_while_stopped == 0 && cs.suspend_fail == 0 &&
+           cs.error_while_stopped == 0 && cs.completes == 1 && cs.errors == 0 && cs.destroys == 1 &&
+           cs.len == strlen(want_body) && memcmp(cs.body, want_body, cs.len) == 0 &&
+           strstr(out, "HTTP/1.1 200") == out && strstr(out, want) != NULL &&
+           count_of(out, "HTTP/1.1") == 1;
+}
+
+UTEST(chunk_stop, suspend_in_on_data_stops_the_rest_until_the_resume) {
+    for (int tls = 0; tls <= 1; tls++) {
+        for (int split = 0; split <= 1; split++) {
+            CsCase c = { CS_SUSPEND, tls, split, CS_THREE, 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));   /* was: chunks 2, 3 and on_complete
+                                                               * while suspended; no answer */
+            EXPECT_EQ(cs.calls, 3);
+        }
+    }
+}
+
+UTEST(chunk_stop, suspend_in_every_on_data) {
+    for (int tls = 0; tls <= 1; tls++) {
+        for (int split = 0; split <= 1; split++) {
+            CsCase c = { CS_SUSPEND_EACH, tls, split, CS_THREE, 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));
+        }
+    }
+}
+
+UTEST(chunk_stop, pause_in_on_data_stops_the_rest_until_the_unpause) {
+    for (int tls = 0; tls <= 1; tls++) {
+        for (int split = 0; split <= 1; split++) {
+            CsCase c = { CS_PAUSE, tls, split, CS_THREE, 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));   /* was: the rest of the buffer and
+                                                               * on_complete while paused */
+        }
+    }
+}
+
+UTEST(chunk_stop, pause_in_every_on_data) {
+    for (int tls = 0; tls <= 1; tls++) {
+        for (int split = 0; split <= 1; split++) {
+            CsCase c = { CS_PAUSE_EACH, tls, split, CS_THREE, 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));
+        }
+    }
+}
+
+/* Paused from a timer, outside every frame, while the rest of the body is on its way (a completion
+ * loop's receive may already be posted): what arrives meanwhile reaches no callback. */
+UTEST(chunk_stop, pause_from_a_timer_holds_what_arrives) {
+    for (int tls = 0; tls <= 1; tls++) {
+        memset(&cs, 0, sizeof cs);
+        CsCase c = { CS_PAUSE_LATER, tls, 0, "5\r\nAAAAA\r\n", 0, 0 };
+        cs.c = &c;
+        KlTlsConfig tc = { .factory = mock_tls_create };
+        KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                                   .read_timeout_ms = 3000, .tls = tls ? &tc : NULL };
+        ASSERT_EQ(kl_http_server_init(&cs.srv, &cfg), 0);
+        (void)kl_http_server_route_streaming_async(&cs.srv, "POST", "/cs", cs_handler, NULL, cs_factory);
+        kl_plat_thread_create(&cs.tid, cs_thread, NULL);
+        for (int i = 0; i < 200 && kl_http_server_bound_port(&cs.srv) == 0; i++) kl_test_sleep_ms(5);
+        int fd = connect_to(kl_http_server_bound_port(&cs.srv));
+        ASSERT_TRUE(fd >= 0);
+        const char *first = "POST /cs HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+                            "5\r\nAAAAA\r\n";
+        (void)kl_test_sockwrite(fd, first, strlen(first));
+        kl_test_sleep_ms(120);                 /* on_data, then the timer's pause */
+        const char *rest = "5\r\nBBBBB\r\n5\r\nCCCCC\r\n0\r\n\r\n";
+        (void)kl_test_sockwrite(fd, rest, strlen(rest));
+        char out[1024];
+        (void)cs_read_one(fd, out, sizeof out, 3000);
+        kl_test_closesock(fd);
+        kl_http_server_stop(&cs.srv);
+        kl_plat_thread_join(&cs.tid);
+        kl_http_server_free(&cs.srv);
+        EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));      /* was (completion): the posted receive
+                                                              * reached on_data while paused */
+    }
+}
+
+/* Suspended with the read paused, resumed by an on_resume that un-pauses and awaits: the kept rest
+ * is fed by the resume, in order. */
+UTEST(chunk_stop, suspend_with_the_read_paused) {
+    for (int tls = 0; tls <= 1; tls++) {
+        for (int split = 0; split <= 1; split++) {
+            CsCase c = { CS_SUSPEND_PAUSED, tls, split, CS_THREE, 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));
+        }
+    }
+}
+
+/* An answer selected in on_data ends body processing: no further on_data, no on_complete, only the
+ * destroy (http_body_reader.h); the client gets that one answer. */
+UTEST(chunk_stop, an_answer_in_on_data_stops_the_rest) {
+    for (int tls = 0; tls <= 1; tls++) {
+        for (int split = 0; split <= 1; split++) {
+            CsCase c = { CS_ANSWER, tls, split, CS_THREE, 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_EQ(cs.calls, 1);                         /* was: 3, and on_complete */
+            EXPECT_EQ(cs.completes, 0);
+            EXPECT_EQ(cs.errors, 0);
+            EXPECT_EQ(cs.destroys, 1);
+            EXPECT_TRUE(strstr(out, "early[AAAAA]") != NULL);
+            EXPECT_EQ(count_of(out, "HTTP/1.1"), 1);
+        }
+    }
+}
+
+/* The decoder resumes inside its framing: extensions, a terminal chunk with trailers, all after the
+ * first stop. */
+UTEST(chunk_stop, extensions_and_trailers_after_the_stop) {
+    static const char body[] = "3;x=y\r\nabc\r\n4\r\ndefg\r\n1;z\r\nh\r\n0;e\r\nT: v\r\nU: w\r\n\r\n";
+    for (int mode = CS_SUSPEND; mode <= CS_PAUSE_EACH; mode++) {
+        for (int tls = 0; tls <= 1; tls++) {
+            CsCase c = { mode, tls, 0, body, 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "abcdefgh"));
+        }
+    }
+}
+
+/* Malformed framing past the stop point, and a reader that refuses a later chunk: found only when
+ * the kept bytes are fed, then the one on_error (never on_complete) and the 413. */
+UTEST(chunk_stop, a_body_error_after_the_stop_point) {
+    for (int mode = CS_SUSPEND; mode <= CS_PAUSE; mode += CS_PAUSE - CS_SUSPEND) {
+        for (int tls = 0; tls <= 1; tls++) {
+            CsCase bad = { mode, tls, 0, "5\r\nAAAAA\r\n5\r\nBBBBBXX0\r\n\r\n", 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&bad, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_EQ(cs.data_while_stopped, 0);
+            EXPECT_EQ(cs.error_while_stopped, 0);         /* found once the kept bytes are fed */
+            EXPECT_EQ(cs.completes, 0);
+            EXPECT_EQ(cs.errors, 1);
+            EXPECT_EQ(cs.destroys, 1);
+            EXPECT_EQ(cs.len, (size_t)10);                  /* AAAAA, then BBBBB before the error */
+            EXPECT_EQ(cs.error_flag_unset, 0);              /* recorded where it is found */
+            EXPECT_TRUE(strstr(out, "413") != NULL);
+
+            CsCase cap = { mode, tls, 0, CS_THREE, 10, 0 };
+            ASSERT_TRUE(cs_run(&cap, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_EQ(cs.data_while_stopped, 0);
+            EXPECT_EQ(cs.error_while_stopped, 0);         /* found once the kept bytes are fed */
+            EXPECT_EQ(cs.completes, 0);
+            EXPECT_EQ(cs.errors, 1);
+            EXPECT_EQ(cs.destroys, 1);
+            EXPECT_EQ(cs.calls, 3);                         /* the third chunk is refused */
+            EXPECT_EQ(cs.error_flag_unset, 0);
+            EXPECT_TRUE(strstr(out, "413") != NULL);
+        }
+    }
+}
+
+/* The connection serves its next request after a body that stopped and resumed (keep-alive). Bytes
+ * past the body in the same read are a pipelined request, which Keel does not serve: the answer says
+ * Connection: close (docs/contracts/streaming.md), with the body whole. */
+UTEST(chunk_stop, keep_alive_and_pipelined_after_a_stop) {
+    static const char next[] = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n";
+    for (int mode = CS_SUSPEND; mode <= CS_PAUSE; mode += CS_PAUSE - CS_SUSPEND) {
+        for (int tls = 0; tls <= 1; tls++) {
+            CsCase c = { mode, tls, 0, CS_THREE, 0, 0 };
+            char out[1024], out2[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, next, out, sizeof out, out2, sizeof out2));
+            EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));
+            EXPECT_TRUE(strstr(out2, "{\"next\":1}") != NULL);
+
+            ASSERT_TRUE(cs_run(&c, next, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));
+            EXPECT_TRUE(strstr(out, "Connection: close") != NULL);
+        }
+    }
+}
+
+/* Paused in on_data with the rest of the body kept, the client resets the connection: the end of the
+ * connection is still seen at once where the loop reports it (epoll, poll: a reset is reported with
+ * no interest registered), and the cut body gets its one on_error; nothing reaches on_data or
+ * on_complete. Elsewhere the deadline ends it (a 408, only the destroy). */
+UTEST(chunk_stop, paused_with_kept_bytes_then_the_client_resets) {
+    memset(&cs, 0, sizeof cs);
+    CsCase c = { CS_PAUSE, 0, 0, CS_THREE, 0, 0 };
+    cs.c = &c;
+    cs_pause_ms = 5000;                        /* the connection ends first */
+    KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                               .read_timeout_ms = 400 };
+    ASSERT_EQ(kl_http_server_init(&cs.srv, &cfg), 0);
+    (void)kl_http_server_route_streaming_async(&cs.srv, "POST", "/cs", cs_handler, NULL, cs_factory);
+    kl_plat_thread_create(&cs.tid, cs_thread, NULL);
+    for (int i = 0; i < 200 && kl_http_server_bound_port(&cs.srv) == 0; i++) kl_test_sleep_ms(5);
+    int fd = connect_to(kl_http_server_bound_port(&cs.srv));
+    ASSERT_TRUE(fd >= 0);
+    char rq[256];
+    int n = snprintf(rq, sizeof rq, "POST /cs HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n%s",
+                     CS_THREE);
+    (void)kl_test_sockwrite(fd, rq, (size_t)n);
+    kl_test_sleep_ms(30);                      /* on_data paused, the rest kept */
+    struct linger lg = { 1, 0 };
+    (void)setsockopt(fd, SOL_SOCKET, SO_LINGER, (const char *)&lg, sizeof lg);
+    kl_test_closesock(fd);
+    kl_test_sleep_ms(900);
+    kl_http_server_stop(&cs.srv);
+    kl_plat_thread_join(&cs.tid);
+    kl_http_server_free(&cs.srv);
+    cs_pause_ms = 60;
+    EXPECT_EQ(cs.calls, 1);
+    EXPECT_EQ(cs.completes, 0);
+    EXPECT_LE(cs.errors, 1);
+    EXPECT_EQ(cs.destroys, 1);
+#ifdef __linux__
+    if (!(kl_event_caps(&cs.srv.ev.loop) & KL_EVENT_CAP_COMPLETION)) EXPECT_EQ(cs.errors, 1);
+#endif
+}
+
+/* As above with no room behind the kept bytes: a plain route's reader pauses in its first on_data
+ * of a body far larger than the read buffer, so the bytes kept and then read behind them fill it.
+ * A reset is then seen without reading (the connection is looked at, not read), and ends the
+ * connection at once: one on_error, one destroy, and the loop does not spin on the report that a
+ * registration with no interest keeps giving. */
+static void cs_plain(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)req; (void)ud;
+    kl_http_response_json(res, 200, "{}", 2);
+}
+UTEST(chunk_stop, paused_with_a_full_kept_buffer_then_the_client_resets) {
+    memset(&cs, 0, sizeof cs);
+    CsCase c = { CS_PAUSE, 0, 0, CS_THREE, 0, 0 };
+    cs.c = &c;
+    cs_pause_ms = 5000;                        /* the connection ends first */
+    KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                               .read_timeout_ms = 4000 };
+    ASSERT_EQ(kl_http_server_init(&cs.srv, &cfg), 0);
+    (void)kl_http_server_route(&cs.srv, "POST", "/cs", cs_plain, NULL, cs_factory);
+    kl_plat_thread_create(&cs.tid, cs_thread, NULL);
+    for (int i = 0; i < 200 && kl_http_server_bound_port(&cs.srv) == 0; i++) kl_test_sleep_ms(5);
+    int fd = connect_to(kl_http_server_bound_port(&cs.srv));
+    ASSERT_TRUE(fd >= 0);
+    static char rq[40000];
+    size_t n = (size_t)snprintf(rq, sizeof rq, "POST /cs HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n");
+    for (int k = 0; k < 5000; k++) { memcpy(rq + n, "1\r\nA\r\n", 6); n += 6; }
+    (void)kl_test_sockwrite(fd, rq, n);
+    kl_test_sleep_ms(200);                     /* paused; kept bytes and the bytes behind them */
+    struct linger lg = { 1, 0 };
+    (void)setsockopt(fd, SOL_SOCKET, SO_LINGER, (const char *)&lg, sizeof lg);
+    uint64_t cpu0 = process_cpu_ms();
+    kl_test_closesock(fd);
+    kl_test_sleep_ms(1000);                    /* well inside read_timeout_ms */
+    uint64_t cpu = process_cpu_ms() - cpu0;
+    kl_http_server_stop(&cs.srv);
+    kl_plat_thread_join(&cs.tid);
+    kl_http_server_free(&cs.srv);
+    cs_pause_ms = 60;
+    EXPECT_EQ(cs.calls, 1);
+    EXPECT_EQ(cs.completes, 0);
+    EXPECT_LE(cs.errors, 1);
+    EXPECT_EQ(cs.destroys, 1);
+    EXPECT_LT(cpu, (uint64_t)400);                       /* was (epoll, poll): a busy loop for the whole wait */
+#ifdef __linux__
+    if (!(kl_event_caps(&cs.srv.ev.loop) & KL_EVENT_CAP_COMPLETION)) EXPECT_EQ(cs.errors, 1);
+#endif
+}
+
+/* An on_data that suspends and returns -1 in the same call: the body is refused there (one on_error,
+ * a notification), the suspension stands, and exactly one of on_resume / on_cancel ends it. The
+ * per-request state holding the op is freed in destroy, once, after that terminal callback. Ended by
+ * an answer from on_resume (it cannot await the body), by its deadline, or by the client's reset. */
+enum { SE_ANSWER, SE_EXPIRE, SE_HANGUP };
+typedef struct { KlAsyncOp op; int magic; } SeCtx;
+static struct {
+    KlHttpServer srv;
+    KlPlatThread tid;
+    int mode;
+    const KlHttpRequest *req;
+    SeCtx *ctx;
+    int datas, errors, completes, destroys, resumes, cancels, await_rc, send_rc, bad;
+} se;
+static void se_on_resume(KlAsyncOp *op, void *ud) {
+    (void)op; (void)ud;
+    se.resumes++;
+    if (!se.ctx || se.ctx->magic != 0x5e) se.bad++;
+    kl_http_request_await_body(se.req);       /* refused: the body ended in an error */
+    se.await_rc = kl_http_request_conn(se.req)->await_refused ? -1 : 0;
+    KlHttpResponse *res = kl_http_conn_response(kl_http_request_conn(se.req));
+    kl_http_response_json(res, 200, "{\"late\":1}", 10);
+    kl_http_request_send_response(se.req);
+    se.send_rc = kl_http_request_conn(se.req)->state == KL_HTTP_CONN_SENDING ? 0 : -1;
+}
+static void se_on_cancel(KlAsyncOp *op, void *ud) {
+    (void)op; (void)ud;
+    se.cancels++;
+    if (!se.ctx || se.ctx->magic != 0x5e) se.bad++;
+}
+static void se_timer(void *ud) { (void)ud; if (se.ctx) kl_async_complete(&se.srv, &se.ctx->op); }
+static int se_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)self; (void)d; (void)n;
+    if (se.datas++ > 0) { se.bad++; return 0; }
+    SeCtx *x = se.ctx;
+    memset(&x->op, 0, sizeof x->op);
+    x->op.on_resume = se_on_resume;
+    x->op.on_cancel = se_on_cancel;
+    if (se.mode == SE_EXPIRE) x->op.deadline_ms = kl_monotonic_ms() + 300;
+    if (kl_async_suspend(&se.srv, kl_http_request_conn(se.req), &x->op) == 0) {
+        if (se.mode == SE_ANSWER)
+            (void)kl_timer_add(kl_http_server_event_ctx(&se.srv), 150, se_timer, NULL);
+    }
+    return -1;                                /* and refuse the body */
+}
+static void se_on_complete(KlHttpBodyReader *self) { (void)self; se.completes++; }
+static void se_on_error(KlHttpBodyReader *self) {
+    (void)self;
+    se.errors++;
+    if (!se.ctx || se.ctx->magic != 0x5e) se.bad++;
+    if (!kl_http_request_conn(se.req)->body_error) se.bad++;   /* recorded before the notification */
+}
+static void se_destroy(KlHttpBodyReader *self) {
+    (void)self;
+    se.destroys++;
+    if (se.ctx) { se.ctx->magic = 0; free(se.ctx); se.ctx = NULL; }
+}
+static KlHttpBodyReader se_reader = { .on_data = se_on_data, .on_complete = se_on_complete,
+                                      .on_error = se_on_error, .destroy = se_destroy };
+static KlHttpBodyReader *se_factory(KlAllocator *a, const KlHttpRequest *req, void *ud) {
+    (void)a; (void)ud;
+    se.req = req;
+    se.ctx = calloc(1, sizeof *se.ctx);
+    if (!se.ctx) return NULL;
+    se.ctx->magic = 0x5e;
+    return &se_reader;
+}
+static void se_handler(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)res; (void)ud;
+    (void)kl_http_request_await_body(req);
+}
+static void se_thread(void *a) { (void)a; (void)kl_http_server_run(&se.srv); }
+
+UTEST(chunk_stop, on_data_that_suspends_and_refuses_the_body) {
+    for (int mode = SE_ANSWER; mode <= SE_HANGUP; mode++) {
+        for (int cl = 0; cl <= 1; cl++) {
+            memset(&se, 0, sizeof se);
+            se.mode = mode;
+            se.await_rc = se.send_rc = -9;
+            KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                                       .read_timeout_ms = 3000 };
+            ASSERT_EQ(kl_http_server_init(&se.srv, &cfg), 0);
+            (void)kl_http_server_route_streaming_async(&se.srv, "POST", "/se", se_handler, NULL, se_factory);
+            kl_plat_thread_create(&se.tid, se_thread, NULL);
+            for (int i = 0; i < 200 && kl_http_server_bound_port(&se.srv) == 0; i++) kl_test_sleep_ms(5);
+            int fd = connect_to(kl_http_server_bound_port(&se.srv));
+            ASSERT_TRUE(fd >= 0);
+            const char *rq = cl ? "POST /se HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nAAAAABBBBB"
+                                : "POST /se HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                  "5\r\nAAAAA\r\n5\r\nBBBBB\r\n0\r\n\r\n";
+            (void)kl_test_sockwrite(fd, rq, strlen(rq));
+            char out[512];
+            if (mode == SE_HANGUP) {
+                kl_test_sleep_ms(150);
+                struct linger lg = { 1, 0 };
+                (void)setsockopt(fd, SOL_SOCKET, SO_LINGER, (const char *)&lg, sizeof lg);
+                kl_test_closesock(fd);
+                kl_test_sleep_ms(1300);       /* seen promptly, or by the 1 s hang-up sweep */
+                out[0] = '\0';
+            } else {
+                (void)cs_read_one(fd, out, sizeof out, 2000);
+                kl_test_closesock(fd);
+                kl_test_sleep_ms(30);
+            }
+            kl_http_server_stop(&se.srv);
+            kl_plat_thread_join(&se.tid);
+            kl_http_server_free(&se.srv);
+            if (se.ctx) { free(se.ctx); se.ctx = NULL; }
+            EXPECT_EQ(se.bad, 0);
+            EXPECT_EQ(se.datas, 1);
+            EXPECT_EQ(se.errors, 1);                   /* the refusal's one on_error */
+            EXPECT_EQ(se.completes, 0);
+            EXPECT_EQ(se.resumes + se.cancels, 1);     /* exactly one terminal for the op */
+            EXPECT_EQ(se.destroys, 1);
+            if (mode == SE_ANSWER) {
+                EXPECT_EQ(se.resumes, 1);
+                EXPECT_EQ(se.await_rc, -1);
+                EXPECT_EQ(se.send_rc, 0);
+                EXPECT_TRUE(strstr(out, "{\"late\":1}") != NULL);
+                EXPECT_EQ(count_of(out, "HTTP/1.1"), 1);
+            } else {
+                EXPECT_EQ(se.cancels, 1);
+            }
+        }
+    }
+}
+
+/* An owed on_complete and the refused-body fallback: on_data receives the body's last bytes and
+ * suspends; on_resume (from a timer) awaits the body and builds no answer. The owed on_complete runs
+ * after on_resume returns, in a frame of the connection, and the answer it selects (201) is the one
+ * sent: never an empty 200, never the fallback's status (the body did not fail). The variant whose
+ * on_resume also builds a 200 and only awaits gets on_complete's 201 as well. */
+typedef struct { KlAsyncOp op; } OoCtx;
+static struct {
+    KlHttpServer srv;
+    KlPlatThread tid;
+    int build_in_resume;
+    const KlHttpRequest *req;
+    OoCtx ctx;
+    int datas, completes, errors, destroys, resumes, cancels, seq, resume_at, complete_at, in_frame;
+} oo;
+static void oo_on_resume(KlAsyncOp *op, void *ud) {
+    (void)op; (void)ud;
+    oo.resumes++;
+    oo.resume_at = ++oo.seq;
+    if (oo.build_in_resume)
+        kl_http_response_json(kl_http_conn_response(kl_http_request_conn(oo.req)), 200, "\"resumed\"", 9);
+    kl_http_request_await_body(oo.req);
+}
+static void oo_on_cancel(KlAsyncOp *op, void *ud) { (void)op; (void)ud; oo.cancels++; }
+static void oo_timer(void *ud) { (void)ud; kl_async_complete(&oo.srv, &oo.ctx.op); }
+static int oo_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)self; (void)d; (void)n;
+    if (oo.datas++) return 0;
+    oo.ctx.op.on_resume = oo_on_resume;
+    oo.ctx.op.on_cancel = oo_on_cancel;
+    if (kl_async_suspend(&oo.srv, kl_http_request_conn(oo.req), &oo.ctx.op) == 0)
+        (void)kl_timer_add(kl_http_server_event_ctx(&oo.srv), 80, oo_timer, NULL);
+    return 0;
+}
+static void oo_on_complete(KlHttpBodyReader *self) {
+    (void)self;
+    oo.completes++;
+    oo.complete_at = ++oo.seq;
+    KlHttpConn *c = kl_http_request_conn(oo.req);
+    kl_http_response_json(kl_http_conn_response(c), 201, "\"from-complete\"", 15);
+    kl_http_request_send_response(oo.req);
+    oo.in_frame = c->state == KL_HTTP_CONN_SENDING;   /* accepted: a frame drove the request */
+}
+static void oo_on_error(KlHttpBodyReader *self) { (void)self; oo.errors++; }
+static void oo_destroy(KlHttpBodyReader *self) { (void)self; oo.destroys++; }
+static KlHttpBodyReader oo_reader = { .on_data = oo_on_data, .on_complete = oo_on_complete,
+                                      .on_error = oo_on_error, .destroy = oo_destroy };
+static KlHttpBodyReader *oo_factory(KlAllocator *a, const KlHttpRequest *req, void *ud) {
+    (void)a; (void)ud;
+    oo.req = req;
+    return &oo_reader;
+}
+static void oo_handler(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)res; (void)ud;
+    kl_http_request_await_body(req);
+}
+static void oo_thread(void *a) { (void)a; (void)kl_http_server_run(&oo.srv); }
+
+UTEST(owed_complete, delivered_after_on_resume_before_the_refused_body_fallback) {
+    for (int build = 0; build <= 1; build++) {
+        for (int cl = 0; cl <= 1; cl++) {
+            memset(&oo, 0, sizeof oo);
+            oo.build_in_resume = build;
+            KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                                       .read_timeout_ms = 3000 };
+            ASSERT_EQ(kl_http_server_init(&oo.srv, &cfg), 0);
+            (void)kl_http_server_route_streaming_async(&oo.srv, "POST", "/oo", oo_handler, NULL, oo_factory);
+            kl_plat_thread_create(&oo.tid, oo_thread, NULL);
+            for (int i = 0; i < 200 && kl_http_server_bound_port(&oo.srv) == 0; i++) kl_test_sleep_ms(5);
+            int fd = connect_to(kl_http_server_bound_port(&oo.srv));
+            ASSERT_TRUE(fd >= 0);
+            const char *rq = cl ? "POST /oo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nAAAAA"
+                                : "POST /oo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                  "5\r\nAAAAA\r\n0\r\n\r\n";
+            (void)kl_test_sockwrite(fd, rq, strlen(rq));
+            char out[512];
+            (void)cs_read_one(fd, out, sizeof out, 2000);
+            kl_test_closesock(fd);
+            kl_test_sleep_ms(30);
+            kl_http_server_stop(&oo.srv);
+            kl_plat_thread_join(&oo.tid);
+            kl_http_server_free(&oo.srv);
+            EXPECT_EQ(oo.datas, 1);
+            EXPECT_EQ(oo.resumes, 1);
+            EXPECT_EQ(oo.cancels, 0);
+            EXPECT_EQ(oo.completes, 1);                 /* owed, delivered once */
+            EXPECT_EQ(oo.errors, 0);
+            EXPECT_EQ(oo.destroys, 1);
+            EXPECT_TRUE(oo.complete_at > oo.resume_at); /* after on_resume returned */
+            EXPECT_EQ(oo.in_frame, 1);
+            EXPECT_TRUE(strstr(out, " 201 ") != NULL);
+            EXPECT_TRUE(strstr(out, "from-complete") != NULL);
+            EXPECT_TRUE(strstr(out, " 413 ") == NULL);
+            EXPECT_EQ(count_of(out, "HTTP/1.1"), 1);
+        }
+    }
+}
+
+/* An owed on_complete is never delivered while kl_http_server_free cancels the suspended ops: there
+ * an on_cancel completes the other connection's op, whose on_resume awaits the body (its last bytes
+ * reached the on_data that suspended). That request is being torn down: its reader gets only its
+ * destroy, and each op exactly one terminal callback. */
+typedef struct { KlHttpBodyReader base; KlAsyncOp op; const KlHttpRequest *req; int idx; } FpRd;
+static struct {
+    KlHttpServer srv;
+    KlPlatThread tid;
+    FpRd rd[2];
+    int n, pending[2];
+    int datas, completes, errors, destroys, resumes, cancels, in_free, complete_in_free;
+} fp;
+static void fp_on_resume(KlAsyncOp *op, void *ud) {
+    (void)op;
+    FpRd *r = ud;
+    fp.resumes++;
+    fp.pending[r->idx] = 0;
+    kl_http_request_await_body(r->req);
+}
+static void fp_on_cancel(KlAsyncOp *op, void *ud) {
+    (void)op;
+    FpRd *r = ud;
+    fp.cancels++;
+    fp.pending[r->idx] = 0;
+    const int o = 1 - r->idx;
+    if (fp.pending[o]) kl_async_complete(&fp.srv, &fp.rd[o].op);   /* the other one resumes */
+}
+static int fp_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)d; (void)n;
+    FpRd *r = (FpRd *)self;
+    fp.datas++;
+    r->op.on_resume = fp_on_resume;
+    r->op.on_cancel = fp_on_cancel;
+    r->op.user_data = r;
+    if (kl_async_suspend(&fp.srv, kl_http_request_conn(r->req), &r->op) == 0) fp.pending[r->idx] = 1;
+    return 0;
+}
+static void fp_on_complete(KlHttpBodyReader *self) { (void)self; fp.completes++; if (fp.in_free) fp.complete_in_free++; }
+static void fp_on_error(KlHttpBodyReader *self) { (void)self; fp.errors++; }
+static void fp_destroy(KlHttpBodyReader *self) { (void)self; fp.destroys++; }
+static KlHttpBodyReader *fp_factory(KlAllocator *a, const KlHttpRequest *req, void *ud) {
+    (void)a; (void)ud;
+    if (fp.n >= 2) return NULL;
+    FpRd *r = &fp.rd[fp.n];
+    r->idx = fp.n++;
+    r->req = req;
+    r->base.on_data = fp_on_data; r->base.on_complete = fp_on_complete;
+    r->base.on_error = fp_on_error; r->base.destroy = fp_destroy;
+    return &r->base;
+}
+static void fp_handler(KlHttpRequest *req, KlHttpResponse *res, void *ud) {
+    (void)res; (void)ud;
+    kl_http_request_await_body(req);
+}
+static void fp_thread(void *a) { (void)a; (void)kl_http_server_run(&fp.srv); }
+
+UTEST(owed_complete, not_delivered_while_the_server_is_freed) {
+    memset(&fp, 0, sizeof fp);
+    KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                               .read_timeout_ms = 5000 };
+    ASSERT_EQ(kl_http_server_init(&fp.srv, &cfg), 0);
+    (void)kl_http_server_route_streaming_async(&fp.srv, "POST", "/fp", fp_handler, NULL, fp_factory);
+    kl_plat_thread_create(&fp.tid, fp_thread, NULL);
+    for (int i = 0; i < 200 && kl_http_server_bound_port(&fp.srv) == 0; i++) kl_test_sleep_ms(5);
+    const char *rq = "POST /fp HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nAAAAA";
+    int fds[2];
+    for (int k = 0; k < 2; k++) {
+        fds[k] = connect_to(kl_http_server_bound_port(&fp.srv));
+        ASSERT_TRUE(fds[k] >= 0);
+        (void)kl_test_sockwrite(fds[k], rq, strlen(rq));
+        for (int i = 0; i < 200 && fp.datas < k + 1; i++) kl_test_sleep_ms(5);
+    }
+    kl_test_sleep_ms(50);
+    kl_http_server_stop(&fp.srv);
+    kl_plat_thread_join(&fp.tid);
+    EXPECT_EQ(fp.datas, 2);
+    EXPECT_EQ(fp.pending[0] + fp.pending[1], 2);          /* both suspended, on_complete owed */
+    fp.in_free = 1;
+    kl_http_server_free(&fp.srv);
+    fp.in_free = 0;
+    for (int k = 0; k < 2; k++) kl_test_closesock(fds[k]);
+    EXPECT_EQ(fp.cancels, 1);
+    EXPECT_EQ(fp.resumes, 1);                             /* completed from the other's on_cancel */
+    EXPECT_EQ(fp.complete_in_free, 0);
+    EXPECT_EQ(fp.completes, 0);
+    EXPECT_EQ(fp.errors, 0);
+    EXPECT_EQ(fp.destroys, 2);
+}
+
+/* ── A body whose last bytes reach the on_data that suspends or pauses: on_complete waits ─────────
+ * The reader's on_complete is owed while the connection is suspended or its read paused, and runs
+ * once, after any kept bytes, when on_resume awaits the body or the read is resumed: for a
+ * Content-Length body (the body core and on_complete in one parse) as for a chunked one. */
+UTEST(owed_complete, content_length_last_bytes_in_the_stopping_on_data) {
+    for (int mode = CS_SUSPEND; mode <= CS_PAUSE; mode += CS_PAUSE - CS_SUSPEND) {
+        for (int tls = 0; tls <= 1; tls++) {
+            for (int split = 0; split <= 1; split++) {
+                CsCase c = { mode, tls, split, "AAAAABBBBBCCCCC", 0, 1 };
+                char out[1024];
+                ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+                EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));   /* was: on_complete while
+                                                                   * suspended, no answer */
+                EXPECT_EQ(cs.calls, 1);
+            }
+        }
+    }
+}
+
+/* After the owed on_complete ran, a later resume that awaits the body (a second suspension, from
+ * on_complete) delivers nothing more: on_complete exactly once. Nothing answers this request; its
+ * deadline ends it. */
+UTEST(owed_complete, delivered_once_across_a_second_suspension) {
+    for (int cl = 0; cl <= 1; cl++) {
+        CsCase c = { CS_SUSPEND, 0, 0, cl ? "AAAAABBBBBCCCCC" : "5\r\nAAAAA\r\n0\r\n\r\n", 0, cl };
+        char out[1024];
+        cs_again = 1;
+        ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+        cs_again = 0;
+        EXPECT_EQ(cs.completes, 1);                  /* once, after the first resume */
+        EXPECT_EQ(cs.complete_while_stopped, 0);
+        EXPECT_EQ(cs.errors, 0);
+        EXPECT_EQ(cs.destroys, 1);
+        EXPECT_TRUE(strstr(out, "done[") == NULL);  /* nothing answered it */
+    }
+}
+
+/* Suspended with the read paused; on_resume awaits the body without resuming the read, and a timer
+ * resumes it later: everything held (chunks, the end of the body) waits for the un-pause. */
+UTEST(owed_complete, a_resume_that_awaits_while_paused_delivers_nothing) {
+    for (int cl = 0; cl <= 1; cl++) {
+        for (int tls = 0; tls <= 1; tls++) {
+            CsCase c = { CS_SUSPEND_PAUSED_LATE, tls, 0, cl ? "AAAAABBBBBCCCCC" : CS_THREE, 0, cl };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));   /* nothing while paused */
+        }
+    }
+}
+
+/* An answer selected in the on_data that carries the end of the body: the reader gets only its
+ * destroy (no on_complete), and the connection is not reused, whether the body came with the head or
+ * later, chunked or with a Content-Length: its head says Connection: close, and a request sent next
+ * on it is not served. */
+UTEST(owed_complete, an_answer_in_the_last_on_data_ends_the_connection) {
+    static const char next[] = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n";
+    for (int cl = 0; cl <= 1; cl++) {
+        for (int split = 0; split <= 1; split++) {
+            CsCase c = { CS_ANSWER, 0, split, cl ? "AAAAABBBBBCCCCC" : "5\r\nAAAAA\r\n0\r\n\r\n", 0, cl };
+            char out[1024], out2[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, next, out, sizeof out, out2, sizeof out2));
+            EXPECT_EQ(cs.calls, 1);
+            EXPECT_EQ(cs.completes, 0);
+            EXPECT_EQ(cs.errors, 0);
+            EXPECT_EQ(cs.destroys, 1);
+            EXPECT_TRUE(strstr(out, "early[") != NULL);
+            EXPECT_TRUE(strstr(out, "\r\nConnection: close\r\n") != NULL);   /* the head says so */
+            EXPECT_TRUE(strstr(out2, "{\"next\":1}") == NULL);   /* was (cls): served */
+        }
+    }
+}
+
+UTEST(owed_complete, chunked_single_chunk_with_its_terminal) {
+    for (int mode = CS_SUSPEND; mode <= CS_PAUSE; mode += CS_PAUSE - CS_SUSPEND) {
+        for (int tls = 0; tls <= 1; tls++) {
+            CsCase c = { mode, tls, 0, "5\r\nAAAAA\r\n0\r\n\r\n", 0, 0 };
+            char out[1024];
+            ASSERT_TRUE(cs_run(&c, NULL, NULL, out, sizeof out, NULL, 0));
+            EXPECT_TRUE(cs_whole(out, "AAAAA"));
+        }
+    }
+}
+
+UTEST(owed_complete, keep_alive_and_pipelined_after_a_content_length_stop) {
+    static const char next[] = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n";
+    for (int mode = CS_SUSPEND; mode <= CS_PAUSE; mode += CS_PAUSE - CS_SUSPEND) {
+        CsCase c = { mode, 0, 0, "AAAAABBBBBCCCCC", 0, 1 };
+        char out[1024], out2[1024];
+        ASSERT_TRUE(cs_run(&c, NULL, next, out, sizeof out, out2, sizeof out2));
+        EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));
+        EXPECT_TRUE(strstr(out2, "{\"next\":1}") != NULL);
+        ASSERT_TRUE(cs_run(&c, next, NULL, out, sizeof out, NULL, 0));
+        EXPECT_TRUE(cs_whole(out, "AAAAABBBBBCCCCC"));
+        EXPECT_TRUE(strstr(out, "Connection: close") != NULL);
+    }
+}
+
+/* An application's per-request state holds its KlAsyncOp; on_data suspends on it for a short
+ * downstream write, on_complete answers. The state is freed in on_complete (the end of the body as
+ * the application sees it), or in destroy. Nothing of Keel's reads the op once it is freed. Run
+ * under ASan. A client that hangs up while the request is suspended, with on_complete owed: on_cancel
+ * and destroy, once each, and no on_complete. */
+typedef struct { KlAsyncOp op; int magic; char body[64]; size_t len; } RaCtx;
+static struct {
+    int free_in_destroy, hold_ms;
+    RaCtx *ctx;
+    const KlHttpRequest *req;
+    int completes, errors, destroys, cancels, resumes, bad_magic, while_susp;
+    int susp;
+} ra;
+static void ra_on_resume(KlAsyncOp *op, void *ud) {
+    (void)op; (void)ud;
+    ra.resumes++;
+    ra.susp = 0;
+    (void)kl_http_request_await_body(ra.req);
+}
+static void ra_on_cancel(KlAsyncOp *op, void *ud) { (void)op; (void)ud; ra.cancels++; ra.susp = 0; }
+/* The 3.6 API completes by op pointer: never once the op was cancelled (its state is freed). */
+static void ra_timer(void *ud) { (void)ud; if (ra.ctx && !ra.cancels) kl_async_complete(&cs.srv, &ra.ctx->op); }
+static int ra_on_data(KlHttpBodyReader *self, const char *d, size_t n) {
+    (void)self;
+    RaCtx *x = ra.ctx;
+    if (!x || x->magic != 0x600d) { ra.bad_magic++; return 0; }
+    if (ra.susp) ra.while_susp++;
+    if (x->len + n <= sizeof x->body) { memcpy(x->body + x->len, d, n); x->len += n; }
+    memset(&x->op, 0, sizeof x->op);
+    x->op.on_resume = ra_on_resume;
+    x->op.on_cancel = ra_on_cancel;
+    if (kl_async_suspend(&cs.srv, kl_http_request_conn(ra.req), &x->op) == 0) {
+        ra.susp = 1;
+        (void)kl_timer_add(kl_http_server_event_ctx(&cs.srv), (uint64_t)ra.hold_ms, ra_timer, NULL);
+    }
+    return 0;
+}
+static void ra_on_complete(KlHttpBodyReader *self) {
+    (void)self;
+    ra.completes++;
+    if (ra.susp) ra.while_susp++;
+    RaCtx *x = ra.ctx;
+    if (!x || x->magic != 0x600d) { ra.bad_magic++; return; }
+    char out[100];
+    int n = snprintf(out, sizeof out, "done[%.*s]", (int)x->len, x->body);
+    KlHttpResponse *res = kl_http_conn_response(kl_http_request_conn(ra.req));
+    kl_http_response_status(res, 200);
+    (void)kl_http_response_body_copy(res, out, (size_t)n);
+    (void)kl_http_request_send_response(ra.req);
+    if (!ra.free_in_destroy) {                /* the request is over for the application */
+        x->magic = 0;
+        free(x);
+        ra.ctx = NULL;
+    }
+}
+static void ra_on_error(KlHttpBodyReader *self) { (void)self; ra.errors++; }
+static void ra_destroy(KlHttpBodyReader *self) {
+    (void)self;
+    ra.destroys++;
+    if (ra.ctx) { ra.ctx->magic = 0; free(ra.ctx); ra.ctx = NULL; }
+}
+static KlHttpBodyReader ra_reader = { .on_data = ra_on_data, .on_complete = ra_on_complete,
+                                      .on_error = ra_on_error, .destroy = ra_destroy };
+static KlHttpBodyReader *ra_factory(KlAllocator *a, const KlHttpRequest *req, void *ud) {
+    (void)a; (void)ud;
+    ra.req = req;
+    ra.ctx = calloc(1, sizeof *ra.ctx);
+    if (!ra.ctx) return NULL;
+    ra.ctx->magic = 0x600d;
+    return &ra_reader;
+}
+
+/* hangup: 0 = the client waits for the answer; 1 = it closes while the request is suspended. */
+static int ra_run(int cl, int free_in_destroy, int hangup, char *out, size_t cap) {
+    memset(&cs, 0, sizeof cs);
+    memset(&ra, 0, sizeof ra);
+    ra.free_in_destroy = free_in_destroy;
+    ra.hold_ms = hangup ? 1500 : 80;
+    out[0] = '\0';
+    KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                               .read_timeout_ms = 3000 };
+    if (kl_http_server_init(&cs.srv, &cfg) != 0) return 0;
+    (void)kl_http_server_route_streaming_async(&cs.srv, "POST", "/ra", cs_handler, NULL, ra_factory);
+    kl_plat_thread_create(&cs.tid, cs_thread, NULL);
+    for (int i = 0; i < 200 && kl_http_server_bound_port(&cs.srv) == 0; i++) kl_test_sleep_ms(5);
+    int fd = connect_to(kl_http_server_bound_port(&cs.srv));
+    if (fd >= 0) {
+        const char *rq = cl ? "POST /ra HTTP/1.1\r\nHost: x\r\nContent-Length: 15\r\n\r\nAAAAABBBBBCCCCC"
+                            : "POST /ra HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+                              "5\r\nAAAAA\r\n5\r\nBBBBB\r\n5\r\nCCCCC\r\n0\r\n\r\n";
+        (void)kl_test_sockwrite(fd, rq, strlen(rq));
+        if (hangup) {
+            kl_test_sleep_ms(150);            /* suspended in on_data, on_complete owed */
+            kl_test_closesock(fd);
+            kl_test_sleep_ms(1800);           /* the hang-up is seen (or swept); the timer fires */
+        } else {
+            (void)cs_read_one(fd, out, cap, 3000);
+            kl_test_closesock(fd);
+            kl_test_sleep_ms(30);
+        }
+    }
+    kl_http_server_stop(&cs.srv);
+    kl_plat_thread_join(&cs.tid);
+    kl_http_server_free(&cs.srv);
+    if (ra.ctx) { free(ra.ctx); ra.ctx = NULL; }
+    return fd >= 0;
+}
+
+UTEST(owed_complete, state_holding_the_op_freed_in_on_complete_or_destroy) {
+    for (int cl = 0; cl <= 1; cl++) {
+        for (int fid = 0; fid <= 1; fid++) {
+            char out[1024];
+            ASSERT_TRUE(ra_run(cl, fid, 0, out, sizeof out));
+            EXPECT_EQ(ra.bad_magic, 0);
+            EXPECT_EQ(ra.while_susp, 0);               /* was: on_complete while suspended */
+            EXPECT_EQ(ra.completes, 1);
+            EXPECT_EQ(ra.errors, 0);
+            EXPECT_EQ(ra.cancels, 0);
+            EXPECT_EQ(ra.destroys, 1);
+            EXPECT_TRUE(strstr(out, "HTTP/1.1 200") == out);
+            EXPECT_TRUE(strstr(out, "done[") != NULL);
+        }
+    }
+}
+
+UTEST(owed_complete, hang_up_while_suspended_with_completion_owed) {
+    for (int cl = 0; cl <= 1; cl++) {
+        for (int fid = 0; fid <= 1; fid++) {
+            char out[16];
+            ASSERT_TRUE(ra_run(cl, fid, 1, out, sizeof out));
+            EXPECT_EQ(ra.bad_magic, 0);
+            EXPECT_EQ(ra.completes, 0);                /* owed, and dropped: the op was cancelled */
+            EXPECT_EQ(ra.errors, 0);
+            EXPECT_EQ(ra.cancels, 1);
+            EXPECT_EQ(ra.resumes, 0);
+            EXPECT_EQ(ra.destroys, 1);
+        }
+    }
+}
+
+/* Paused with on_complete owed when the client resets the connection, or the idle deadline ends
+ * the wait: no on_complete; at most the one on_error of a cut body; one destroy. */
+UTEST(owed_complete, paused_with_completion_owed_then_the_client_leaves) {
+    for (int cl = 0; cl <= 1; cl++) {
+        memset(&cs, 0, sizeof cs);
+        CsCase c = { CS_PAUSE, 0, 0, cl ? "AAAAABBBBBCCCCC" : "5\r\nAAAAA\r\n0\r\n\r\n", 0, cl };
+        cs.c = &c;
+        cs_pause_ms = 5000;                    /* the connection ends first */
+        KlHttpServerConfig cfg = { .port = 0, .bind_addr = "127.0.0.1", .max_connections = 4,
+                                   .read_timeout_ms = 400 };
+        ASSERT_EQ(kl_http_server_init(&cs.srv, &cfg), 0);
+        (void)kl_http_server_route_streaming_async(&cs.srv, "POST", "/cs", cs_handler, NULL, cs_factory);
+        kl_plat_thread_create(&cs.tid, cs_thread, NULL);
+        for (int i = 0; i < 200 && kl_http_server_bound_port(&cs.srv) == 0; i++) kl_test_sleep_ms(5);
+        int fd = connect_to(kl_http_server_bound_port(&cs.srv));
+        ASSERT_TRUE(fd >= 0);
+        char rq[256];
+        int n = cl ? snprintf(rq, sizeof rq, "POST /cs HTTP/1.1\r\nHost: x\r\nContent-Length: 15\r\n\r\n%s", c.body)
+                   : snprintf(rq, sizeof rq, "POST /cs HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n%s", c.body);
+        (void)kl_test_sockwrite(fd, rq, (size_t)n);
+        kl_test_sleep_ms(30);                  /* on_data paused; its un-pause is not due before the end */
+        struct linger lg = { 1, 0 };
+        (void)setsockopt(fd, SOL_SOCKET, SO_LINGER, (const char *)&lg, sizeof lg);
+        kl_test_closesock(fd);
+        kl_test_sleep_ms(900);
+        kl_http_server_stop(&cs.srv);
+        kl_plat_thread_join(&cs.tid);
+        kl_http_server_free(&cs.srv);
+        cs_pause_ms = 60;
+        EXPECT_EQ(cs.complete_while_stopped, 0);
+        EXPECT_EQ(cs.completes, 0);
+        EXPECT_LE(cs.errors, 1);
+        EXPECT_EQ(cs.destroys, 1);
+#ifdef __linux__
+        /* epoll and poll report a reset even with no interest registered: the cut body's on_error.
+         * (A completion loop posts no receive while paused, and kqueue's filters are disabled: the
+         * deadline ends it, a 408 and only the destroy.) */
+        if (!(kl_event_caps(&cs.srv.ev.loop) & KL_EVENT_CAP_COMPLETION)) EXPECT_EQ(cs.errors, 1);
+#endif
+    }
 }
 
 UTEST_MAIN();

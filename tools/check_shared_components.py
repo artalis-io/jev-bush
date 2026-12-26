@@ -40,8 +40,9 @@ def verify(root, upstream=None):
             continue
         data = path.read_bytes()
         if path.suffix == '.json':
-            # JSON carries no header: a JSON copy must stay byte-identical.
-            if hashlib.sha256(data).hexdigest() != entry['upstream_sha256']:
+            # JSON has no provenance header. Pin the exact bytes of each copy.
+            pin = 'adapted_sha256' if entry['class'] == 'adapted' else 'upstream_sha256'
+            if hashlib.sha256(data).hexdigest() != entry[pin]:
                 raise ValueError('JSON copy changed: ' + entry['path'])
         else:
             head = '\n'.join(data.decode().splitlines()[:8])
@@ -53,6 +54,11 @@ def verify(root, upstream=None):
                 ['git', '-C', str(upstream), 'show', f"{entry['commit']}:{entry['upstream']}"])
             if hashlib.sha256(blob).hexdigest() != entry['upstream_sha256']:
                 raise ValueError('Upstream hash differs: ' + entry['upstream'])
+            if entry['path'] == 'config/serving-dependencies.json':
+                manifest = json.loads(blob)
+                manifest['dependencies'] = [d for d in manifest['dependencies'] if d['name'] != 'stb_image']
+                if manifest != json.loads(data):
+                    raise ValueError('Serving pins differ from Inkleberry')
     # Copied scopes come from Inkleberry; native ones are Jev Bush's own models.
     scopes = {entry['scope'] for entry in config.get('formal_scopes', [])}
     native = set(config.get('native_formal_scopes', []))
